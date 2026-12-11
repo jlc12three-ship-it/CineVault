@@ -170,12 +170,29 @@ function registerUpdates(window) {
         if (error.code !== 'ENOENT') throw error;
         return 0;
       });
-      const logHandle = await fs.open(path.join(directory, 'helper-output.log'), 'a');
-      const installer = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', script], {
+      const launchLog = path.join(directory, 'helper-launch.log');
+      const outputLog = path.join(directory, 'helper-output.log');
+      await fs.rm(launchLog, { force: true });
+      const command = Buffer.from([
+        "$ErrorActionPreference = 'Stop'",
+        'try {',
+        "  Add-Content -LiteralPath $env:CINEVAULT_UPDATE_LAUNCH_LOG -Value 'PowerShell command started'",
+        '  & $env:CINEVAULT_UPDATE_SCRIPT',
+        '} catch {',
+        '  Add-Content -LiteralPath $env:CINEVAULT_UPDATE_LAUNCH_LOG -Value $_.Exception.Message',
+        '  exit 1',
+        '}'
+      ].join('\n'), 'utf16le').toString('base64');
+      const logHandle = await fs.open(outputLog, 'w');
+      const installer = spawn(powershell, [
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+        '-EncodedCommand', command
+      ], {
         env: {
           ...process.env, CINEVAULT_UPDATE_EXE: process.execPath,
           CINEVAULT_UPDATE_SOURCE: path.join(directory, manifest.name),
-          CINEVAULT_UPDATE_HASH: manifest.sha256, CINEVAULT_UPDATE_PID: String(process.pid)
+          CINEVAULT_UPDATE_HASH: manifest.sha256, CINEVAULT_UPDATE_PID: String(process.pid),
+          CINEVAULT_UPDATE_SCRIPT: script, CINEVAULT_UPDATE_LAUNCH_LOG: launchLog
         },
         stdio: ['ignore', logHandle.fd, logHandle.fd], detached: true, windowsHide: true
       });
@@ -205,7 +222,11 @@ function registerUpdates(window) {
       } catch (error) {
         if (installer.exitCode === null && installer.signalCode === null) installer.kill();
         installer.unref();
-        throw error;
+        const launch = await fs.readFile(launchLog, 'utf8').catch(() => '');
+        const detail = launch.split(/\r?\n/).filter(Boolean).at(-1);
+        show('error', {
+          detail: error.message + (detail ? ' ' + detail : ' PowerShell did not record a launch.')
+        });
       }
     } catch (error) {
       show('error', { detail: error.message });
