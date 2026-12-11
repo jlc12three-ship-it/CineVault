@@ -41,6 +41,10 @@ function showDesktopUpdate({ phase, current, version, percent, detail, size, can
 
 async function startDesktop() {
   const desktop = window.desktop;
+  document.documentElement.classList.add('desktop-shell');
+  $('cvTitlebar').hidden = false;
+  document.querySelectorAll('[data-window]').forEach(button => button.onclick = () => desktop.windowControl(button.dataset.window));
+  $('cvUpdate').onclick = () => showDesktopUpdate({phase:'open'});
   desktop.onUpdate(showDesktopUpdate);
   $('updateClose').onclick = () => $('updateDialog').close();
   $('updateConnect').onsubmit = event => {
