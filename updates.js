@@ -1,5 +1,4 @@
-const { app, ipcMain, Menu, MenuItem, safeStorage } = require('electron');
-const { spawn } = require('node:child_process');
+const { app, ipcMain, Menu, MenuItem, safeStorage, shell } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -163,7 +162,6 @@ function registerUpdates(window) {
     const { version, manifest } = releasePatch;
     show('installing', { version });
     try {
-      const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const script = path.join(process.resourcesPath, 'install-update.ps1');
       const startupLog = path.join(directory, 'install-log.txt');
       const previousSize = await fs.stat(startupLog).then(stat => stat.size, error => {
@@ -171,63 +169,58 @@ function registerUpdates(window) {
         return 0;
       });
       const launchLog = path.join(directory, 'helper-launch.log');
-      const outputLog = path.join(directory, 'helper-output.log');
-      await fs.rm(launchLog, { force: true });
+      const launcher = path.join(directory, 'launch-' + crypto.randomUUID() + '.cmd');
+      const quote = value => "'" + value.replaceAll("'", "''") + "'";
+      const environment = {
+        CINEVAULT_UPDATE_EXE: process.execPath,
+        CINEVAULT_UPDATE_SOURCE: path.join(directory, manifest.name),
+        CINEVAULT_UPDATE_HASH: manifest.sha256,
+        CINEVAULT_UPDATE_PID: String(process.pid)
+      };
       const command = Buffer.from([
         "$ErrorActionPreference = 'Stop'",
+        'if (!(Test-Path -LiteralPath ' + quote(launcher) + ')) { exit 1 }',
+        ...Object.entries(environment).map(([key, value]) => '$env:' + key + ' = ' + quote(value)),
         'try {',
-        "  Add-Content -LiteralPath $env:CINEVAULT_UPDATE_LAUNCH_LOG -Value 'PowerShell command started'",
-        '  & $env:CINEVAULT_UPDATE_SCRIPT',
+        '  Add-Content -LiteralPath ' + quote(launchLog) + " -Value 'PowerShell command started'",
+        '  & ' + quote(script),
         '} catch {',
-        '  Add-Content -LiteralPath $env:CINEVAULT_UPDATE_LAUNCH_LOG -Value $_.Exception.Message',
+        '  Add-Content -LiteralPath ' + quote(launchLog) + ' -Value $_.Exception.Message',
         '  exit 1',
         '}'
       ].join('\n'), 'utf16le').toString('base64');
-      const logHandle = await fs.open(outputLog, 'w');
-      const installer = spawn(powershell, [
-        '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
-        '-EncodedCommand', command
-      ], {
-        env: {
-          ...process.env, CINEVAULT_UPDATE_EXE: process.execPath,
-          CINEVAULT_UPDATE_SOURCE: path.join(directory, manifest.name),
-          CINEVAULT_UPDATE_HASH: manifest.sha256, CINEVAULT_UPDATE_PID: String(process.pid),
-          CINEVAULT_UPDATE_SCRIPT: script, CINEVAULT_UPDATE_LAUNCH_LOG: launchLog
-        },
-        stdio: ['ignore', logHandle.fd, logHandle.fd], detached: true, windowsHide: true
-      });
-      let startupError;
-      installer.on('error', error => { startupError = error; });
-      installer.once('exit', (code, signal) => {
-        startupError ||= Error('The Windows update helper exited before CineVault closed (' + (signal || code) + ').');
-      });
+      await fs.rm(launchLog, { force: true });
+      await fs.writeFile(launcher, [
+        '@echo off',
+        '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" ' +
+          '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -EncodedCommand ' + command,
+        ''
+      ].join('\r\n'), { flag: 'wx' });
+      let ready = false;
       try {
-        await logHandle.close();
-        // Keep the app alive until the helper has entered its script and written its startup log.
+        // Use the Windows shell so the helper starts outside Electron's child-process session.
+        const launchError = await shell.openPath(launcher);
+        if (launchError) throw Error(launchError);
         for (let attempt = 0; attempt < 100; attempt++) {
-          if (startupError) throw startupError;
           const log = await fs.readFile(startupLog).catch(error => {
             if (error.code !== 'ENOENT') throw error;
             return Buffer.alloc(0);
           });
-          if (startupError) throw startupError;
           if (log.subarray(previousSize).includes('Update helper started')) {
-            installer.unref();
-            app.quit();
-            return;
+            ready = true;
+            break;
           }
           await delay(200);
         }
-        throw Error('The Windows update helper did not start. CineVault is still open.');
-      } catch (error) {
-        if (installer.exitCode === null && installer.signalCode === null) installer.kill();
-        installer.unref();
-        const launch = await fs.readFile(launchLog, 'utf8').catch(() => '');
-        const detail = launch.split(/\r?\n/).filter(Boolean).at(-1);
-        show('error', {
-          detail: error.message + (detail ? ' ' + detail : ' PowerShell did not record a launch.')
-        });
+        if (!ready) {
+          const launch = await fs.readFile(launchLog, 'utf8').catch(() => '');
+          const detail = launch.trim().split(/\r?\n/).at(-1);
+          throw Error('The Windows update helper did not start. ' + (detail || 'PowerShell did not record a launch.'));
+        }
+      } finally {
+        await fs.rm(launcher, { force: true }).catch(() => {});
       }
+      if (ready) app.quit();
     } catch (error) {
       show('error', { detail: error.message });
     }
