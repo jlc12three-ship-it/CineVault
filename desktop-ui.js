@@ -1,5 +1,26 @@
+const desktopThemes = new Map([
+  ['dark', 'Dark'],
+  ['light', 'Light'],
+  ['midnight-blue', 'Midnight Blue'],
+  ['forest', 'Forest'],
+  ['burgundy', 'Burgundy']
+]);
+
+function desktopThemeOptions() {
+  const current = localStorage.getItem('cvTheme');
+  return Array.from(desktopThemes, ([value, label]) =>
+    `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`
+  ).join('');
+}
+
 function applyDesktopTheme(theme) {
+  if (!desktopThemes.has(theme)) theme = 'dark';
   document.body.classList.toggle('light', theme === 'light');
+  if (theme === 'dark' || theme === 'light') {
+    delete document.body.dataset.theme;
+  } else {
+    document.body.dataset.theme = theme;
+  }
   localStorage.setItem('cvTheme', theme);
 }
 
@@ -71,7 +92,7 @@ async function startDesktop() {
     const skip = $('setupSkip');
     const choose = $('setupChoose');
     const feedback = $('setupStatus');
-    theme.value = localStorage.getItem('cvTheme');
+    theme.innerHTML = desktopThemeOptions();
     theme.onchange = () => applyDesktopTheme(theme.value);
     function selectFolder() {
       if (folder) $('setupFolder').textContent = folder;
