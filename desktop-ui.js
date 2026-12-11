@@ -4,6 +4,7 @@ function applyDesktopTheme(theme) {
 }
 
 function showDesktopUpdate({ phase, current, version, percent, detail, size, canConnect }) {
+  if (phase === 'available' && !$('updateDialog').open) $('updateDialog').showModal();
   const messages = {
     checking: 'Checking for a new version…',
     available: `CineVault ${version} is available. You’re running ${current}.${size ? ' Download size: ' + (size / 1048576).toFixed(1) + ' MB.' : ''}`,
@@ -94,6 +95,8 @@ async function startDesktop() {
       dialog.close();
     }
     skip.onclick = finish;
+    $('cvUpdate').title = 'Check for CineVault updates';
+    if (typeof setTimeout === 'function') setTimeout(() => desktop.checkUpdate(), 3000);
     dialog.addEventListener('cancel', event => event.preventDefault());
     $('setupForm').onsubmit = async event => {
       event.preventDefault();
@@ -120,12 +123,7 @@ async function startDesktop() {
     };
 
     if (!localStorage.getItem('cvDesktopSetup')) {
-      if (folder && cached?.length) {
-        localStorage.setItem('cvDesktopSetup', 'done');
-        if (token) void scanMeta();
-      } else {
-        dialog.showModal();
-      }
+      dialog.showModal();
     }
   } catch (error) {
     notify('CineVault setup could not load. ' + error.message);
