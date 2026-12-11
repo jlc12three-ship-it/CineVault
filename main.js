@@ -1,11 +1,13 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
+const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const net = require('node:net');
 const path = require('node:path');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
 const model = 'qwen2.5:7b';
+const execFileAsync = promisify(execFile);
 const runtime = app.isPackaged ? path.join(process.resourcesPath, 'runtime') : path.join(__dirname, 'runtime');
 let window;
 let filmRoot;
@@ -138,13 +140,30 @@ ipcMain.handle('scan', async (_event, requestedPath) => {
   return films;
 });
 
-ipcMain.handle('play', async (_event, requestedPath) => {
+async function libraryFilmPath(requestedPath) {
   if (!filmRoot) throw new Error('Choose your Films folder first.');
   const file = await fs.realpath(requestedPath);
   const relative = path.relative(filmRoot, file);
   if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) || !filmExtension.test(file)) {
     throw new Error('Film is outside the selected library.');
   }
+  return file;
+}
+
+ipcMain.handle('probe-film', async (_event, requestedPath) => {
+  const file = await libraryFilmPath(requestedPath);
+  const { stdout } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
+    '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio',
+    '--vo=null', '--untimed', '--frames=1',
+    '--term-playing-msg=CINEVAULT_DURATION=${=duration}',
+    '--', file
+  ], { timeout: 7000, maxBuffer: 128 * 1024, windowsHide: true });
+  const seconds = Number(stdout.match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? { runtime: seconds / 60 } : {};
+});
+
+ipcMain.handle('play', async (_event, requestedPath) => {
+  const file = await libraryFilmPath(requestedPath);
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--save-position-on-quit', '--', file
   ], { stdio: 'ignore', windowsHide: true });
@@ -187,11 +206,23 @@ else {
       icon: path.join(__dirname, 'build', 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
+    window.webContents.session.webRequest.onBeforeSendHeaders({
+      urls: ['https://www.youtube-nocookie.com/embed/*']
+    }, (details, callback) => {
+      const requestHeaders = details.requestHeaders;
+      if (details.webContentsId === window.webContents.id && details.resourceType === 'subFrame' &&
+          /^https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}(?:\?|$)/.test(details.url)) {
+        requestHeaders.Referer = 'https://' + require('./package.json').build.appId + '/';
+      }
+      callback({ requestHeaders });
+    });
     window.webContents.setWindowOpenHandler(({ url }) => {
       if ([
         'https://github.com/settings/personal-access-tokens/new',
         'https://github.com/jlc12three-ship-it/CineVault/releases/latest'
-      ].includes(url)) void shell.openExternal(url);
+      ].includes(url) ||
+          /^https:\/\/github\.com\/jlc12three-ship-it\/CineVault\/releases\/tag\/v\d+\.\d+\.\d+$/.test(url) ||
+          /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(url)) void shell.openExternal(url);
       return { action: 'deny' };
     });
     window.webContents.on('will-navigate', event => event.preventDefault());
