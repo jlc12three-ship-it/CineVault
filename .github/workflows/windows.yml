@@ -1,0 +1,89 @@
+name: CineVault Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'main.js'
+      - 'preload.js'
+      - 'index.html'
+      - 'package*.json'
+      - 'scripts/fetch-runtime.ps1'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: ./scripts/fetch-runtime.ps1
+      - name: Test included Windows runtimes and build
+        shell: pwsh
+        run: |
+          node --check main.js
+          if ($LASTEXITCODE -ne 0) { throw 'main.js syntax check failed' }
+          & ./runtime/mpv/mpv.com --version
+          if ($LASTEXITCODE -ne 0) { throw 'MPV smoke test failed' }
+          & ./runtime/ollama/ollama.exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'Ollama smoke test failed' }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed' }
+      - name: Test installer and app startup
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/CineVault-Setup-*.exe | Select-Object -First 1
+          $install = Start-Process $setup.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs/CineVault/CineVault.exe'
+          $app = Get-Process CineVault -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$app) { $app = Start-Process $exe -PassThru }
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+            } until ($app.HasExited -or $app.MainWindowTitle -like '*CineVault*' -or (Get-Date) -ge $deadline)
+            if ($app.HasExited -or $app.MainWindowTitle -notlike '*CineVault*') { throw 'CineVault did not open its main window' }
+          } finally {
+            Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CineVault-Windows-x64
+          path: |
+            dist/CineVault-Setup-*.exe
+            dist/CineVault-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CineVault-Windows-x64
+          path: release
+      - name: Publish installer and updater metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          gh release create "$GITHUB_REF_NAME" release/CineVault-Setup-*.exe release/CineVault-Setup-*.exe.blockmap release/latest.yml --verify-tag --generate-notes
