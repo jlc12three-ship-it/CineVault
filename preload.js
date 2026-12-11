@@ -1,0 +1,1 @@
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('desktop',{complete:args=>ipcRenderer.invoke("ai-complete",args),choose:()=>ipcRenderer.invoke('choose'),scan:p=>ipcRenderer.invoke('scan',p),play:p=>ipcRenderer.invoke('play',p)});
