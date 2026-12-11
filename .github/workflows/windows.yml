@@ -36,6 +36,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/check-playback.cjs
       - run: node scripts/check-desktop.cjs
+      - run: ./scripts/generate-branding.ps1
       - run: ./scripts/fetch-runtime.ps1
       - name: Test included Windows runtimes and build
         env:
