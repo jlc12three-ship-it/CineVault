@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
+  windowControl: action => ipcRenderer.invoke('window-control', action),
   complete: args => ipcRenderer.invoke('ai-complete', args),
   choose: () => ipcRenderer.invoke('choose'),
   library: () => ipcRenderer.invoke('library'),
