@@ -129,16 +129,9 @@ jobs:
           if ! gh release view "$version" >/dev/null 2>&1; then
             gh release create "$version" --draft --target "$GITHUB_SHA" --generate-notes
           fi
-          for asset in release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe; do
-            name="${asset##*/}"
-            size=$(stat -c%s "$asset")
-            existing=$(gh release view "$version" --json assets --jq ".assets[] | select(.name == \"$name\") | .size")
-            if [[ -z "$existing" ]]; then
-              gh release upload "$version" "$asset"
-            else
-              test "$existing" = "$size"
-            fi
-          done
-          if [[ $(gh release view "$version" --json isDraft --jq .isDraft) == true ]]; then
-            gh release edit "$version" --draft=false --latest
+          if [[ $(gh release view "$version" --json isDraft --jq .isDraft) != true ]]; then
+            echo "Release $version is already published."
+            exit 0
           fi
+          gh release upload "$version" --clobber release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe
+          gh release edit "$version" --draft=false --latest
