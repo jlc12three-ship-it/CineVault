@@ -80,7 +80,7 @@ function registerUpdates(window) {
     try {
       const lastFailure = await fs.readFile(errorFile, 'utf8').catch(() => '');
       if (lastFailure) {
-        await fs.rm(errorFile, { force: true });
+        // Keep failure diagnostics until the user explicitly retries.
         return show('error', { detail: 'The update could not be installed. ' + lastFailure.trim() });
       }
       const key = await token();
@@ -109,7 +109,10 @@ function registerUpdates(window) {
     }
   }
 
-  ipcMain.handle('update-check', check);
+  ipcMain.handle('update-check', async () => {
+    if (status.phase === 'error') await fs.rm(errorFile, { force: true });
+    await check();
+  });
   ipcMain.handle('update-connect', async (_event, entered) => {
     if (!supported || busy() || status.phase === 'ready') return;
     const key = typeof entered === 'string' ? entered.trim() : '';
@@ -161,18 +164,21 @@ function registerUpdates(window) {
     try {
       const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const script = path.join(process.resourcesPath, 'install-update.ps1');
+      const logHandle = await fs.open(path.join(directory, 'helper-output.log'), 'a');
       const installer = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', script], {
         env: {
           ...process.env, CINEVAULT_UPDATE_EXE: process.execPath,
           CINEVAULT_UPDATE_SOURCE: path.join(directory, manifest.name),
           CINEVAULT_UPDATE_HASH: manifest.sha256, CINEVAULT_UPDATE_PID: String(process.pid)
         },
-        stdio: 'ignore', detached: true, windowsHide: true
+        stdio: ['ignore', logHandle.fd, logHandle.fd], detached: true, windowsHide: true
       });
-      await new Promise((resolve, reject) => {
-        installer.once('spawn', resolve);
-        installer.once('error', reject);
-      });
+      try {
+        await new Promise((resolve, reject) => {
+          installer.once('spawn', resolve);
+          installer.once('error', reject);
+        });
+      } finally { await logHandle.close(); }
       installer.unref();
       app.quit();
     } catch (error) {
