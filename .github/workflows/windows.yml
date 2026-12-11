@@ -10,6 +10,10 @@ on:
       - 'main.js'
       - 'preload.js'
       - 'index.html'
+      - 'desktop-ui.js'
+      - 'build/**'
+      - 'scripts/configure-tmdb.cjs'
+      - 'scripts/check-desktop.cjs'
       - 'package*.json'
       - 'scripts/fetch-runtime.ps1'
     tags:
@@ -30,8 +34,11 @@ jobs:
       - run: git config --global url.https://github.com/.insteadOf ssh://git@github.com/
       - run: npm ci --ignore-scripts
       - run: node scripts/check-playback.cjs
+      - run: node scripts/check-desktop.cjs
       - run: ./scripts/fetch-runtime.ps1
       - name: Test included Windows runtimes and build
+        env:
+          CINEVAULT_TMDB_KEY: ${{ secrets.CINEVAULT_TMDB_KEY }}
         shell: pwsh
         run: |
           node --check main.js

@@ -8,7 +8,12 @@ Qwen 2.5 7B on the first AI request and stores it with app data. An internet
 connection is needed for this download. GPU use depends on compatible
 hardware and NVIDIA drivers.
 
-Select your Films folder in Settings. TMDB requires your own API key.
+On first launch, choose a theme and Films folder. CineVault scans that folder
+before opening your library. Artwork loads as titles are matched with TMDB.
+Release builds can bundle a default TMDB credential from the repository's
+CINEVAULT_TMDB_KEY Actions secret. Only use an application credential intended
+for distribution, since packaged desktop resources can be read by users.
+Without that build setting, enter a TMDB credential in Settings.
 Browser data is stored separately from the desktop app.
 
 Updates
@@ -20,12 +25,11 @@ installer, blockmap and latest.yml from GitHub Releases.
 
 Windows builds
 Run npm ci --ignore-scripts, then scripts/fetch-runtime.ps1 in PowerShell,
-then npm run build. The build output is in dist. The Windows workflow builds and smoke-tests the installer. A new version
-on main or a matching version tag publishes the installer and updater
-metadata to the private GitHub Releases page.
+then npm run build. The build output is in dist. A matching version tag
+(such as v0.24.0) triggers the release workflow, which builds, smoke-tests
+and publishes the installer and updater metadata.
 
 Bundled software
 Ollama v0.40.21: https://github.com/ollama/ollama/tree/v0.40.21
 MPV Windows build: https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210
 Electron: https://github.com/electron/electron/tree/v39.0.0
-

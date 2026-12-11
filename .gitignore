@@ -1,10 +1,5 @@
 node_modules/
-dist/
-.env*
-*.sqlite*
-*.db
-Movies.txt
-library.json
-models/
 runtime/
-*.log
+dist/
+
+tmdb-config.json

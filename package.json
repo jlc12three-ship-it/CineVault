@@ -1,10 +1,10 @@
 {
   "name": "cinevault",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win nsis --x64 --publish never"
+    "build": "node scripts/configure-tmdb.cjs && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "electron": "39.0.0",
@@ -15,16 +15,29 @@
     "productName": "CineVault",
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": true,
+      "icon": "build/icon.ico"
     },
     "files": [
       "main.js",
       "preload.js",
       "index.html",
-      "package.json"
+      "package.json",
+      "build/icon.ico",
+      "tmdb-config.json",
+      "desktop-ui.js",
+      "build/logo.svg"
     ],
     "nsis": {
-      "artifactName": "CineVault-Setup-${version}.exe"
+      "artifactName": "CineVault-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installer-sidebar.bmp",
+      "uninstallerSidebar": "build/installer-sidebar.bmp",
+      "include": "build/installer.nsh",
+      "installerHeader": "build/installer-header.bmp"
     },
     "extraResources": [
       {

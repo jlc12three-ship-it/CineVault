@@ -1,1 +1,13 @@
-const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('desktop',{complete:args=>ipcRenderer.invoke("ai-complete",args),choose:()=>ipcRenderer.invoke('choose'),scan:p=>ipcRenderer.invoke('scan',p),play:p=>ipcRenderer.invoke('play',p)});
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('desktop', {
+  complete: args => ipcRenderer.invoke('ai-complete', args),
+  choose: () => ipcRenderer.invoke('choose'),
+  library: () => ipcRenderer.invoke('library'),
+  scan: directory => ipcRenderer.invoke('scan', directory),
+  play: file => ipcRenderer.invoke('play', file),
+  onUpdate: callback => ipcRenderer.on('update-status', (_event, status) => callback(status)),
+  checkUpdate: () => ipcRenderer.invoke('update-check'),
+  downloadUpdate: () => ipcRenderer.invoke('update-download'),
+  installUpdate: () => ipcRenderer.invoke('update-install')
+});
