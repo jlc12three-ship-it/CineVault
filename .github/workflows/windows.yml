@@ -126,9 +126,19 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "$version"
           fi
-          if gh release view "$version" >/dev/null 2>&1; then
-            echo "Release $version already exists."
-            exit 0
+          if ! gh release view "$version" >/dev/null 2>&1; then
+            gh release create "$version" --draft --target "$GITHUB_SHA" --generate-notes
           fi
-          gh release create "$version" release/CineVault-Setup-*.exe release/CineVault-Setup-*.exe.blockmap release/latest.yml release/CineVault-App-*.asar release/cinevault-app-update.json --target "$GITHUB_SHA" --generate-notes
-
+          for asset in release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe; do
+            name="${asset##*/}"
+            size=$(stat -c%s "$asset")
+            existing=$(gh release view "$version" --json assets --jq ".assets[] | select(.name == \"$name\") | .size")
+            if [[ -z "$existing" ]]; then
+              gh release upload "$version" "$asset"
+            else
+              test "$existing" = "$size"
+            fi
+          done
+          if [[ $(gh release view "$version" --json isDraft --jq .isDraft) == true ]]; then
+            gh release edit "$version" --draft=false --latest
+          fi
