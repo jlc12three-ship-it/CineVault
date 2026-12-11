@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const repository = 'https://api.github.com/repos/jlc12three-ship-it/CineVault';
 const patchLimit = 100 * 1024 * 1024;
@@ -164,6 +165,11 @@ function registerUpdates(window) {
     try {
       const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const script = path.join(process.resourcesPath, 'install-update.ps1');
+      const startupLog = path.join(directory, 'install-log.txt');
+      const previousSize = await fs.stat(startupLog).then(stat => stat.size, error => {
+        if (error.code !== 'ENOENT') throw error;
+        return 0;
+      });
       const logHandle = await fs.open(path.join(directory, 'helper-output.log'), 'a');
       const installer = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', script], {
         env: {
@@ -173,14 +179,34 @@ function registerUpdates(window) {
         },
         stdio: ['ignore', logHandle.fd, logHandle.fd], detached: true, windowsHide: true
       });
+      let startupError;
+      installer.on('error', error => { startupError = error; });
+      installer.once('exit', (code, signal) => {
+        startupError ||= Error('The Windows update helper exited before CineVault closed (' + (signal || code) + ').');
+      });
       try {
-        await new Promise((resolve, reject) => {
-          installer.once('spawn', resolve);
-          installer.once('error', reject);
-        });
-      } finally { await logHandle.close(); }
-      installer.unref();
-      app.quit();
+        await logHandle.close();
+        // Keep the app alive until the helper has entered its script and written its startup log.
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (startupError) throw startupError;
+          const log = await fs.readFile(startupLog).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return Buffer.alloc(0);
+          });
+          if (startupError) throw startupError;
+          if (log.subarray(previousSize).includes('Update helper started')) {
+            installer.unref();
+            app.quit();
+            return;
+          }
+          await delay(200);
+        }
+        throw Error('The Windows update helper did not start. CineVault is still open.');
+      } catch (error) {
+        if (installer.exitCode === null && installer.signalCode === null) installer.kill();
+        installer.unref();
+        throw error;
+      }
     } catch (error) {
       show('error', { detail: error.message });
     }
