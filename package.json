@@ -1,0 +1,51 @@
+{
+  "name": "cinevault",
+  "version": "0.24.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "39.0.0",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "local.cinevault.desktop",
+    "productName": "CineVault",
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "package.json"
+    ],
+    "nsis": {
+      "artifactName": "CineVault-Setup-${version}.exe"
+    },
+    "extraResources": [
+      {
+        "from": "runtime",
+        "to": "runtime"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jlc12three-ship-it",
+        "repo": "CineVault",
+        "private": true
+      }
+    ],
+    "compression": "normal"
+  },
+  "dependencies": {
+    "electron-updater": "6.6.2"
+  },
+  "description": "CineVault 35MM local film library",
+  "author": "CineVault",
+  "repository": "https://github.com/jlc12three-ship-it/CineVault"
+}
