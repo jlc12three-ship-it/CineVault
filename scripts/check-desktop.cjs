@@ -26,7 +26,7 @@ const vm = require('node:vm');
     installUpdate: () => calls.push('install')
   };
   const context = vm.createContext({
-    window: { desktop }, document: { body: { classList: { toggle() {} } } },
+    window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { classList: { toggle() {} } } },
     localStorage: { getItem: key => settings.get(key), setItem: (key, value) => settings.set(key, value) },
     $: element, films, token: '', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), go: page => calls.push(page), notify: assert.fail, render() {}
