@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('desktop', {
   choose: () => ipcRenderer.invoke('choose'),
   library: () => ipcRenderer.invoke('library'),
   scan: directory => ipcRenderer.invoke('scan', directory),
+  probeFilm: file => ipcRenderer.invoke('probe-film', file),
   play: file => ipcRenderer.invoke('play', file),
   onUpdate: callback => ipcRenderer.on('update-status', (_event, status) => callback(status)),
   connectUpdate: token => ipcRenderer.invoke('update-connect', token),
