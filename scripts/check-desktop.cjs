@@ -26,7 +26,7 @@ const vm = require('node:vm');
     installUpdate: () => calls.push('install')
   };
   const context = vm.createContext({
-    window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { classList: { toggle() {} } } },
+    window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { dataset: {}, classList: { toggle() {} } } },
     localStorage: { getItem: key => settings.get(key), setItem: (key, value) => settings.set(key, value) },
     $: element, films, token: '', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), go: page => calls.push(page), notify: assert.fail, render() {}
@@ -38,6 +38,15 @@ const vm = require('node:vm');
   element('setupTheme').value = 'light';
   element('setupTheme').onchange();
   assert.equal(settings.get('cvTheme'), 'light');
+  for (const theme of ['midnight-blue', 'forest', 'burgundy']) {
+    element('setupTheme').value = theme;
+    element('setupTheme').onchange();
+    assert.equal(settings.get('cvTheme'), theme);
+    assert.equal(context.document.body.dataset.theme, theme);
+  }
+  element('setupTheme').value = 'dark';
+  element('setupTheme').onchange();
+  assert.equal(context.document.body.dataset.theme, undefined);
   await element('setupChoose').onclick();
   await element('setupForm').onsubmit({ preventDefault() {} });
   assert.equal(element('firstRun').open, false);
