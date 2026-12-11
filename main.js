@@ -19,6 +19,13 @@ try {
   if (error.code !== 'MODULE_NOT_FOUND') throw error;
 }
 
+ipcMain.handle('window-control', (event, action) => {
+  if (event.sender !== window?.webContents) return;
+  if (action === 'minimize') window.minimize();
+  if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize();
+  if (action === 'close') window.close();
+});
+
 ipcMain.handle('library', () => ({
   folder: filmRoot,
   version: app.getVersion(),
@@ -176,7 +183,7 @@ else {
     filmRoot = await fs.readFile(path.join(app.getPath('userData'), 'film-folder.json'), 'utf8')
       .then(JSON.parse).catch(() => undefined);
     window = new BrowserWindow({
-      width: 1450, height: 950, title: 'CineVault', backgroundColor: '#101113',
+      width: 1450, height: 950, frame: false, autoHideMenuBar: true, title: 'CineVault', backgroundColor: '#101113',
       icon: path.join(__dirname, 'build', 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
@@ -189,6 +196,7 @@ else {
     });
     window.webContents.on('will-navigate', event => event.preventDefault());
     require('./updates').registerUpdates(window);
+    window.setMenuBarVisibility(false);
     await window.loadFile('index.html');
   }).catch(error => {
     dialog.showErrorBox('CineVault could not start', error.message);
