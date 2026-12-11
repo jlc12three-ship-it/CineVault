@@ -20,9 +20,9 @@ installer, blockmap and latest.yml from GitHub Releases.
 
 Windows builds
 Run npm ci --ignore-scripts, then scripts/fetch-runtime.ps1 in PowerShell,
-then npm run build. The build output is in dist. A matching version tag
-(such as v0.24.0) triggers the release workflow, which builds, smoke-tests
-and publishes the installer and updater metadata.
+then npm run build. The build output is in dist. The Windows workflow builds and smoke-tests the installer. A new version
+on main or a matching version tag publishes the installer and updater
+metadata to the private GitHub Releases page.
 
 Bundled software
 Ollama v0.40.21: https://github.com/ollama/ollama/tree/v0.40.21
