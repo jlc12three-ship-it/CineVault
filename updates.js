@@ -9,10 +9,10 @@ const patchLimit = 100 * 1024 * 1024;
 
 async function request(url, token, accept = 'application/vnd.github+json') {
   const response = await fetch(url, {
-    headers: { Accept: accept, Authorization: 'Bearer ' + token, 'User-Agent': 'CineVault' },
+    headers: { Accept: accept, ...(token ? { Authorization: 'Bearer ' + token } : {}), 'User-Agent': 'CineVault' },
     redirect: 'manual', signal: AbortSignal.timeout(120000)
   });
-  if (response.status === 302 && accept === 'application/octet-stream') {
+  if ([301, 302, 303, 307, 308].includes(response.status) && accept === 'application/octet-stream') {
     const download = new URL(response.headers.get('location'));
     if (download.protocol !== 'https:') throw Error('Invalid release download URL.');
     const asset = await fetch(download, { redirect: 'error', signal: AbortSignal.timeout(120000) });
@@ -29,6 +29,13 @@ function getAsset(release, name) {
 }
 
 async function downloadAsset(asset, token) {
+  if (!token) {
+    const url = new URL(asset.browser_download_url);
+    if (url.origin !== 'https://github.com' || !url.pathname.startsWith('/jlc12three-ship-it/CineVault/releases/download/')) throw Error('Invalid release asset URL.');
+    const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+    if (!response.ok) throw Error('Release download failed: ' + response.status);
+    return response;
+  }
   return request(repository + '/releases/assets/' + asset.id, token, 'application/octet-stream');
 }
 
@@ -77,7 +84,7 @@ function registerUpdates(window) {
         return show('error', { detail: 'The update could not be installed. ' + lastFailure.trim() });
       }
       const key = await token();
-      if (!key) return show('connect');
+      
       const response = await request(repository + '/releases/latest', key);
       const release = await response.json();
       const version = release.tag_name.replace(/^v/, '');
