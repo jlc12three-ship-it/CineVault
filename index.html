@@ -17,7 +17,7 @@ function compareFilms(a,b){let m=md(a),n=md(b),k={ratingHigh:'vote_average',rati
 function db(){return new Promise((res,rej)=>{let r=indexedDB.open('CineVaultLibrary',1);r.onupgradeneeded=()=>r.result.createObjectStore('settings');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function dbGet(k){let d=await db();return new Promise((res,rej)=>{let r=d.transaction('settings').objectStore('settings').get(k);r.onsuccess=()=>{res(r.result);d.close()};r.onerror=()=>{rej(r.error);d.close()}})}
 async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=d.transaction('settings','readwrite');t.objectStore('settings').put(v,k);t.oncomplete=()=>{d.close();res()};t.onerror=()=>{d.close();rej(t.error)}})}
-function librarySettings(){return `${window.desktop ? '<div class="panel"><h2>Software updates</h2><p class="muted">Check for the latest CineVault release.</p><button onclick="showDesktopUpdate({phase:\'open\'})">Check for updates</button></div>' : ''}<div class="panel"><h2>Preferences</h2>${window.desktop ? `<label>Appearance <select onchange="applyDesktopTheme(this.value)"><option value="dark">Dark</option><option value="light" ${localStorage.getItem('cvTheme')==='light'?'selected':''}>Light</option></select></label>` : ''}<p class="muted">Reset browsing filters and automatic sync preference without removing library data.</p><button onclick="resetPreferences()">Reset preferences</button></div><div class="panel"><h2>Film folders</h2><p>Selected folder: ${esc(localStorage.getItem('cvNativeRoot')||rootHandle?.name||'Not connected (imported Films list)')}</p><button onclick="chooseRoot()">Choose movie folder</button> <button onclick="scanDrive()">Scan for changes</button><label><input type="checkbox" onchange="localStorage.setItem('cvAutoSync',this.checked?'yes':'no')" ${localStorage.getItem('cvAutoSync')==='yes'?'checked':''}> Automatically apply non-empty folder scans</label><p id="driveStatus" class="muted"></p><div id="changes"></div></div><div class="panel"><h2>Match review</h2><button onclick="retryQueue()">Retry uncertain titles automatically</button> <button onclick="hydrate()">Refresh missing film details & logos</button> <button onclick="go('Match review')">Review remaining matches</button></div><div class="panel"><h2>Library backup</h2><button onclick="exportLibrary()">Export backup</button> <button onclick="$('backupFile').click()">Import backup</button><input hidden type="file" id="backupFile" accept=".json" onchange="importLibrary(this.files[0])"></div>`}
+function librarySettings(){return `${window.desktop ? '<div class="panel"><h2>Software updates</h2><p class="muted">Check for the latest CineVault release.</p><button onclick="showDesktopUpdate({phase:\'open\'})">Check for updates</button></div>' : ''}<div class="panel"><h2>Preferences</h2>${window.desktop ? `<label>Appearance <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label>` : ''}<p class="muted">Reset browsing filters and automatic sync preference without removing library data.</p><button onclick="resetPreferences()">Reset preferences</button></div><div class="panel"><h2>Film folders</h2><p>Selected folder: ${esc(localStorage.getItem('cvNativeRoot')||rootHandle?.name||'Not connected (imported Films list)')}</p><button onclick="chooseRoot()">Choose movie folder</button> <button onclick="scanDrive()">Scan for changes</button><label><input type="checkbox" onchange="localStorage.setItem('cvAutoSync',this.checked?'yes':'no')" ${localStorage.getItem('cvAutoSync')==='yes'?'checked':''}> Automatically apply non-empty folder scans</label><p id="driveStatus" class="muted"></p><div id="changes"></div></div><div class="panel"><h2>Match review</h2><button onclick="retryQueue()">Retry uncertain titles automatically</button> <button onclick="hydrate()">Refresh missing film details & logos</button> <button onclick="go('Match review')">Review remaining matches</button></div><div class="panel"><h2>Library backup</h2><button onclick="exportLibrary()">Export backup</button> <button onclick="$('backupFile').click()">Import backup</button><input hidden type="file" id="backupFile" accept=".json" onchange="importLibrary(this.files[0])"></div>`}
 function driveStatus(t){if($('driveStatus'))$('driveStatus').textContent=t;else if(t)console.info(t)}
 async function chooseRoot(){try{if(window.desktop){let path=await window.desktop.choose();if(path){localStorage.setItem("cvNativeRoot",path);go("Settings");await scanDrive()}return;}if(!window.showDirectoryPicker)throw Error('Use desktop Chrome or Edge for folder access.');let h=await showDirectoryPicker({mode:'read'});rootHandle=h;await dbPut('root',h);go('Settings');await scanDrive()}catch(e){if(e.name!=='AbortError')notify(e.message)}}
 async function scanDrive(){try{if(window.desktop){if(running)throw Error("Stop metadata matching first.");let root=localStorage.getItem("cvNativeRoot");if(!root)throw Error("Choose your Films folder first.");let found=await window.desktop.scan(root);let old=new Set(films.map(f=>f.path.toLowerCase())),now=new Set(found.map(f=>f.path.toLowerCase()));pending={found,add:found.filter(f=>!old.has(f.path.toLowerCase())),remove:films.filter(f=>!now.has(f.path.toLowerCase()))};if(!pending.add.length&&!pending.remove.length){driveStatus("No changes found.");return;}go("Settings");$("changes").innerHTML=`<h3>${pending.add.length} additions · ${pending.remove.length} missing</h3><details><summary>Added</summary>${pending.add.map(f=>`<p>${esc(f.path)}</p>`).join("")}</details><details><summary>Missing</summary>${pending.remove.map(f=>`<p>${esc(f.path)}</p>`).join("")}</details><button onclick="applyChanges()">Apply catalogue changes</button> <button onclick="pending=null;$('changes').innerHTML=''">Cancel</button>`;return;}if(!rootHandle)throw Error('Choose your Films folder first.');if(running)throw Error('Stop metadata matching before scanning files.');pending=null;if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission not granted. No changes made.');let found=[],handles=new Map();async function walk(h,parts=[]){for await(let [name,item] of h.entries()){if(item.kind==='directory')await walk(item,[...parts,name]);else if(/\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i.test(name)){let path=[rootHandle.name==='Films'?'D:':'Local:',rootHandle.name,...parts,name].join('\\');found.push({path,title:name.replace(/\.[^.]+$/,''),format:name.split('.').pop().toUpperCase()});handles.set(path,item)}}}await walk(rootHandle);fileHandles=handles;let old=new Set(films.map(f=>f.path)),now=new Set(found.map(f=>f.path));pending={found,add:found.filter(f=>!old.has(f.path)),remove:films.filter(f=>!now.has(f.path))};if(!pending.add.length&&!pending.remove.length){driveStatus('No changes found.');if(token)scanMeta();return}if(localStorage.getItem('cvAutoSync')==='yes'&&found.length){await applyChanges();return}if(page!=='Settings')go('Settings');$('changes').innerHTML=`<h3>${pending.add.length} additions · ${pending.remove.length} missing files</h3><p>Review before applying. Missing files are removed from the catalogue only.</p><details><summary>Added files</summary>${pending.add.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><details><summary>Missing files</summary>${pending.remove.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><button onclick="applyChanges()">Apply catalogue changes</button> <button onclick="pending=null;$('changes').innerHTML=''">Cancel</button>`}catch(e){driveStatus(e.message);notify(e.message)}}
@@ -189,6 +189,32 @@ body.light aside, body.light main, body.light header, body.light .panel, body.li
 body.light button:not(.primary), body.light input, body.light select { background: #e8dece; color: #211c16; }
 body.light .muted { color: #605649; }
 body.light .heroCopy { color: #fff7ea; }
+
+body[data-theme="midnight-blue"] {
+  --theme-bg:#101827; --theme-panel:#18253a; --theme-control:#23344f;
+  --theme-border:#415877; --theme-accent:#a9d0ff; --theme-muted:#adbed6;
+}
+body[data-theme="forest"] {
+  --theme-bg:#111b16; --theme-panel:#1a2a21; --theme-control:#263a2e;
+  --theme-border:#435f4b; --theme-accent:#b5e4ac; --theme-muted:#adc5b4;
+}
+body[data-theme="burgundy"] {
+  --theme-bg:#211419; --theme-panel:#301e26; --theme-control:#452b36;
+  --theme-border:#71505f; --theme-accent:#ffbacb; --theme-muted:#d3b4bf;
+}
+body[data-theme] { color-scheme:dark; background:var(--theme-bg); color:#f5f1f2; }
+body[data-theme] :is(aside, .panel, dialog, #cvTitlebar) {
+  background:var(--theme-panel); border-color:var(--theme-border); color:inherit;
+}
+body[data-theme] :is(button:not(.primary), input, select) {
+  background:var(--theme-control); border-color:var(--theme-border); color:inherit;
+}
+body[data-theme] :is(.gold, .num, .chip) { color:var(--theme-accent); }
+body[data-theme] :is(.muted, .sub, .bottom, .nav button) { color:var(--theme-muted); }
+body[data-theme] :is(.primary, .nav button.active) { background:var(--theme-accent); color:var(--theme-bg); }
+body[data-theme] button:hover { border-color:var(--theme-accent); }
+body[data-theme] .tile:hover .poster { outline-color:var(--theme-accent); }
+
 .desktopDialog { width: min(520px, 90vw); padding: 32px; }
 .desktopDialog label { display: block; margin: 20px 0; }
 .desktopDialog progress:not([hidden]) { display: block; width: 100%; margin: 16px 0; }
@@ -199,7 +225,7 @@ body.light .heroCopy { color: #fff7ea; }
     <img src="build/logo.svg" width="72" height="72" alt="">
     <h2 id="setupTitle">Set up CineVault</h2>
     <label>Appearance
-      <select id="setupTheme"><option value="dark">Dark</option><option value="light">Light</option></select>
+      <select id="setupTheme"></select>
     </label>
     <button type="button" id="setupChoose">Choose Films folder</button>
     <p id="setupFolder" class="muted">Select the folder containing your films and subfolders.</p>
