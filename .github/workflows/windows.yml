@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - run: git config --global url.https://github.com/.insteadOf ssh://git@github.com/
       - run: npm ci --ignore-scripts
       - run: ./scripts/fetch-runtime.ps1
       - name: Test included Windows runtimes and build
@@ -71,7 +72,8 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    concurrency: cinevault-release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -85,5 +87,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
-          gh release create "$GITHUB_REF_NAME" release/CineVault-Setup-*.exe release/CineVault-Setup-*.exe.blockmap release/latest.yml --verify-tag --generate-notes
+          version="v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "$version"
+          fi
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Release $version already exists."
+            exit 0
+          fi
+          gh release create "$version" release/CineVault-Setup-*.exe release/CineVault-Setup-*.exe.blockmap release/latest.yml --target "$GITHUB_SHA" --generate-notes
+
