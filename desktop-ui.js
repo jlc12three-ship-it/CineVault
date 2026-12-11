@@ -53,6 +53,10 @@ function showDesktopUpdate({ phase, current, version, percent, detail, size, can
   $('updateConnect').hidden = phase !== 'connect' && !canConnect;
   $('updateToken').value = '';
   $('updateReleaseLink').hidden = phase !== 'full';
+  const changelog = $('updateChangelog');
+  const release = phase === 'current' ? current : version;
+  changelog.hidden = !['available', 'ready', 'full', 'current'].includes(phase) || !/^\d+\.\d+\.\d+$/.test(release || '');
+  if (!changelog.hidden) changelog.href = 'https://github.com/jlc12three-ship-it/CineVault/releases/tag/v' + release;
   $('updateProgress').hidden = phase !== 'downloading';
   $('updateProgress').value = percent || 0;
   $('updateAction').hidden = !action;
