@@ -45,7 +45,7 @@ async function startDesktop() {
   document.documentElement.classList.add('desktop-shell');
   $('cvTitlebar').hidden = false;
   document.querySelectorAll('[data-window]').forEach(button => button.onclick = () => desktop.windowControl(button.dataset.window));
-  $('cvUpdate').onclick = () => showDesktopUpdate({phase:'open'});
+
   desktop.onUpdate(showDesktopUpdate);
   $('updateClose').onclick = () => $('updateDialog').close();
   $('updateConnect').onsubmit = event => {
@@ -95,7 +95,7 @@ async function startDesktop() {
       dialog.close();
     }
     skip.onclick = finish;
-    $('cvUpdate').title = 'Check for CineVault updates';
+
     if (typeof setTimeout === 'function') setTimeout(() => desktop.checkUpdate(), 3000);
     dialog.addEventListener('cancel', event => event.preventDefault());
     $('setupForm').onsubmit = async event => {
