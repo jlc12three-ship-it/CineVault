@@ -1,4 +1,4 @@
-CineVault 35MM Desktop 0.24.0
+CineVault 35MM Desktop
 
 Windows x64 installation
 Run the versioned CineVault setup file. The installer includes Electron, MPV
@@ -28,3 +28,4 @@ Bundled software
 Ollama v0.40.21: https://github.com/ollama/ollama/tree/v0.40.21
 MPV Windows build: https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210
 Electron: https://github.com/electron/electron/tree/v39.0.0
+
