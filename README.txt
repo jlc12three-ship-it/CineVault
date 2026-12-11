@@ -18,10 +18,12 @@ Browser data is stored separately from the desktop app.
 
 Updates
 Install a newer setup file over the existing app to keep settings and data.
-To use Updates > Check for Updates inside CineVault, start the app with a
-read-only GitHub token for the private CineVault repository in GH_TOKEN.
-Store the token outside the source and installer. In-app updates use the
-installer, blockmap and latest.yml from GitHub Releases.
+Open Updates > Check for Updates and connect once with a fine-grained GitHub
+token scoped to the private CineVault repository with Contents: Read-only.
+Windows encrypts the saved credential. Compatible releases replace only the
+app archive and retain your installed Electron, MPV and Ollama runtimes.
+A runtime change requires the full setup file. A read-only GH_TOKEN also works
+for testing from a terminal.
 
 Windows builds
 Run npm ci --ignore-scripts, then scripts/fetch-runtime.ps1 in PowerShell,

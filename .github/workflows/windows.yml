@@ -15,7 +15,8 @@ on:
       - 'scripts/configure-tmdb.cjs'
       - 'scripts/check-desktop.cjs'
       - 'package*.json'
-      - 'scripts/fetch-runtime.ps1'
+      - 'scripts/**'
+      - 'updates.js'
     tags:
       - 'v*'
 
@@ -68,6 +69,29 @@ jobs:
           } finally {
             Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
           }
+      - name: Test small update and relaunch
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs/CineVault/CineVault.exe'
+          $resources = Join-Path (Split-Path -Parent $exe) 'resources'
+          $manifest = Get-Content dist/cinevault-app-update.json | ConvertFrom-Json
+          $testDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'cinevault-update-test')
+          $env:CINEVAULT_UPDATE_EXE = $exe
+          $env:CINEVAULT_UPDATE_SOURCE = Join-Path $testDir.FullName $manifest.name
+          $env:CINEVAULT_UPDATE_HASH = $manifest.sha256
+          $env:CINEVAULT_UPDATE_PID = '2147483647'
+          Copy-Item (Join-Path dist $manifest.name) $env:CINEVAULT_UPDATE_SOURCE
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $resources 'install-update.ps1')
+          if (Test-Path (Join-Path $testDir.FullName 'install-error.txt')) { throw (Get-Content (Join-Path $testDir.FullName 'install-error.txt') -Raw) }
+          if (Test-Path $env:CINEVAULT_UPDATE_SOURCE) { throw 'The patch was not applied' }
+          if ((Get-FileHash (Join-Path $resources 'app.asar')).Hash -ne $manifest.sha256) { throw 'Installed archive hash mismatch' }
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep -Seconds 1
+            $app = Get-Process CineVault -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*CineVault*' }
+          } until ($app -or (Get-Date) -ge $deadline)
+          if (!$app) { throw 'CineVault did not restart after the patch' }
+          Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
       - uses: actions/upload-artifact@v4
         with:
           name: CineVault-Windows-x64
@@ -75,6 +99,8 @@ jobs:
             dist/CineVault-Setup-*.exe
             dist/CineVault-Setup-*.exe.blockmap
             dist/latest.yml
+            dist/CineVault-App-*.asar
+            dist/cinevault-app-update.json
           if-no-files-found: error
           compression-level: 0
 
@@ -103,5 +129,5 @@ jobs:
             echo "Release $version already exists."
             exit 0
           fi
-          gh release create "$version" release/CineVault-Setup-*.exe release/CineVault-Setup-*.exe.blockmap release/latest.yml --target "$GITHUB_SHA" --generate-notes
+          gh release create "$version" release/CineVault-Setup-*.exe release/CineVault-Setup-*.exe.blockmap release/latest.yml release/CineVault-App-*.asar release/cinevault-app-update.json --target "$GITHUB_SHA" --generate-notes
 

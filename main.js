@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const net = require('node:net');
@@ -166,66 +166,6 @@ ipcMain.handle('ai-complete', async (_event, args) => {
   return { choices: [{ message: { content: result.message.content } }] };
 });
 
-function addUpdateMenu() {
-  const supported = app.isPackaged && process.platform === 'win32';
-  const updater = supported ? require('electron-updater').autoUpdater : null;
-  let status = { phase: 'idle' };
-  function show(phase, info = {}) {
-    status = { phase, current: app.getVersion(), ...info };
-    window.webContents.send('update-status', status);
-  }
-
-  if (updater) {
-    updater.autoDownload = false;
-    updater.autoInstallOnAppQuit = false;
-    updater.on('download-progress', ({ percent }) => {
-      show('downloading', { version: status.version, percent });
-    });
-  }
-
-  ipcMain.handle('update-check', async () => {
-    if (['checking', 'downloading', 'ready'].includes(status.phase)) {
-      show(status.phase, status);
-      return;
-    }
-    show('checking');
-    if (!updater) return show('error', { detail: 'Update checks are available in the installed Windows app.' });
-    if (!process.env.GH_TOKEN) {
-      return show('error', { detail: 'This release feed is private. Launch CineVault with a read-only GH_TOKEN, or install the latest setup from GitHub Releases.' });
-    }
-    try {
-      const result = await updater.checkForUpdates();
-      if (result?.isUpdateAvailable) show('available', { version: result.updateInfo.version });
-      else show('current');
-    } catch {
-      show('error', { detail: 'Check your connection and GitHub repository access, then try again.' });
-    }
-  });
-
-  ipcMain.handle('update-download', async () => {
-    if (status.phase !== 'available') return;
-    const { version } = status;
-    show('downloading', { version, percent: 0 });
-    try {
-      await updater.downloadUpdate();
-      show('ready', { version });
-    } catch {
-      show('error', { detail: 'The update download failed. Check your connection and try again.' });
-    }
-  });
-  ipcMain.handle('update-install', () => {
-    if (status.phase === 'ready') updater.quitAndInstall(false, true);
-  });
-
-  const { MenuItem } = require('electron');
-  const menu = Menu.getApplicationMenu();
-  menu.append(new MenuItem({
-    label: 'Updates',
-    submenu: [{ label: 'Check for Updates…', click: () => window.webContents.send('update-status', { phase: 'open' }) }]
-  }));
-  Menu.setApplicationMenu(menu);
-}
-
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {
@@ -240,9 +180,15 @@ else {
       icon: path.join(__dirname, 'build', 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.setWindowOpenHandler(({ url }) => {
+      if ([
+        'https://github.com/settings/personal-access-tokens/new',
+        'https://github.com/jlc12three-ship-it/CineVault/releases/latest'
+      ].includes(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
     window.webContents.on('will-navigate', event => event.preventDefault());
-    addUpdateMenu();
+    require('./updates').registerUpdates(window);
     await window.loadFile('index.html');
   }).catch(error => {
     dialog.showErrorBox('CineVault could not start', error.message);

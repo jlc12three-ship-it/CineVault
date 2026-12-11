@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktop', {
   scan: directory => ipcRenderer.invoke('scan', directory),
   play: file => ipcRenderer.invoke('play', file),
   onUpdate: callback => ipcRenderer.on('update-status', (_event, status) => callback(status)),
+  connectUpdate: token => ipcRenderer.invoke('update-connect', token),
   checkUpdate: () => ipcRenderer.invoke('update-check'),
   downloadUpdate: () => ipcRenderer.invoke('update-download'),
   installUpdate: () => ipcRenderer.invoke('update-install')

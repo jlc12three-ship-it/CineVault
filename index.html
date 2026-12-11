@@ -210,6 +210,13 @@ body.light .heroCopy { color: #fff7ea; }
   <h2 id="updateTitle">CineVault updates</h2>
   <p id="updateMessage" role="status"></p>
   <progress id="updateProgress" max="100" hidden></progress>
+  <form id="updateConnect" hidden>
+    <p class="muted">Use a fine-grained token for your CineVault repository with Contents set to Read-only.</p>
+    <p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create GitHub token</a></p>
+    <label>GitHub token <input id="updateToken" type="password" autocomplete="off" required></label>
+    <button>Connect GitHub</button>
+  </form>
+  <p id="updateReleaseLink" hidden><a href="https://github.com/jlc12three-ship-it/CineVault/releases/latest" target="_blank" rel="noopener noreferrer">Open GitHub Releases</a></p>
   <div class="roomChoices">
     <button class="primary" id="updateAction" hidden></button>
     <button id="updateClose">Close</button>

@@ -1,10 +1,10 @@
 {
   "name": "cinevault",
-  "version": "0.24.2",
+  "version": "0.24.3",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build": "node scripts/configure-tmdb.cjs && electron-builder --win nsis --x64 --publish never"
+    "build": "node scripts/configure-tmdb.cjs && node scripts/update-package.cjs --prepare && electron-builder --win nsis --x64 --publish never && node scripts/update-package.cjs"
   },
   "devDependencies": {
     "electron": "39.0.0",
@@ -26,7 +26,8 @@
       "build/icon.ico",
       "tmdb-config.json",
       "desktop-ui.js",
-      "build/logo.svg"
+      "build/logo.svg",
+      "updates.js"
     ],
     "nsis": {
       "artifactName": "CineVault-Setup-${version}.exe",
@@ -43,6 +44,11 @@
       {
         "from": "runtime",
         "to": "runtime"
+      },
+      "update-runtime.json",
+      {
+        "from": "scripts/install-update.ps1",
+        "to": "install-update.ps1"
       }
     ],
     "publish": [

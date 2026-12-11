@@ -3,10 +3,13 @@ function applyDesktopTheme(theme) {
   localStorage.setItem('cvTheme', theme);
 }
 
-function showDesktopUpdate({ phase, current, version, percent, detail }) {
+function showDesktopUpdate({ phase, current, version, percent, detail, size, canConnect }) {
   const messages = {
     checking: 'Checking for a new version…',
-    available: `CineVault ${version} is available. You’re running ${current}.`,
+    available: `CineVault ${version} is available. You’re running ${current}.${size ? ' Download size: ' + (size / 1048576).toFixed(1) + ' MB.' : ''}`,
+    connect: detail || 'Connect GitHub once to receive CineVault updates.',
+    full: `CineVault ${version} needs a new Windows installer. Open GitHub Releases to get it.`,
+    installing: 'Installing the update and restarting CineVault…',
     current: `CineVault ${current} is up to date.`,
     downloading: `Downloading CineVault ${version} · ${Math.floor(percent || 0)}%`,
     ready: `CineVault ${version} is ready to install.`,
@@ -25,6 +28,9 @@ function showDesktopUpdate({ phase, current, version, percent, detail }) {
   };
   const action = actions[phase];
   $('updateMessage').textContent = messages[phase];
+  $('updateConnect').hidden = phase !== 'connect' && !canConnect;
+  $('updateToken').value = '';
+  $('updateReleaseLink').hidden = phase !== 'full';
   $('updateProgress').hidden = phase !== 'downloading';
   $('updateProgress').value = percent || 0;
   $('updateAction').hidden = !action;
@@ -37,6 +43,12 @@ async function startDesktop() {
   const desktop = window.desktop;
   desktop.onUpdate(showDesktopUpdate);
   $('updateClose').onclick = () => $('updateDialog').close();
+  $('updateConnect').onsubmit = event => {
+    event.preventDefault();
+    const key = $('updateToken').value;
+    $('updateToken').value = '';
+    desktop.connectUpdate(key);
+  };
   applyDesktopTheme(localStorage.getItem('cvTheme') || 'dark');
   try {
     const library = await desktop.library();
