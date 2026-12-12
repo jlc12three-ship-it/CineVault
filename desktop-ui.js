@@ -72,6 +72,7 @@ async function startDesktop() {
   document.querySelectorAll('[data-window]').forEach(button => button.onclick = () => desktop.windowControl(button.dataset.window));
 
   desktop.onUpdate(showDesktopUpdate);
+  if (typeof setTimeout === 'function') setTimeout(() => desktop.checkUpdate(), 3000);
   $('updateClose').onclick = () => $('updateDialog').close();
   $('updateConnect').onsubmit = event => {
     event.preventDefault();
@@ -121,7 +122,6 @@ async function startDesktop() {
     }
     skip.onclick = finish;
 
-    if (typeof setTimeout === 'function') setTimeout(() => desktop.checkUpdate(), 3000);
     dialog.addEventListener('cancel', event => event.preventDefault());
     $('setupForm').onsubmit = async event => {
       event.preventDefault();
