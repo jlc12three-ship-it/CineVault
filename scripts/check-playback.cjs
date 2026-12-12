@@ -30,6 +30,18 @@ const vm = require('node:vm');
   assert.match(content.innerHTML, /Test Film/);
   assert.match(content.innerHTML, /Watch film/);
 
+  const main = fs.readFileSync('main.js', 'utf8');
+  const trailerHook = main.match(/window\.webContents\.session\.webRequest\.onBeforeSendHeaders\([\s\S]*?\n    \}\);/)?.[0];
+  assert.ok(trailerHook, 'Trailer request handler was not found');
+  let decorateTrailer;
+  vm.runInNewContext(trailerHook, {
+    require: () => ({ name: 'cinevault' }),
+    window: { webContents: { id: 7, session: { webRequest: { onBeforeSendHeaders: (_, handler) => { decorateTrailer = handler; } } } } }
+  });
+  const trailer = { webContentsId: 7, resourceType: 'subFrame', url: 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1', requestHeaders: {} };
+  decorateTrailer(trailer, result => assert.equal(result.requestHeaders.Referer, 'https://local.cinevault.desktop/'));
+  decorateTrailer({ ...trailer, webContentsId: 8, requestHeaders: {} }, result => assert.equal(result.requestHeaders.Referer, undefined));
+
   const source = html.match(/^async function watchFilm\(i\).*$/m)?.[0];
   assert.ok(source, 'Watch film action was not found');
   const file = 'C:\\Films\\Test Film.mkv';
