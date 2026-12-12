@@ -104,6 +104,13 @@ body.home .hero { margin-bottom:-87px; }
 .trailerHeading ~ .trailerFrame { display:block; border-radius:8px; }
 .trailerHeading ~ .trailerFrame[hidden] { display:none; }
 #trailerStatus { color:#c6bda9; margin:12px 0; }
+.trailerHeading { display:grid; grid-template-columns:42px minmax(0,1fr) 42px; gap:12px; min-height:52px; align-items:center; }
+.trailerHeading h2 { text-align:center; justify-self:center; }
+.trailerHeading .titleLogo { max-width:min(54vw,225px); max-height:56px; object-position:center; margin:0 auto; }
+.trailerHeading .trailerBack,.trailerHeading .trailerFullscreen { width:42px; height:42px; display:grid; place-items:center; padding:0; border:1px solid #d2b88c45; border-radius:8px; background:#ffffff0a; color:#e0c49a; }
+.trailerHeading .trailerFullscreen[hidden] { display:none; }
+.trailerFullscreen svg { width:21px; height:21px; }
+#trailerPlayer:fullscreen { width:100vw; height:100vh; border-radius:0; background:#000; }
 </style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> Offline library<br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" placeholder="Search your films…"><span class="muted" id="count"></span></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',format='All',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){saved[films[i].path]={...state(i),[k]:v};try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i)}const seedPosters={};let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
@@ -557,8 +564,13 @@ watchTrailer=async function(i){
   const request=++trailerRequest,film=films[i],movie=md(film);
   if(!movie.id){notify('Match this film first.');return;}
   trailerFilm=i;
-  $('detail').innerHTML=`<div class="trailerHeading"><button class="trailerBack" aria-label="Return to film" onclick="returnFromTrailer()">←</button><h2>${logo(film)}</h2></div><p id="trailerStatus" role="status">Finding trailer…</p><iframe hidden id="trailerPlayer" class="trailerFrame" title="Film trailer" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+  $('detail').innerHTML=`<div class="trailerHeading"><button class="trailerBack" aria-label="Return to film" onclick="returnFromTrailer()">←</button><h2>${logo(film)}</h2><button class="trailerFullscreen" id="trailerFullscreen" hidden aria-label="Fullscreen trailer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div><p id="trailerStatus" role="status">Finding trailer…</p><iframe hidden id="trailerPlayer" class="trailerFrame" title="Film trailer" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
   const frame=$('trailerPlayer'),status=$('trailerStatus');
+  const fullscreen=$('trailerFullscreen');
+  fullscreen.onclick=async()=>{
+    try{await frame.requestFullscreen();}
+    catch{status.hidden=false;status.textContent='Fullscreen is unavailable.';}
+  };
   try{
     const response=await api('movie/'+movie.id+'/videos');
     if(request!==trailerRequest||!frame.isConnected||selected!==i)return;
@@ -571,6 +583,7 @@ watchTrailer=async function(i){
     }
     status.hidden=true;
     frame.hidden=false;
+    fullscreen.hidden=typeof frame.requestFullscreen!=='function';
     frame.src='https://www.youtube-nocookie.com/embed/'+video.key+'?autoplay=1&controls=0&rel=0&playsinline=1';
   }catch(error){
     if(request===trailerRequest&&status.isConnected)status.textContent='Could not load a trailer for this film.';
