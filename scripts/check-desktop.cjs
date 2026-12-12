@@ -16,8 +16,9 @@ const vm = require('node:vm');
   const films = [];
   const calls = [];
   let onUpdate;
+  let assignedFolder;
   const desktop = {
-    library: async () => ({ version: '0.24.2', tmdbCredential: 'test-key' }),
+    library: async () => ({ version: '0.24.2', tmdbCredential: 'test-key', folder: assignedFolder }),
     choose: async () => 'C:\\Films',
     scan: async () => [{ title: 'Test film' }],
     onUpdate: callback => { onUpdate = callback; },
@@ -29,7 +30,7 @@ const vm = require('node:vm');
     window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { dataset: {}, classList: { toggle() {} } } },
     localStorage: { getItem: key => settings.get(key), setItem: (key, value) => settings.set(key, value) },
     $: element, films, token: '', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
-    scanMeta: () => calls.push('metadata'), go: page => calls.push(page), notify: assert.fail, render() {}
+    scanMeta: () => calls.push('metadata'), scanDesktopLibrary: startup => calls.push(['startup scan', startup]), go: page => calls.push(page), notify: assert.fail, render() {}
   });
   await vm.runInContext(fs.readFileSync('desktop-ui.js', 'utf8') + '\nstartDesktop()', context);
   assert.equal(element('firstRun').open, true);
@@ -52,6 +53,10 @@ const vm = require('node:vm');
   assert.equal(element('firstRun').open, false);
   assert.equal(films.length, 1);
   assert.deepEqual(calls, ['save', 'Home', 'metadata']);
+
+  assignedFolder = 'C:\\Films';
+  await vm.runInContext('startDesktop()', context);
+  assert.deepEqual(calls.at(-1), ['startup scan', true]);
 
   onUpdate({ phase: 'open' });
   onUpdate({ phase: 'available', current: '0.24.2', version: '0.24.3' });
