@@ -326,7 +326,8 @@ else {
         'https://github.com/jlc12three-ship-it/CineVault/releases/latest'
       ].includes(url) ||
           /^https:\/\/github\.com\/jlc12three-ship-it\/CineVault\/releases\/tag\/v\d+\.\d+\.\d+$/.test(url) ||
-          /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(url)) void shell.openExternal(url);
+          /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(url) ||
+          /^https:\/\/www\.youtube\.com\/results\?search_query=[^&#]+$/.test(url)) void shell.openExternal(url);
       return { action: 'deny' };
     });
     window.webContents.on('will-navigate', event => event.preventDefault());
