@@ -150,6 +150,8 @@ async function startDesktop() {
 
     if (!localStorage.getItem('cvDesktopSetup')) {
       dialog.showModal();
+    } else if (folder) {
+      void scanDesktopLibrary(true);
     }
   } catch (error) {
     notify('CineVault setup could not load. ' + error.message);
