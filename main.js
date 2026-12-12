@@ -21,6 +21,34 @@ try {
   if (error.code !== 'MODULE_NOT_FOUND') throw error;
 }
 
+ipcMain.handle('poster-thumbnail', async (event, file) => {
+  if (event.sender !== window?.webContents || typeof file !== 'string' || !/^\/[A-Za-z0-9_-]+\.jpe?g$/i.test(file)) {
+    throw Error('Invalid poster path.');
+  }
+  const response = await fetch('https://image.tmdb.org/t/p/w92' + file, {
+    redirect: 'error', signal: AbortSignal.timeout(5000)
+  });
+  if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'image/jpeg') {
+    await response.body?.cancel();
+    throw Error('Poster thumbnail unavailable.');
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 256 * 1024) throw Error('Poster thumbnail is too large.');
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return 'data:image/jpeg;base64,' + Buffer.concat(chunks).toString('base64');
+});
+
 ipcMain.handle('window-control', (event, action) => {
   if (event.sender !== window?.webContents) return;
   if (action === 'minimize') window.minimize();
