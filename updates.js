@@ -169,7 +169,10 @@ function registerUpdates(window) {
         return 0;
       });
       const launchLog = path.join(directory, 'helper-launch.log');
-      const launcher = path.join(directory, 'launch-' + crypto.randomUUID() + '.cmd');
+      const launchId = 'launch-' + crypto.randomUUID();
+      const launcher = path.join(directory, launchId + '.lnk');
+      const launchScript = path.join(directory, launchId + '.ps1');
+      const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const quote = value => "'" + value.replaceAll("'", "''") + "'";
       const environment = {
         CINEVAULT_UPDATE_EXE: process.execPath,
@@ -177,7 +180,7 @@ function registerUpdates(window) {
         CINEVAULT_UPDATE_HASH: manifest.sha256,
         CINEVAULT_UPDATE_PID: String(process.pid)
       };
-      const command = Buffer.from([
+      const command = [
         "$ErrorActionPreference = 'Stop'",
         'if (!(Test-Path -LiteralPath ' + quote(launcher) + ')) { exit 1 }',
         ...Object.entries(environment).map(([key, value]) => '$env:' + key + ' = ' + quote(value)),
@@ -188,17 +191,19 @@ function registerUpdates(window) {
         '  Add-Content -LiteralPath ' + quote(launchLog) + ' -Value $_.Exception.Message',
         '  exit 1',
         '}'
-      ].join('\n'), 'utf16le').toString('base64');
+      ].join('\r\n');
       await fs.rm(launchLog, { force: true });
-      await fs.writeFile(launcher, [
-        '@echo off',
-        '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" ' +
-          '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -EncodedCommand ' + command,
-        ''
-      ].join('\r\n'), { flag: 'wx' });
       let ready = false;
       try {
-        // Use the Windows shell so the helper starts outside Electron's child-process session.
+        // PowerShell 5.1 needs a BOM for non-ASCII Windows profile and installation paths.
+        await fs.writeFile(launchScript, Buffer.from('\uFEFF' + command, 'utf16le'), { flag: 'wx' });
+        const created = shell.writeShortcutLink(launcher, {
+          target: powershell,
+          cwd: directory,
+          args: '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + launchScript + '"'
+        });
+        if (!created) throw Error('Windows could not create the update launcher.');
+        // Launch PowerShell directly through the Windows shell without a command prompt.
         const launchError = await shell.openPath(launcher);
         if (launchError) throw Error(launchError);
         for (let attempt = 0; attempt < 100; attempt++) {
@@ -218,7 +223,7 @@ function registerUpdates(window) {
           throw Error('The Windows update helper did not start. ' + (detail || 'PowerShell did not record a launch.'));
         }
       } finally {
-        await fs.rm(launcher, { force: true }).catch(() => {});
+        await Promise.all([launcher, launchScript].map(file => fs.rm(file, { force: true }).catch(() => {})));
       }
       if (ready) app.quit();
     } catch (error) {
