@@ -4,6 +4,17 @@ const vm = require('node:vm');
 
 (async () => {
   const html = fs.readFileSync('index.html', 'utf8');
+  const artworkSource = html.match(/function filmArtwork\(f,kind\)\{[\s\S]*?\n\}/)?.[0];
+  assert.ok(artworkSource, 'Film artwork lookup was not found');
+  const saved = { custom: { artwork: { movieId: 12, backdrop_path: '/selected.jpg' } } };
+  const artwork = vm.runInNewContext(artworkSource + '\nfilmArtwork', {
+    saved, md: film => film.metadata || {}
+  });
+  assert.equal(artwork({ path: 'unmatched' }, 'backdrop_path'), '');
+  assert.equal(artwork({ path: 'matched', metadata: { id: 12, backdrop_path: '/default.jpg' } }, 'backdrop_path'), '/default.jpg');
+  assert.equal(artwork({ path: 'custom', metadata: { id: 12 } }, 'backdrop_path'), '/selected.jpg');
+  assert.equal(artwork({ path: 'custom', metadata: { id: 13, backdrop_path: '/new.jpg' } }, 'backdrop_path'), '/new.jpg');
+
   const source = html.match(/^async function watchFilm\(i\).*$/m)?.[0];
   assert.ok(source, 'Watch film action was not found');
   const file = 'C:\\Films\\Test Film.mkv';
