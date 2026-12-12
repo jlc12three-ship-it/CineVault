@@ -129,7 +129,8 @@ async function startDesktop() {
       scan.disabled = skip.disabled = choose.disabled = true;
       feedback.textContent = 'Scanning for films…';
       try {
-        const found = await desktop.scan(folder);
+        feedback.textContent = 'Reading local runtimes and film tags…';
+        const found = await desktop.scan(folder, films);
         if (!found.length) {
           feedback.textContent = 'No supported films found. Choose another folder or set up later.';
           return;
