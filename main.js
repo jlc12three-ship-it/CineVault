@@ -150,16 +150,65 @@ async function libraryFilmPath(requestedPath) {
   return file;
 }
 
+async function readMovieDuration(file) {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    async function read(position, length) {
+      const bytes = Buffer.alloc(length);
+      const result = await handle.read(bytes, 0, length, position);
+      return result.bytesRead === length ? bytes : null;
+    }
+    async function findBox(start, end, name) {
+      for (let offset = start, boxes = 0; offset + 8 <= end && boxes < 10000; boxes++) {
+        const header = await read(offset, 8);
+        if (!header) return null;
+        let length = header.readUInt32BE();
+        let headerSize = 8;
+        if (length === 1) {
+          if (offset + 16 > end) return null;
+          const extended = await read(offset + 8, 8);
+          if (!extended) return null;
+          length = Number(extended.readBigUInt64BE());
+          headerSize = 16;
+        } else if (length === 0) {
+          length = end - offset;
+        }
+        if (!Number.isSafeInteger(length) || length < headerSize || length > end - offset) return null;
+        if (header.toString('ascii', 4, 8) === name) return { start: offset + headerSize, end: offset + length };
+        offset += length;
+      }
+      return null;
+    }
+    const movie = await findBox(0, size, 'moov');
+    if (!movie) return null;
+    const header = await findBox(movie.start, movie.end, 'mvhd');
+    if (!header || header.end - header.start < 20) return null;
+    const data = await read(header.start, Math.min(32, header.end - header.start));
+    if (!data || ![0, 1].includes(data[0]) || data[0] === 1 && data.length < 32) return null;
+    const wide = data[0] === 1;
+    const timescale = data.readUInt32BE(wide ? 20 : 12);
+    const ticks = wide ? data.readBigUInt64BE(24) : BigInt(data.readUInt32BE(16));
+    if (!timescale || ticks === (wide ? 0xffffffffffffffffn : 0xffffffffn)) return null;
+    const seconds = Number(ticks) / timescale;
+    return seconds > 0 && Number.isFinite(seconds) ? seconds : null;
+  } finally {
+    await handle.close();
+  }
+}
+
 ipcMain.handle('probe-film', async (_event, requestedPath) => {
   const file = await libraryFilmPath(requestedPath);
-  const { stdout } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
+  const seconds = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieDuration(file) : null;
+  if (seconds) return { runtime: seconds / 60 };
+  const { stdout, stderr } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
     '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio',
     '--vo=null', '--untimed', '--frames=1',
     '--term-playing-msg=CINEVAULT_DURATION=${=duration}',
     '--', file
   ], { timeout: 7000, maxBuffer: 128 * 1024, windowsHide: true });
-  const seconds = Number(stdout.match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
-  return Number.isFinite(seconds) && seconds > 0 ? { runtime: seconds / 60 } : {};
+  const duration = Number((stdout + '\n' + stderr).match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
+  return Number.isFinite(duration) && duration > 0 ? { runtime: duration / 60 } : {};
 });
 
 ipcMain.handle('play', async (_event, requestedPath) => {
