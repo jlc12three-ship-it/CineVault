@@ -123,7 +123,7 @@ ipcMain.handle('choose', async () => {
   return directory;
 });
 
-ipcMain.handle('scan', async (_event, requestedPath) => {
+ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   const base = await fs.realpath(requestedPath);
   if (base !== filmRoot) throw new Error('Choose your Films folder in Settings before scanning.');
   const films = [];
@@ -137,6 +137,26 @@ ipcMain.handle('scan', async (_event, requestedPath) => {
     }
   }
   await walk(base);
+  const previous = new Map((Array.isArray(cached) ? cached : []).map(film => [film?.path, film]));
+  let next = 0;
+  async function scanEvidence() {
+    while (next < films.length) {
+      const film = films[next++];
+      try {
+        const stat = await fs.stat(film.path);
+        film.fileSignature = stat.size + ':' + stat.mtimeMs;
+        const old = previous.get(film.path);
+        if (old?.fileSignature === film.fileSignature && Number.isFinite(old.localEvidence?.runtime) && old.localEvidence.runtime > 0) {
+          film.localEvidence = old.localEvidence;
+        } else {
+          film.localEvidence = await probeFilmEvidence(await libraryFilmPath(film.path));
+        }
+      } catch {
+        // Keep unreadable files in the catalogue for a later retry.
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, films.length) }, scanEvidence));
   return films;
 });
 
@@ -150,7 +170,7 @@ async function libraryFilmPath(requestedPath) {
   return file;
 }
 
-async function readMovieDuration(file) {
+async function readMovieEvidence(file) {
   const handle = await fs.open(file, 'r');
   try {
     const { size } = await handle.stat();
@@ -175,32 +195,47 @@ async function readMovieDuration(file) {
           length = end - offset;
         }
         if (!Number.isSafeInteger(length) || length < headerSize || length > end - offset) return null;
-        if (header.toString('ascii', 4, 8) === name) return { start: offset + headerSize, end: offset + length };
+        if (header.toString('latin1', 4, 8) === name) return { start: offset + headerSize, end: offset + length };
         offset += length;
       }
       return null;
     }
     const movie = await findBox(0, size, 'moov');
     if (!movie) return null;
+    const evidence = {};
     const header = await findBox(movie.start, movie.end, 'mvhd');
-    if (!header || header.end - header.start < 20) return null;
-    const data = await read(header.start, Math.min(32, header.end - header.start));
-    if (!data || ![0, 1].includes(data[0]) || data[0] === 1 && data.length < 32) return null;
-    const wide = data[0] === 1;
-    const timescale = data.readUInt32BE(wide ? 20 : 12);
-    const ticks = wide ? data.readBigUInt64BE(24) : BigInt(data.readUInt32BE(16));
-    if (!timescale || ticks === (wide ? 0xffffffffffffffffn : 0xffffffffn)) return null;
-    const seconds = Number(ticks) / timescale;
-    return seconds > 0 && Number.isFinite(seconds) ? seconds : null;
+    const data = header && await read(header.start, Math.min(32, header.end - header.start));
+    if (data && data.length >= 20 && (data[0] === 0 || data[0] === 1 && data.length >= 32)) {
+      const wide = data[0] === 1;
+      const timescale = data.readUInt32BE(wide ? 20 : 12);
+      const ticks = wide ? data.readBigUInt64BE(24) : BigInt(data.readUInt32BE(16));
+      if (timescale && ticks > 0n && ticks !== (wide ? 0xffffffffffffffffn : 0xffffffffn)) {
+        evidence.runtime = Number(ticks) / timescale / 60;
+      }
+    }
+    const userData = await findBox(movie.start, movie.end, 'udta');
+    const metadata = await findBox(movie.start, movie.end, 'meta') ||
+      (userData && await findBox(userData.start, userData.end, 'meta'));
+    const tags = metadata && await findBox(metadata.start + 4, metadata.end, 'ilst');
+    if (tags) {
+      for (const [name, key] of [['©nam', 'title'], ['©day', 'tagYear']]) {
+        const tag = await findBox(tags.start, tags.end, name);
+        const value = tag && await findBox(tag.start, tag.end, 'data');
+        if (!value || value.end - value.start <= 8 || value.end - value.start > 1032) continue;
+        const bytes = await read(value.start + 8, value.end - value.start - 8);
+        const text = bytes?.toString('utf8').replace(/\0/g, '').trim();
+        if (text) evidence[key] = key === 'tagYear' ? text.match(/^\d{4}(?=\D|$)/)?.[0] : text;
+      }
+    }
+    return evidence;
   } finally {
     await handle.close();
   }
 }
 
-ipcMain.handle('probe-film', async (_event, requestedPath) => {
-  const file = await libraryFilmPath(requestedPath);
-  const seconds = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieDuration(file) : null;
-  if (seconds) return { runtime: seconds / 60 };
+async function probeFilmEvidence(file) {
+  const evidence = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieEvidence(file) || {} : {};
+  if (evidence.runtime) return evidence;
   const { stdout, stderr } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
     '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio',
     '--vo=null', '--untimed', '--frames=1',
@@ -208,7 +243,27 @@ ipcMain.handle('probe-film', async (_event, requestedPath) => {
     '--', file
   ], { timeout: 7000, maxBuffer: 128 * 1024, windowsHide: true });
   const duration = Number((stdout + '\n' + stderr).match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
-  return Number.isFinite(duration) && duration > 0 ? { runtime: duration / 60 } : {};
+  return Number.isFinite(duration) && duration > 0 ? { ...evidence, runtime: duration / 60 } : evidence;
+}
+
+ipcMain.handle('probe-film', async (_event, requestedPath) => probeFilmEvidence(await libraryFilmPath(requestedPath)));
+
+ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
+  if (![12, 30, 60, 100].includes(seconds)) throw Error('Invalid title-card position.');
+  const file = await libraryFilmPath(requestedPath);
+  const output = await fs.mkdtemp(path.join(app.getPath('temp'), 'cinevault-title-'));
+  try {
+    await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
+      '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio', '--sid=no',
+      '--vo=image', '--vo-image-format=jpg', '--vo-image-outdir=' + output,
+      '--vf=lavfi=[scale=960:-2]', '--start=' + seconds, '--frames=1', '--untimed', '--', file
+    ], { timeout: 9000, maxBuffer: 128 * 1024, windowsHide: true });
+    const frame = (await fs.readdir(output)).find(name => /^\d+\.jpg$/.test(name));
+    if (!frame) return null;
+    return 'data:image/jpeg;base64,' + (await fs.readFile(path.join(output, frame))).toString('base64');
+  } finally {
+    await fs.rm(output, { recursive: true, force: true }).catch(() => {});
+  }
 });
 
 ipcMain.handle('play', async (_event, requestedPath) => {
