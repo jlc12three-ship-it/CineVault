@@ -316,7 +316,7 @@ else {
       const requestHeaders = details.requestHeaders;
       if (details.webContentsId === window.webContents.id && details.resourceType === 'subFrame' &&
           /^https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}(?:\?|$)/.test(details.url)) {
-        requestHeaders.Referer = 'https://' + require('./package.json').build.appId + '/';
+        requestHeaders.Referer = 'https://local.cinevault.desktop/';
       }
       callback({ requestHeaders });
     });
