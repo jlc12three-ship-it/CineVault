@@ -149,6 +149,28 @@ body.home .hero { margin-bottom:-87px; }
 .trailerStage .trailerFrame { display:block; height:100%; border-radius:8px; }
 .trailerStage .trailerFrame[hidden] { display:none; }
 @media(max-width:700px){#modal .galleryFilm .detail{grid-template-columns:1fr}#modal .galleryFilm .marqueeCopy{padding-right:0}}
+@property --film-trace { syntax:'<angle>'; initial-value:0deg; inherits:false; }
+#modal[open] { animation:filmFadeIn .23s ease-out; transform:none; }
+#modal[open].closing { animation:filmFadeOut .23s ease-in forwards; transform:none; }
+#modal:has(.galleryFilm) { border:2px solid #b99558a8; }
+#modal[open].filmEntry:has(.galleryFilm)::after {
+  content:''; position:absolute; inset:0; border-radius:inherit; padding:2px; pointer-events:none; z-index:5;
+  background:conic-gradient(from var(--film-trace),transparent 0deg 280deg,#ad7c3100 294deg,#f5cf84 351deg,#fff2c1 358deg,transparent 360deg);
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0); mask-composite:exclude;
+  animation:filmTrace .78s .12s ease-out both;
+}
+@keyframes filmFadeIn { from{opacity:0} to{opacity:1} }
+@keyframes filmFadeOut { from{opacity:1} to{opacity:0} }
+@keyframes filmTrace { 0%{--film-trace:0deg;opacity:0} 15%{opacity:1} 82%{opacity:1} 100%{--film-trace:360deg;opacity:0} }
+#modal .filmOriginFlags { display:inline-flex; align-items:center; gap:7px; }
+#modal .filmOriginFlags:empty { display:none; }
+#modal .filmFooter .detailFooter { align-items:center; gap:10px; }
+#modal .filmFooter .detailFooter img { display:block; width:23px; height:15px; object-fit:cover; }
+body.home .hero { height:min(83.2vh,845px); min-height:440px; }
+body.home .heroCopy { bottom:21%; }
+body.home .heroShade { background:linear-gradient(0deg,#101113 0%,#10111300 52%),linear-gradient(90deg,#101113e8,#10111320 72%); }
+@media(max-width:700px){body.home .hero{min-height:375px;height:74vh}}
+@media(prefers-reduced-motion:reduce){#modal[open],#modal[open].closing,#modal[open].filmEntry::after{animation:none!important}}
 </style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> Offline library<br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" placeholder="Search your films…"><span class="muted" id="count"></span></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',format='All',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){saved[films[i].path]={...state(i),[k]:v};try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i)}const seedPosters={};let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
@@ -463,29 +485,97 @@ let heroTimer;function rotateHero(){let el=document.querySelector('.hero');if(!e
 function toggleFilter(k){filters.has(k)?filters.delete(k):filters.add(k);limit=60;render()}
 function render(){clearInterval(heroTimer);observer?.disconnect();document.body.classList.toggle('home',page==='Home'&&!$('search').value);let all=films.map((f,i)=>({f,i})),c=$('content');if(!['Home','Films','Collections'].includes(page)&&!$('search').value){legacyRender();return} renderNavigation();let q=$('search').value.toLowerCase();if(page==='Films'||q){const shelfFilter=filmShelves.find(item=>item.id===activeShelf);visibleList=all.filter(({f,i})=>(!shelfFilter||shelfFilter.test(f,i))&&(!q||smartMatch(f,q))&&(!minScore||Number(md(f).vote_average)>=Number(minScore))&&(!ageFilter||(ageFilter==='Unknown'?!classification(f):classification(f)===ageFilter))&&(!genreFilter||genresOf(f).includes(genreFilter))&&[...filters].every(k=>tests[k](f,i))).sort((a,b)=>(q?intelScore(b.f,q)-intelScore(a.f,q):0)||compareFilms(a.f,b.f));c.innerHTML=`<div class="filmsHeading"><div><h2>${esc(shelfFilter?.label||genreFilter||'All films')}</h2></div><button class="rouletteFeature" onclick="roulette()"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg><span><strong>Movie Roulette</strong><small>Find your next film</small></span><b>›</b></button></div><div class="toolbar"><div class="sortGroup"><select onchange="sort=this.value;limit=60;render()">${[['az','Title A–Z'],['za','Title Z–A'],['ratingHigh','Highest rated'],['ratingLow','Lowest rated'],['short','Shortest'],['long','Longest'],['old','Oldest'],['new','Newest']].map(([v,l])=>`<option value="${v}" ${sort===v?'selected':''}>${l}</option>`).join('')}</select><select id="genreSelect"><option value="">All genres</option>${[...new Set(all.flatMap(x=>genresOf(x.f)))].sort().map(g=>`<option ${g===genreFilter?'selected':''}>${esc(g)}</option>`).join('')}</select><select aria-label="Minimum audience rating" onchange="minScore=this.value;limit=60;render()"><option value="">Any score</option>${[5,6,7,8,9].map(n=>`<option ${String(n)===minScore?'selected':''} value="${n}">${n}+ / 10</option>`).join('')}</select><select aria-label="Australian classification" onchange="ageFilter=this.value;limit=60;render()"><option value="">Any classification</option>${['G','PG','M','MA15+','R18+','X18+','Unknown'].map(n=>`<option ${n===ageFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="genrePicker">${Object.keys(tests).filter(k=>k!=='Explicit').sort().concat('Explicit').map(k=>`<button class="${filters.has(k)?'filterOn':''} ${k==='Explicit'?'explicitToggle':''}" onclick="toggleFilter('${k}')">${filterIcons[k]||({Classics:'◷','Short':'◴','Top rated':'★'}[k]||'')} ${k}</button>`).join('')}<button onclick="resetFilters()">↺ Reset</button></div><span class="muted">${visibleList.length} results</span></div>${q?judgementPanel(q):""}${tiles(visibleList.slice(0,limit))}<div id="sentinel" style="height:30px"></div>`;$('genreSelect').onchange=e=>{genreFilter=e.target.value;limit=60;render()};observer=new IntersectionObserver(entries=>{if(entries[0].isIntersecting&&limit<visibleList.length){let next=visibleList.slice(limit,limit+60);limit+=60;c.querySelector('.grid').insertAdjacentHTML('beforeend',next.map(x=>tileNew(x,true)).join(''));if(limit>=visibleList.length)observer.disconnect()}},{rootMargin:'250px'});observer.observe($('sentinel'));return}if(page==='Collections'){legacyRender();c.insertAdjacentHTML('beforeend',Object.entries(custom).map(([name,paths])=>`<h2>${esc(name)}</h2>${tiles(all.filter(x=>paths.includes(x.f.path)))}`).join(''));return}let pool=all.filter(x=>filmArtwork(x.f,'backdrop_path')),x=shuffle(pool)[0]||all[0];if(!x){legacyRender();return}heroPath=x.f.path;c.innerHTML=`<div class="hero"><div class="heroLayer visible">${heroHTML(x)}</div></div><div class="shelves">${filmShelves.map(category=>shelf(category,all)).join('')}</div>`;heroTimer=setInterval(rotateHero,8000)}
 function addCollection(i){showPrompt('Add to collection','Choose an existing collection or create a new one.',Object.keys(custom),name=>{name=name.trim();if(!name)return;if(!Object.hasOwn(custom,name))Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});if(!custom[name].includes(films[i].path))custom[name].push(films[i].path);localStorage.setItem('cvCollections',JSON.stringify(custom));updateStateUI(i);});}
-function openFilm(i){selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=image(filmArtwork(f,'backdrop_path'),'w1280');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${backdrop?` style="background-image:url('${backdrop}')"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button aria-label="Add to collection" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ Watch movie</button> <button onclick="watchTrailer(${i})">▷ Watch trailer</button></div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit"><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter">${(m.production_countries||[]).map(c=>`<span title="${esc(c.name)}">${countryFlag(c.iso_3166_1)}</span>`).join('')}${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
+function openFilm(i){selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=movieBackdrop(f),posterFallback=image(art(f),'w342');const layers=[backdrop,posterFallback].filter(Boolean).map(url=>"url('"+url+"')").join(',');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${layers?` style="background-image:${layers}"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button aria-label="Add to collection" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ Watch movie</button> <button onclick="watchTrailer(${i})">▷ Watch trailer</button></div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit"><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter"><span id="filmOriginFlags" class="filmOriginFlags">${filmOriginFlags(m)}</span>${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
   const modal=$('modal');
   modal.showModal();
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)modal.animate?.([
-    {opacity:0,transform:'translateY(13px) scale(.985)'},{opacity:1,transform:'translateY(0) scale(1)'}
-  ],{duration:255,easing:'cubic-bezier(.22,.77,.24,1)'});
-}}
-function closeFilm(){let d=$('modal');d.classList.add('closing');setTimeout(()=>{d.close();d.classList.remove('closing')},250)}
+  modal.classList.add('filmEntry');
+  clearTimeout(filmEntryTimer);
+  filmEntryTimer=setTimeout(()=>modal.classList.remove('filmEntry'),1000);
+}
+void refreshFilmOrigin(i,m);
+}
+let filmEntryTimer;
+function closeFilm(){
+  const modal=$('modal');
+  if(!modal.open||modal.classList.contains('closing'))return;
+  modal.classList.remove('filmEntry');
+  modal.classList.add('closing');
+  const finish=()=>{modal.close();modal.classList.remove('closing');};
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)finish();
+  else setTimeout(finish,230);
+}
+const movieBackdropCache=new Map();
+function movieBackdrop(f){return image(filmArtwork(f,'backdrop_path'),'w780');}
+function warmFilmBackdrop(event){
+  const film=films[Number(event.target.closest('[data-film]')?.dataset.film)];
+  const url=film&&movieBackdrop(film);
+  if(!url||movieBackdropCache.has(url))return;
+  const preload=new Image();
+  preload.src=url;
+  movieBackdropCache.set(url,preload);
+  if(movieBackdropCache.size>48)movieBackdropCache.delete(movieBackdropCache.keys().next().value);
+}
+document.addEventListener('pointerover',warmFilmBackdrop);
+document.addEventListener('focusin',warmFilmBackdrop);
+function filmOriginFlags(movie){
+  const codes=[...new Set(Array.isArray(movie.origin_country)?movie.origin_country:[])].filter(code=>/^[A-Z]{2}$/.test(code));
+  return codes.map(code=>countryFlag(code)).join('');
+}
+const originRequests=new Map();
+async function refreshFilmOrigin(i,movie){
+  if(!movie.id||Array.isArray(movie.origin_country)||!token)return;
+  const film=films[i],id=movie.id;
+  if(!originRequests.has(id)){
+    originRequests.set(id,api('movie/'+id).then(result=>Array.isArray(result.origin_country)?result.origin_country:[]).finally(()=>originRequests.delete(id)));
+  }
+  try{
+    const codes=await originRequests.get(id);
+    const metadata=md(film);
+    if(metadata.id!==id)return;
+    metadata.origin_country=codes;
+    try{saveMeta();}catch{}
+    const flags=$('filmOriginFlags');
+    if(flags&&selected===i)flags.innerHTML=filmOriginFlags(metadata);
+  }catch{}
+}
 
 const eye='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const filterIcons={'Explicit':'⚠','Animated':'✦','Foreign':'◎','Documentaries':'▣','Unwatched':eye,'Favourites':'♡','Unmatched':'?'};
 function updateStateUI(i){let s=state(i);document.querySelectorAll(`[data-film="${i}"]`).forEach(t=>{t.querySelector('.watchedMark')?.remove();if(s.watched)t.insertAdjacentHTML('beforeend',`<button class="watchedMark" title="Mark unwatched" aria-label="Mark unwatched" onclick="event.stopPropagation();set(${i},'watched',false)" onkeydown="event.stopPropagation()">${eye}</button>`)});let f=$('favAction'),w=$('watchAction');if(f){if(f.closest('.filmTools')){f.setAttribute('aria-pressed',String(!!s.fav));f.title=s.fav?'Remove favourite':'Favourite'}else f.textContent=s.fav?'♥ Favourite':'♡ Favourite';f.onclick=()=>set(i,'fav',!state(i).fav)}if(w){if(w.closest('.filmTools')){w.setAttribute('aria-pressed',String(!!s.watched));w.title=s.watched?'Mark unwatched':'Mark watched';w.setAttribute('aria-label',w.title)}else w.innerHTML=(s.watched?eye:eyeClosed)+' '+'Watched';w.onclick=()=>set(i,'watched',!state(i).watched)}if($('collectionNames'))$('collectionNames').textContent=Object.keys(custom).filter(k=>custom[k].includes(films[i].path)).join(' · ')}
 function showPrompt(title,message,choices,callback){let d=$('appPrompt');if(d.open)d.close();d.innerHTML=`<h2>${esc(title)}</h2><p>${esc(message)}</p>${callback?`<form><div class="choiceList">${choices.map((c,i)=>`<button type="button" data-choice="${i}">${esc(c)}</button>`).join('')}</div><input id="promptName" placeholder="New collection name" required><p><button class="primary" type="submit">Save</button> <button type="button" id="cancelPrompt">Cancel</button></p></form>`:'<button class="primary" id="cancelPrompt">OK</button>'}`;d.querySelector('#cancelPrompt').onclick=()=>d.close();if(callback){d.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{d.close();callback(choices[Number(b.dataset.choice)])});d.querySelector('form').onsubmit=e=>{e.preventDefault();let v=$('promptName').value;d.close();callback(v)}}d.showModal()}
 function notify(message){showPrompt('CineVault',String(message),[],null)}
-let drag=null,suppressUntil=0;document.addEventListener('pointerdown',e=>{let rail=e.target.closest('.rail');if(!rail||e.button!==0||e.pointerType==='touch')return;rail._glide=(rail._glide||0)+1;drag={rail,x:e.clientX,left:rail.scrollLeft,moved:false,id:e.pointerId};});document.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;let dx=e.clientX-drag.x;if(Math.abs(dx)>6)drag.moved=true;if(drag.moved){drag.rail.classList.add('dragging');drag.rail.scrollLeft=drag.left-dx;let now=performance.now();drag.velocity=(drag.lastX===undefined?0:(drag.lastX-e.clientX)/Math.max(8,now-drag.lastTime));drag.lastX=e.clientX;drag.lastTime=now;e.preventDefault()}});function endDrag(){if(drag){if(drag.moved)suppressUntil=performance.now()+350;drag.rail.classList.remove('dragging');if(drag.moved&&performance.now()-drag.lastTime<100&&!matchMedia('(prefers-reduced-motion: reduce)').matches) glide(drag.rail,drag.velocity);drag=null}}document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);window.addEventListener('blur',endDrag);document.addEventListener('click',e=>{if(e.target.closest('.rail')&&performance.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('dragstart',e=>{if(e.target.closest('.rail'))e.preventDefault()});
+let drag=null,suppressUntil=0;document.addEventListener('pointerdown',e=>{let rail=e.target.closest('.rail');if(!rail||e.button!==0||e.pointerType==='touch')return;rail._glide=(rail._glide||0)+1;rail._coasting=false;drag={rail,x:e.clientX,left:rail.scrollLeft,moved:false,id:e.pointerId,lastX:e.clientX,lastTime:performance.now()};});document.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;let dx=e.clientX-drag.x;if(Math.abs(dx)>6)drag.moved=true;if(drag.moved){drag.rail.classList.add('dragging');drag.rail.scrollLeft=drag.left-dx;let now=performance.now();drag.velocity=(drag.lastX===undefined?0:(drag.lastX-e.clientX)/Math.max(8,now-drag.lastTime));drag.lastX=e.clientX;drag.lastTime=now;e.preventDefault()}});function endDrag(){if(drag){if(drag.moved)suppressUntil=performance.now()+350;drag.rail.classList.remove('dragging');if(drag.moved&&performance.now()-drag.lastTime<150&&!matchMedia('(prefers-reduced-motion: reduce)').matches) glide(drag.rail,drag.velocity);drag=null}}document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);window.addEventListener('blur',endDrag);document.addEventListener('click',e=>{if(e.target.closest('.rail')&&performance.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('dragstart',e=>{if(e.target.closest('.rail'))e.preventDefault()});
 const eyeClosed='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10 Q12 20 21 10 M5 13l-2 3 M12 15v4 M19 13l2 3"/></svg>';
 function flag(code){return /^[A-Z]{2}$/.test(code||'')?String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0))):''}
-function glide(rail,v){let id=rail._glide=(rail._glide||0)+1;v=Math.max(-2.5,Math.min(2.5,v||0));let last=performance.now();function frame(t){if(rail._glide!==id||!rail.isConnected)return;let dt=Math.min(32,t-last);last=t;rail.scrollLeft+=v*dt;v*=Math.pow(.94,dt/16);if(Math.abs(v)>.025)requestAnimationFrame(frame)}requestAnimationFrame(frame)}
+function glide(rail,velocity){
+  if(Math.abs(velocity||0)<.04)return;
+  const id=rail._glide=(rail._glide||0)+1;
+  rail._coasting=true;
+  let v=Math.max(-2.6,Math.min(2.6,velocity)),position=rail.scrollLeft,last=performance.now();
+  function frame(now){
+    if(rail._glide!==id||!rail.isConnected)return;
+    const dt=Math.min(32,now-last),max=Math.max(0,rail.scrollWidth-rail.clientWidth);
+    last=now;
+    position+=v*dt;
+    if(position<0||position>max){
+      rail.scrollLeft=Math.max(0,Math.min(max,position));
+      const bounce=Math.sign(v)*Math.min(10,Math.abs(v)*5);
+      rail.animate?.([{transform:'translateX(0)'},{transform:'translateX('+(-bounce)+'px)',offset:.34},{transform:'translateX(0)'}],{duration:280,easing:'ease-out'});
+      rail._coasting=false;
+      return;
+    }
+    rail.scrollLeft=position;
+    v*=Math.pow(.955,dt/16);
+    if(Math.abs(v)>.035)requestAnimationFrame(frame);
+    else rail._coasting=false;
+  }
+  requestAnimationFrame(frame);
+}
 $('appPrompt').addEventListener('click',e=>{let d=$('appPrompt'),r=d.getBoundingClientRect();if(e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close()});
 function resetPreferences(){filters.clear();genreFilter='';minScore='';ageFilter='';sort='az';$('search').value='';localStorage.removeItem('cvAutoSync');render();notify('Browsing preferences reset. Movie matches, API credentials, folders, collections and watch history are unchanged.')}
 
 
-function compact(r){r.logo_path=(r.images?.logos||[]).filter(x=>x.iso_639_1==='en'||!x.iso_639_1).sort((a,b)=>(b.vote_average||0)-(a.vote_average||0))[0]?.file_path||null;r.search_data=[...(r.credits?.cast||[]).slice(0,15).map(x=>x.name),...(r.credits?.crew||[]).filter(x=>x.job==='Director').map(x=>x.name),...(r.keywords?.keywords||[]).map(x=>x.name)].join(' ');r.enriched=true;return Object.fromEntries(["id","title","release_date","poster_path","backdrop_path","overview","vote_average","vote_count","runtime","genres","original_language","production_countries","adult","release_dates","logo_path","search_data","enriched","keywords","credits","tagline","original_title"].map(k=>[k,r[k]]))}
+function compact(r){r.logo_path=(r.images?.logos||[]).filter(x=>x.iso_639_1==='en'||!x.iso_639_1).sort((a,b)=>(b.vote_average||0)-(a.vote_average||0))[0]?.file_path||null;r.search_data=[...(r.credits?.cast||[]).slice(0,15).map(x=>x.name),...(r.credits?.crew||[]).filter(x=>x.job==='Director').map(x=>x.name),...(r.keywords?.keywords||[]).map(x=>x.name)].join(' ');r.enriched=true;return Object.fromEntries(["id","title","release_date","poster_path","backdrop_path","overview","vote_average","vote_count","runtime","genres","original_language","production_countries","origin_country","adult","release_dates","logo_path","search_data","enriched","keywords","credits","tagline","original_title"].map(k=>[k,r[k]]))}
 
 // Local evidence: bounded reads, never upload video bytes.
 const evidenceCache=new Map();
@@ -634,6 +724,7 @@ watchTrailer=async function(i){
   const request=++trailerRequest,film=films[i],movie=md(film);
   if(!movie.id){notify('Match this film first.');return;}
   trailerFilm=i;
+  $('modal').classList.remove('filmEntry');
   const rendered=await swapFilmView(1,()=>request===trailerRequest&&selected===i,()=>{
     $('detail').innerHTML=`<div class="trailerHeading"><button class="trailerBack" aria-label="Return to film" onclick="returnFromTrailer()">←</button><h2>${logo(film)}</h2><button class="trailerFullscreen" id="trailerFullscreen" hidden aria-label="Fullscreen trailer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div><div class="trailerStage"><p id="trailerStatus" role="status">Finding trailer…</p><iframe hidden id="trailerPlayer" class="trailerFrame" title="Film trailer" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
   });
@@ -669,7 +760,7 @@ function returnFromTrailer(){
   const request=++trailerRequest;
   void swapFilmView(-1,()=>request===trailerRequest&&selected===i,()=>openFilm(i));
 }
-$('modal').addEventListener('click',e=>{if(e.target===$('modal')&&trailerFilm!==null){e.stopImmediatePropagation();returnFromTrailer()}},true);$('modal').addEventListener('cancel',e=>{if(trailerFilm!==null){e.preventDefault();returnFromTrailer()}else if($('inlineArtwork')){e.preventDefault();$('inlineArtwork').remove()}});$('modal').addEventListener('close',()=>{trailerFilm=null;trailerRequest++});
+$('modal').addEventListener('click',e=>{if(e.target===$('modal')&&trailerFilm!==null){e.stopImmediatePropagation();returnFromTrailer()}},true);$('modal').addEventListener('cancel',e=>{if(trailerFilm!==null){e.preventDefault();returnFromTrailer()}else if($('inlineArtwork')){e.preventDefault();$('inlineArtwork').remove()}else{e.preventDefault();closeFilm()}});$('modal').addEventListener('close',()=>{trailerFilm=null;trailerRequest++});
 
 const questions=[['What are you in the mood for?',['Any','Comedy','Action','Drama','Horror','Science Fiction','Adventure','Animation']],['How much time do you have?',['Any','Under 90 min','90–120 min','Over 120 min']],['Which era?',['Any','Before 1980','1980–1999','2000 onward']],['Audience score?',['Any','7+','8+']],['Language?',['Any','English','Non-English']],['Seen it before?',['Any','Unwatched','Watched']]];
 function roulette(){let d=$('appPrompt');if(d.open)d.close();d.innerHTML='<h2>Movie Roulette</h2><p class="muted">Six questions. One less evening spent deciding.</p>'+questions.map(([q,opts],i)=>`<label>${q}<select id="rq${i}">${opts.map(o=>`<option>${o}</option>`).join('')}</select></label>`).join('')+'<div class="roomChoices"><button class="primary" onclick="rouletteResults(false)">Show matches</button><button onclick="rouletteResults(true)">Pick for me</button><button onclick="$(\'appPrompt\').close()">Cancel</button></div>';d.showModal()}
@@ -945,7 +1036,7 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
     }
     const dt=Math.min(40,now-hoverTime);
     hoverTime=now;
-    if(!drag&&!document.querySelector('dialog[open]')){
+    if(!drag&&!rail._coasting&&!document.querySelector('dialog[open]')){
       const bounds=rail.getBoundingClientRect();
       const direction=hoverX<bounds.left+bounds.width*.23?-1:1;
       const limit=Math.max(0,rail.scrollWidth-rail.clientWidth);
@@ -965,6 +1056,7 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
     hoverFrame=0;
     if(rail){
       rail._glide=(rail._glide||0)+1;
+      rail._coasting=false;
       hoverTime=performance.now();
       hoverPosition=rail.scrollLeft;
       hoverFrame=requestAnimationFrame(hoverTick);
