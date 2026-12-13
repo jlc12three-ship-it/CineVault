@@ -31,6 +31,34 @@ const vm = require('node:vm');
   assert.match(content.innerHTML, /Watch film/);
 
   const main = fs.readFileSync('main.js', 'utf8');
+  const presentationSource = main.match(/^function playerPresentationOptions\(\) \{[\s\S]*?^\}/m)?.[0];
+  assert.ok(presentationSource, 'Player presentation options were not found');
+  const presentation = vm.runInNewContext(presentationSource + '\nplayerPresentationOptions()');
+  assert.ok(presentation.includes('--hwdec=auto'));
+  assert.ok(presentation.includes('--video-sync=display-resample'));
+  assert.match(presentation.find(option => option.startsWith('--script-opts=')), /custom_button_1_mbtn_left_command=script-binding stats\/display-stats-toggle/);
+  if (process.argv[2]) {
+    const path = require('node:path');
+    const os = require('node:os');
+    const { spawnSync } = require('node:child_process');
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cinevault-player-'));
+    try {
+      const fixture = path.join(temporary, 'fixture.y4m');
+      fs.writeFileSync(fixture, Buffer.concat([
+        Buffer.from('YUV4MPEG2 W32 H24 F24:1 Ip A1:1 C420jpeg\nFRAME\n'),
+        Buffer.alloc(32 * 24 * 3 / 2, 128)
+      ]));
+      const result = spawnSync(process.argv[2], [
+        '--no-config', ...presentation, '--ao=null', '--vo=null', '--frames=1', '--', fixture
+      ], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+      if (result.error) throw result.error;
+      const log = result.stdout + result.stderr;
+      assert.equal(result.status, 0, log);
+      assert.doesNotMatch(log, /ignoring unknown key|unknown option/i);
+    } finally {
+      fs.rmSync(temporary, { recursive: true, force: true });
+    }
+  }
   const trailerHook = main.match(/window\.webContents\.session\.webRequest\.onBeforeSendHeaders\([\s\S]*?\n    \}\);/)?.[0];
   assert.ok(trailerHook, 'Trailer request handler was not found');
   let decorateTrailer;
