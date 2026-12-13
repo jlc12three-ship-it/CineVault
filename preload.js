@@ -3,9 +3,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('desktop', {
   windowControl: action => ipcRenderer.invoke('window-control', action),
   complete: args => ipcRenderer.invoke('ai-complete', args),
-  choose: () => ipcRenderer.invoke('choose'),
+  choose: kind => ipcRenderer.invoke('choose', kind),
+  removeLibraryRoot: directory => ipcRenderer.invoke('remove-library-root', directory),
   library: () => ipcRenderer.invoke('library'),
-  driveAvailable: () => ipcRenderer.invoke('drive-available'),
+  driveAvailable: directory => ipcRenderer.invoke('drive-available', directory),
   scan: (directory, cached) => ipcRenderer.invoke('scan', directory, cached),
   probeTitleFrame: (file, seconds) => ipcRenderer.invoke('probe-title-frame', file, seconds),
   posterThumbnail: file => ipcRenderer.invoke('poster-thumbnail', file),
