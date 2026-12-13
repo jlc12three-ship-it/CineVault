@@ -203,6 +203,13 @@ body.home .shelf .rail .tile,body.home .shelf .shelfExplore { flex-basis:var(--c
 body.home .shelf .rail .poster,body.home .shelf .shelfExplore { block-size:var(--card-height); }
 body.home .shelf .rail .tile:hover .poster { transform:none; }
 body.home .shelf .rail .tile:hover .poster img { transform:none; }
+
+.continueCard .continuePoster{display:block;width:100%;border:0;padding:0;background:transparent;text-align:left}
+.continueCard .continuePoster:focus-visible{outline:2px solid #d2b88c;outline-offset:2px}
+.continueProgress{display:grid;gap:4px;font-size:11px}
+.continueProgress progress{width:100%;height:5px;accent-color:#d2b88c}
+.continueActions{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.continueActions button{font-size:11px;padding:4px 6px}
 </style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" placeholder="Search your films…"><span class="muted" id="count"></span></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){saved[films[i].path]={...state(i),[k]:v};try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i)}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
@@ -575,13 +582,41 @@ function resumePosition(film){
   const position=saved[film.path]?.progress?.position;
   return window.desktop?.onPlaybackProgress&&Number.isFinite(position)&&position>=15?position:0;
 }
+function continueWatchingCard({f,i}){
+  const {position,duration}=state(i).progress;
+  const elapsed=Math.floor(position/60);
+  const hasDuration=Number.isFinite(duration)&&duration>position;
+  const remaining=hasDuration?Math.ceil((duration-position)/60):null;
+  const time=remaining===null?(elapsed?elapsed+' min watched':'Less than 1 min watched'):remaining+' min left';
+  const title=esc(titleOf(f));
+  return `<article class="tile continueCard">
+    <button type="button" class="continuePoster" onclick="watchFilm(${i})" aria-label="Resume ${title}">${poster(f,i)}</button>
+    <div class="tiletitle" title="${title}">${title}</div>
+    <div class="continueProgress">${hasDuration?`<progress aria-label="Playback progress for ${title}" value="${position}" max="${duration}"></progress>`:''}
+      <span class="muted">${time}</span>
+    </div>
+    <div class="continueActions">
+      <button type="button" onclick="watchFilm(${i})">Resume</button>
+      <button type="button" onclick="openFilm(${i})" aria-label="Details for ${title}">Details</button>
+      <button type="button" onclick="removePlaybackProgress(${i})" aria-label="Remove ${title} from Continue Watching">✕</button>
+    </div>
+  </article>`;
+}
 function refreshContinueWatching(){
   const shelf=$('continueWatching');
   if(!shelf)return;
   const entries=films.map((f,i)=>({f,i})).filter(({f})=>resumePosition(f))
     .sort((a,b)=>saved[b.f.path].progress.updatedAt-saved[a.f.path].progress.updatedAt).slice(0,12);
-  shelf.innerHTML=entries.length?`<div class="shelfHead"><h2>Continue Watching</h2></div><div class="rail">${entries.map(item=>tileNew(item)).join('')}</div>`:'';
+  const previousRail=shelf.querySelector('.rail');
+  const previousOffset=previousRail?.scrollLeft||0;
+  const markup=entries.length?`<div class="shelfHead"><h2>Continue Watching</h2></div><div class="rail">${entries.map(continueWatchingCard).join('')}</div>`:'';
+  const previousMarkup=shelf.dataset.renderedContinueWatching;
+  if(previousMarkup===markup)return;
+  shelf.innerHTML=markup;
+  shelf.dataset.renderedContinueWatching=markup;
   shelf.hidden=!entries.length;
+  const rail=shelf.querySelector('.rail');
+  if(rail)rail.scrollLeft=previousOffset;
 }
 function removePlaybackProgress(i){
   set(i,'progress',null);
