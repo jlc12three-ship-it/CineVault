@@ -50,6 +50,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'main.js syntax check failed' }
           & ./runtime/mpv/mpv.com --version
           if ($LASTEXITCODE -ne 0) { throw 'MPV smoke test failed' }
+          node scripts/check-playback.cjs ./runtime/mpv/mpv.com
+          if ($LASTEXITCODE -ne 0) { throw 'CineVault player configuration test failed' }
           & ./runtime/ollama/ollama.exe --help
           if ($LASTEXITCODE -ne 0) { throw 'Ollama smoke test failed' }
           npm run build
