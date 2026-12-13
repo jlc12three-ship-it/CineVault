@@ -438,28 +438,92 @@ async function scanDesktopLibrary(startup=false){
   if(token&&films.some(film=>!md(film).id&&!queue[film.path]))await scanMeta();
   scheduleIntel();
 }
+function driveMoveCandidates(added,missing){
+  const bySignature=new Map();
+  for(const film of added){
+    if(!film.fileSignature||[saved,meta,queue].some(store=>Object.hasOwn(store,film.path)))continue;
+    const entries=bySignature.get(film.fileSignature)||[];
+    entries.push(film);
+    bySignature.set(film.fileSignature,entries);
+  }
+  return missing.flatMap(film=>{
+    const options=bySignature.get(film.fileSignature);
+    return options?.length?[{film,options}]:[];
+  });
+}
+async function saveDriveMoves(next,moves){
+  if(!moves.size){await dbPut('films',next);return;}
+  const stores=[['cv35',saved],['cv35meta',meta],['cv35queue',queue]];
+  const changed=[];
+  const movedCollections=Object.fromEntries(Object.entries(custom).map(([name,paths])=>
+    [name,[...new Set(paths.map(path=>moves.get(path)||path))]]));
+  try{
+    for(const [key,store] of stores){
+      const additions=Object.fromEntries([...moves].filter(([from])=>Object.hasOwn(store,from))
+        .map(([from,to])=>[to,store[from]]));
+      if(!Object.keys(additions).length)continue;
+      const previous=localStorage.getItem(key);
+      localStorage.setItem(key,JSON.stringify({...store,...additions}));
+      changed.push({key,previous,store,additions});
+    }
+    const previous=localStorage.getItem('cvCollections');
+    localStorage.setItem('cvCollections',JSON.stringify(movedCollections));
+    changed.push({key:'cvCollections',previous});
+    await dbPut('films',next);
+  }catch(error){
+    for(const {key,previous} of changed.reverse()){
+      if(previous===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,previous);
+    }
+    throw error;
+  }
+  for(const {store,additions} of changed)if(store)Object.assign(store,additions);
+  custom=movedCollections;
+}
 function showDriveChanges(automatic=false){
   const changes=driveChanges,dialog=$('driveChangesDialog');
   if(!changes||automatic&&!changes.autoPrompt||dialog.open||document.querySelector('dialog[open]'))return;
   changes.autoPrompt=false;
   const group=(label,list)=>list.length?`<details class="driveChangeGroup"><summary><strong>${list.length}</strong> ${label}</summary><ul>${list.map(film=>`<li>${esc(film.title)}</li>`).join('')}</ul></details>`:'';
+  const candidates=driveMoveCandidates(changes.added,changes.missing);
+  const links=candidates.map(({film,options},index)=>`<label>${esc(film.path)}
+    <select data-drive-move="${index}">
+      <option value="">Keep as separate files</option>
+      ${options.map((candidate,i)=>`<option value="${i}">${esc(candidate.path)}</option>`).join('')}
+    </select></label>`).join('');
   dialog.innerHTML=`<form method="dialog"><button class="dialogExit" value="later" aria-label="Close">✕</button><h2 id="driveChangesTitle">Film folder changes</h2>${group('new files',changes.added)}${group('missing files',changes.missing)}
+    ${links?`<h3>Possible moves or renames</h3><p>Select a new path to carry over the saved match, artwork, and viewing history.</p>${links}`:''}
     ${changes.added.length?`<p>Adding films takes a little while. CineVault will match them and update the AI search index in the background. Anything that needs your input will appear in <strong>Settings → Review matches</strong>.</p>`:''}
     ${changes.missing.length?`<label class="driveKeep"><input id="removeDriveMissing" type="checkbox"> Remove missing entries from the library</label>`:''}
-    <div class="settingsActions"><button value="later">Not now</button><button type="button" class="primary" id="applyDriveChanges">${changes.added.length?'Add '+changes.added.length+' '+(changes.added.length===1?'film':'films'):'Apply selection'}</button></div></form>`;
-  $('applyDriveChanges').onclick=()=>commitDriveChanges(changes);
+    <div class="settingsActions"><button value="later">Not now</button><button type="button" class="primary" id="applyDriveChanges">Apply changes</button></div></form>`;
+  $('applyDriveChanges').onclick=()=>commitDriveChanges(changes,candidates);
   dialog.showModal();
 }
-async function commitDriveChanges(changes){
+async function commitDriveChanges(changes,candidates){
   if(driveChanges!==changes||desktopScanActive||localStorage.getItem('cvNativeRoot')!==changes.root)return;
+  const dialog=$('driveChangesDialog');
+  const moves=new Map(),destinations=new Map();
+  for(const input of dialog.querySelectorAll('[data-drive-move]')){
+    if(input.value==='')continue;
+    const {film,options}=candidates[Number(input.dataset.driveMove)];
+    const destination=options[Number(input.value)];
+    if(destinations.has(destination.path)){
+      notify('Choose a different destination for each moved film.');
+      return;
+    }
+    destinations.set(destination.path,destination);
+    moves.set(film.path,destination.path);
+  }
   const remove=Boolean($('removeDriveMissing')?.checked);
   const paths=new Set(remove?changes.missing.map(film=>film.path.toLowerCase()):[]);
   const existing=new Set(films.map(film=>film.path.toLowerCase()));
-  const next=[...films.filter(film=>!paths.has(film.path.toLowerCase())),...changes.added.filter(film=>!existing.has(film.path.toLowerCase()))];
+  const next=films.flatMap(film=>moves.has(film.path)?[destinations.get(moves.get(film.path))]:
+    paths.has(film.path.toLowerCase())?[]:[film]);
+  next.push(...changes.added.filter(film=>!destinations.has(film.path)&&!existing.has(film.path.toLowerCase())));
   desktopScanActive=true;
   $('applyDriveChanges').disabled=true;
   try{
-    await dbPut('films',next);
+    await saveDriveMoves(next,moves);
     films.splice(0,films.length,...next);
     driveChanges=null;
     $('driveChangesDialog').close();
@@ -1495,3 +1559,4 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
   },{passive:true});
 })();
 </script></body></html>
+
