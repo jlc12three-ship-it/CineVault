@@ -16,12 +16,12 @@ const vm = require('node:vm');
   assert.equal(artwork({ path: 'custom', metadata: { id: 13, backdrop_path: '/new.jpg' } }, 'backdrop_path'), '/new.jpg');
 
   const hero = html.match(/^function heroHTML\(x\).*$/m)?.[0];
-  const renderHome = html.match(/^function render\(\)\{clearInterval\(heroTimer\).*$/m)?.[0];
+  const renderHome = html.match(/^function render\(\)\{[\s\S]*?^\}/m)?.[0];
   assert.ok(renderHome, 'Home renderer was not found');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
     page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroDirection: false, heroTimer: null,
-    observer: null, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {},
+    observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {},
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
     filmArtwork: () => '/backdrop.jpg', shuffle: items => items, image: path => path,
@@ -62,3 +62,4 @@ const vm = require('node:vm');
   console.error(error);
   process.exitCode = 1;
 });
+
