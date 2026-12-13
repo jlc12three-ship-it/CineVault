@@ -148,6 +148,15 @@ ipcMain.handle('choose', async () => {
   return directory;
 });
 
+ipcMain.handle('drive-available', async event => {
+  if (event.sender !== window?.webContents || !filmRoot) return false;
+  try {
+    return (await fs.stat(filmRoot)).isDirectory();
+  } catch {
+    return false;
+  }
+});
+
 ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   const base = await fs.realpath(requestedPath);
   if (base !== filmRoot) throw new Error('Choose your Films folder in Settings before scanning.');
@@ -162,7 +171,7 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
     }
   }
   await walk(base);
-  const previous = new Map((Array.isArray(cached) ? cached : []).map(film => [film?.path, film]));
+  const previous = new Map((Array.isArray(cached) ? cached : []).map(film => [film?.path?.toLowerCase(), film]));
   let next = 0;
   async function scanEvidence() {
     while (next < films.length) {
@@ -170,11 +179,14 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
       try {
         const stat = await fs.stat(film.path);
         film.fileSignature = stat.size + ':' + stat.mtimeMs;
-        const old = previous.get(film.path);
+        const old = previous.get(film.path.toLowerCase());
         if (old?.fileSignature === film.fileSignature && Number.isFinite(old.localEvidence?.runtime) && old.localEvidence.runtime > 0) {
           film.localEvidence = old.localEvidence;
         } else {
-          film.localEvidence = await probeFilmEvidence(await libraryFilmPath(film.path));
+          const evidence = await probeFilmEvidence(await libraryFilmPath(film.path));
+          film.localEvidence = old?.fileSignature === film.fileSignature
+            ? { ...old.localEvidence, ...evidence }
+            : evidence;
         }
       } catch {
         // Keep unreadable files in the catalogue for a later retry.
