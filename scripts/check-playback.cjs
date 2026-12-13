@@ -47,13 +47,20 @@ const vm = require('node:vm');
   const file = 'C:\\Films\\Test Film.mkv';
   const played = [];
   const errors = [];
+  const recovery = [];
   const context = {
     window: { desktop: { play: async path => played.push(path) } },
-    films: [{ path: file }], notify: message => errors.push(message)
+    films: [{ path: file }], notify: message => errors.push(message),
+    showPlaybackRecovery: (film, status) => recovery.push([film.path, status])
   };
   await vm.runInNewContext(source + '\nwatchFilm(0)', context);
   assert.deepEqual(played, [file]);
   assert.deepEqual(errors, []);
+  for (const status of ['offline', 'missing', 'folder', 'player']) {
+    context.window.desktop.play = async () => ({ status });
+    await vm.runInNewContext(source + '\nwatchFilm(0)', context);
+  }
+  assert.deepEqual(recovery, ['offline', 'missing', 'folder', 'player'].map(status => [file, status]));
 
   context.window.desktop.play = async () => { throw new Error('Film is outside the selected library.'); };
   await vm.runInNewContext(source + '\nwatchFilm(0)', context);
