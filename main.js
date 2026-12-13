@@ -14,12 +14,6 @@ let filmRoot;
 let ollama;
 let serverReady;
 let modelReady;
-let tmdbCredential = process.env.CINEVAULT_TMDB_KEY?.trim() || '';
-try {
-  tmdbCredential ||= require('./tmdb-config.json').credential;
-} catch (error) {
-  if (error.code !== 'MODULE_NOT_FOUND') throw error;
-}
 
 ipcMain.handle('poster-thumbnail', async (event, file) => {
   if (event.sender !== window?.webContents || typeof file !== 'string' || !/^\/[A-Za-z0-9_-]+\.jpe?g$/i.test(file)) {
@@ -62,8 +56,7 @@ ipcMain.handle('window-control', (event, action) => {
 
 ipcMain.handle('library', () => ({
   folder: filmRoot,
-  version: app.getVersion(),
-  tmdbCredential
+  version: app.getVersion()
 }));
 
 function localAI(address, route, options = {}) {
