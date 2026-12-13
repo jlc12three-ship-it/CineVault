@@ -21,7 +21,7 @@ const vm = require('node:vm');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
     page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroDirection: false, heroTimer: null,
-    observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {},
+    observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {},
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
     filmArtwork: () => '/backdrop.jpg', shuffle: items => items, image: path => path,
@@ -42,19 +42,22 @@ const vm = require('node:vm');
   decorateTrailer(trailer, result => assert.equal(result.requestHeaders.Referer, 'https://local.cinevault.desktop/'));
   decorateTrailer({ ...trailer, webContentsId: 8, requestHeaders: {} }, result => assert.equal(result.requestHeaders.Referer, undefined));
 
-  const source = html.match(/^async function watchFilm\(i\).*$/m)?.[0];
+  const source = html.match(/^async function watchFilm\(i,fromStart=false\).*$/m)?.[0];
   assert.ok(source, 'Watch film action was not found');
   const file = 'C:\\Films\\Test Film.mkv';
   const played = [];
+  const offsets = [];
   const errors = [];
   const recovery = [];
   const context = {
-    window: { desktop: { play: async path => played.push(path) } },
-    films: [{ path: file }], notify: message => errors.push(message),
+    window: { desktop: { play: async (path, offset) => { played.push(path); offsets.push(offset); } } },
+    films: [{ path: file }], resumePosition: () => 120, removePlaybackProgress() {}, notify: message => errors.push(message),
     showPlaybackRecovery: (film, status) => recovery.push([film.path, status])
   };
   await vm.runInNewContext(source + '\nwatchFilm(0)', context);
   assert.deepEqual(played, [file]);
+  await vm.runInNewContext(source + '\nwatchFilm(0, true)', context);
+  assert.deepEqual(offsets, [120, 0]);
   assert.deepEqual(errors, []);
   for (const status of ['offline', 'missing', 'folder', 'player']) {
     context.window.desktop.play = async () => ({ status });
