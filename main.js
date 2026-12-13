@@ -3,6 +3,7 @@ const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const net = require('node:net');
+const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
@@ -325,7 +326,63 @@ ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
   }
 });
 
-ipcMain.handle('play', async (_event, requestedPath) => {
+const playbackSessions = new Map();
+
+function observePlayback(proc, pipe, webContents, filmPath) {
+  let socket, retry, stopped = false, attempts = 0, position, duration, lastSent = 0, ended = false;
+  const report = (complete = false, final = false) => {
+    if (playbackSessions.get(filmPath) !== proc || webContents.isDestroyed()) return;
+    if (!complete && !Number.isFinite(position)) return;
+    webContents.send('playback-progress', { path: filmPath, position, duration, complete, final });
+    lastSent = Date.now();
+  };
+  function connect() {
+    socket = net.createConnection(pipe);
+    socket.setEncoding('utf8');
+    socket.once('connect', () => {
+      for (const [id, name] of ['time-pos', 'duration'].entries()) {
+        socket.write(JSON.stringify({ command: ['observe_property', id + 1, name] }) + '\n');
+      }
+    });
+    let buffer = '';
+    socket.on('data', chunk => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event.event === 'property-change' && Number.isFinite(event.data)) {
+          if (event.name === 'time-pos') position = event.data;
+          if (event.name === 'duration') duration = event.data;
+          if (!ended && Date.now() - lastSent >= 8000) report();
+        } else if (event.event === 'end-file' && event.reason === 'eof') {
+          ended = true;
+          report(true, true);
+        }
+      }
+    });
+    socket.on('error', () => {
+      if (!stopped && ++attempts < 30) retry = setTimeout(connect, 200);
+    });
+  }
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(retry);
+    socket?.destroy();
+    if (!ended) report(false, true);
+    if (playbackSessions.get(filmPath) === proc) playbackSessions.delete(filmPath);
+  }
+  playbackSessions.set(filmPath, proc);
+  proc.once('error', stop);
+  // Give the IPC stream time to deliver a final end-file event after process exit.
+  proc.once('exit', () => setTimeout(stop, 200));
+  connect();
+}
+
+ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
   if (!filmRoot) return { status: 'folder' };
   const root = filmRoot;
   let file;
@@ -339,9 +396,12 @@ ipcMain.handle('play', async (_event, requestedPath) => {
     return { status: error.code ? 'player' : 'folder' };
   }
 
+  const pipe = '\\\\.\\pipe\\cinevault-' + randomUUID();
+  const resume = Number.isFinite(resumeAt) && resumeAt >= 15 ? ['--start=' + Math.floor(resumeAt)] : [];
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
-    '--force-window=yes', '--save-position-on-quit', '--', file
+    '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe, ...resume, '--', file
   ], { stdio: 'ignore', windowsHide: true });
+  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath);
   const failed = await new Promise(resolve => {
     const timer = setTimeout(() => finish(false), 1200);
     function finish(result) {
