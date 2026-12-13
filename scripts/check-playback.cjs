@@ -21,7 +21,7 @@ const vm = require('node:vm');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
     page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroDirection: false, heroTimer: null,
-    observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {},
+    observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
     filmArtwork: () => '/backdrop.jpg', shuffle: items => items, image: path => path,
