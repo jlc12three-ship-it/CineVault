@@ -18,7 +18,7 @@ const vm = require('node:vm');
   let onUpdate;
   let assignedFolder;
   const desktop = {
-    library: async () => ({ version: '0.24.2', tmdbCredential: 'test-key', folder: assignedFolder }),
+    library: async () => ({ version: '0.24.2', folder: assignedFolder }),
     choose: async () => 'C:\\Films',
     scan: async () => [{ title: 'Test film' }],
     onUpdate: callback => { onUpdate = callback; },
@@ -29,7 +29,7 @@ const vm = require('node:vm');
   const context = vm.createContext({
     window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { dataset: {}, classList: { toggle() {} } } },
     localStorage: { getItem: key => settings.get(key), setItem: (key, value) => settings.set(key, value) },
-    $: element, films, token: '', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
+    $: element, films, token: 'test-key', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), scanDesktopLibrary: startup => calls.push(['startup scan', startup]), go: page => calls.push(page), notify: assert.fail, render() {}
   });
   await vm.runInContext(fs.readFileSync('desktop-ui.js', 'utf8') + '\nstartDesktop()', context);
