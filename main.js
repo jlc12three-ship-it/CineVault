@@ -261,14 +261,19 @@ async function readMovieEvidence(file) {
 async function probeFilmEvidence(file) {
   const evidence = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieEvidence(file) || {} : {};
   if (evidence.runtime) return evidence;
-  const { stdout, stderr } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
-    '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio',
-    '--vo=null', '--untimed', '--frames=1',
-    '--term-playing-msg=CINEVAULT_DURATION=${=duration}',
-    '--', file
-  ], { timeout: 7000, maxBuffer: 128 * 1024, windowsHide: true });
-  const duration = Number((stdout + '\n' + stderr).match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
-  return Number.isFinite(duration) && duration > 0 ? { ...evidence, runtime: duration / 60 } : evidence;
+  try {
+    const { stdout, stderr } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
+      '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio',
+      '--vo=null', '--untimed', '--frames=1',
+      '--term-playing-msg=CINEVAULT_DURATION=${=duration}',
+      '--', file
+    ], { timeout: 7000, maxBuffer: 128 * 1024, windowsHide: true });
+    const duration = Number((stdout + '\n' + stderr).match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
+    return Number.isFinite(duration) && duration > 0 ? { ...evidence, runtime: duration / 60 } : evidence;
+  } catch (error) {
+    if (!Object.keys(evidence).length) throw error;
+    return evidence;
+  }
 }
 
 ipcMain.handle('probe-film', async (_event, requestedPath) => probeFilmEvidence(await libraryFilmPath(requestedPath)));
@@ -368,3 +373,4 @@ else {
   app.on('before-quit', () => ollama?.kill());
   app.on('window-all-closed', () => app.quit());
 }
+
