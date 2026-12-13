@@ -1,10 +1,10 @@
 {
   "name": "cinevault",
-  "version": "0.24.27",
+  "version": "0.24.28",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build": "node scripts/configure-tmdb.cjs && node scripts/update-package.cjs --prepare && electron-builder --win nsis --x64 --publish never && node scripts/update-package.cjs"
+    "build": "node scripts/update-package.cjs --prepare && electron-builder --win nsis --x64 --publish never && node scripts/update-package.cjs"
   },
   "devDependencies": {
     "electron": "39.0.0",
@@ -24,7 +24,6 @@
       "index.html",
       "package.json",
       "build/icon.ico",
-      "tmdb-config.json",
       "desktop-ui.js",
       "build/logo.svg",
       "updates.js"
