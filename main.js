@@ -326,15 +326,35 @@ ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
 });
 
 ipcMain.handle('play', async (_event, requestedPath) => {
-  const file = await libraryFilmPath(requestedPath);
+  if (!filmRoot) return { status: 'folder' };
+  const root = filmRoot;
+  let file;
+  try {
+    file = await libraryFilmPath(requestedPath);
+  } catch (error) {
+    if (filmRoot !== root) return { status: 'folder' };
+    const connected = await fs.stat(root).then(stat => stat.isDirectory(), () => false);
+    if (!connected) return { status: 'offline' };
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) return { status: 'missing' };
+    return { status: error.code ? 'player' : 'folder' };
+  }
+
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--save-position-on-quit', '--', file
   ], { stdio: 'ignore', windowsHide: true });
-  await new Promise((resolve, reject) => {
-    proc.once('spawn', resolve);
-    proc.once('error', reject);
+  const failed = await new Promise(resolve => {
+    const timer = setTimeout(() => finish(false), 1200);
+    function finish(result) {
+      clearTimeout(timer);
+      proc.removeListener('exit', onExit);
+      resolve(result);
+    }
+    function onExit(code) { finish(code !== 0); }
+    proc.once('exit', onExit);
+    proc.once('error', () => finish(true));
   });
   proc.unref();
+  if (failed) return { status: 'player' };
 });
 
 ipcMain.handle('ai-complete', async (_event, args) => {
