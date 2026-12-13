@@ -93,7 +93,8 @@ async function checkScanRoot() {
   vm.runInNewContext(source.slice(start, end), {
     path,
     ipcMain: { handle: (_channel, fn) => { handler = fn; } },
-    filmRoot: root,
+    libraryRoots: [{ path: root, kind: 'movie' }],
+    configuredRoot: value => value === root ? { path: root, kind: 'movie' } : undefined,
     filmExtension: /\.mp4$/,
     fs: {
       realpath: async value => value,
