@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.34",
+  "version": "0.24.35",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -67,3 +67,4 @@
   "author": "CineVault",
   "repository": "https://github.com/jlc12three-ship-it/CineVault"
 }
+
