@@ -331,7 +331,7 @@ else {
     filmRoot = await fs.readFile(path.join(app.getPath('userData'), 'film-folder.json'), 'utf8')
       .then(JSON.parse).catch(() => undefined);
     window = new BrowserWindow({
-      width: 1450, height: 950, fullscreen: true, frame: false, autoHideMenuBar: true, title: 'CineVault', backgroundColor: '#101113',
+      width: 1450, height: 950, show: false, frame: false, autoHideMenuBar: true, title: 'CineVault', backgroundColor: '#101113',
       icon: path.join(__dirname, 'build', 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
@@ -359,6 +359,8 @@ else {
     require('./updates').registerUpdates(window);
     window.setMenuBarVisibility(false);
     await window.loadFile('index.html');
+    window.maximize();
+    window.show();
   }).catch(error => {
     dialog.showErrorBox('CineVault could not start', error.message);
     app.quit();
