@@ -234,7 +234,26 @@ function reviewCandidate(f,{r,exact,visual}){
   if(actor)reasons.push('Embedded cast name: '+actor.name);
   return {id,title,release_date,poster_path,runtime,reasons};
 }
-let reviewApproving=false;
+let reviewApproving=false,reviewFilter='all';
+function reviewGroup(f,candidates){
+  if(saved[f.path]?.reviewSkipped)return 'skipped';
+  if(!candidates.length)return 'empty';
+  const strong=candidate=>Boolean(candidate.reasons?.some(reason=>
+    reason==='Title card match'||reason.startsWith('Embedded cast name:')||
+    candidate.reasons.includes('Title match')&&['Release year matches','Same runtime'].includes(reason)));
+  return strong(candidates[0])&&!candidates.slice(1).some(strong)?'strong':'uncertain';
+}
+function changeReviewFilter(filter){
+  reviewFilter=filter;
+  reviewIndex=0;
+  render();
+}
+function skipReview(index){
+  if(!films[index]||reviewApproving)return;
+  set(index,'reviewSkipped',true);
+  if(reviewFilter==='all'||reviewFilter==='skipped')reviewIndex++;
+  render();
+}
 function stepReview(offset){
   reviewIndex=Math.max(0,reviewIndex+offset);
   render();
@@ -248,7 +267,10 @@ document.addEventListener('keydown',event=>{
   if(page!=='Match review'||$('search').value||event.repeat||event.ctrlKey||event.metaKey||event.altKey||
       event.target.closest?.('input, textarea, select, [contenteditable]')||document.querySelector('dialog[open]'))return;
   const key=event.key.toLowerCase();
-  if(key==='n'||key==='s'){
+  if(key==='s'){
+    const skip=$('skipReviewFilm');
+    if(skip){event.preventDefault();skip.click();}
+  }else if(key==='n'){
     event.preventDefault();
     stepReview(1);
   }else if(key==='y'){
@@ -259,7 +281,14 @@ document.addEventListener('keydown',event=>{
     }
   }
 });
-function reviewPage(){let rows=films.map((f,i)=>({f,i})).filter(({f})=>queue[f.path]&&!md(f).id);reviewIndex=Math.min(reviewIndex,Math.max(0,rows.length-1));let current=rows[reviewIndex];if(current)reviewRuntime(current.f);return `<h2>Match review · ${rows.length}</h2><p class="muted">Confirm uncertain titles before adding artwork. Y confirms the first result. N moves to the next film, and S skips this film for now.</p>${current?`<div class="panel"><h2>${esc(current.f.title)}</h2><small>${esc(current.f.path)}</small><p class="muted">${current.f.localEvidence?.runtime?`Local runtime: ${Math.round(current.f.localEvidence.runtime)} min`:!current.f.localEvidence&&window.desktop?.probeFilm?"Reading local runtime…":esc(current.f.localEvidence?.error||"Local runtime unavailable")} ${current.f.localEvidence?.title?` · Embedded title: ${esc(current.f.localEvidence.title)}`:""}</p><div class="toolbar"><button onclick="stepReview(-1)">Previous</button><button onclick="stepReview(1)">Next</button><button onclick="manualReview(${current.i})">Search manually</button></div>${queue[current.f.path].map(r=>`<button class="matchrow" data-review-candidate onclick="confirmReview(${current.i},${Number(r.id)})">${r.poster_path?`<img src="${image(r.poster_path)}">`:''}<span>${esc(r.title)} · ${esc((r.release_date||'').slice(0,4))}${r.runtime?' · '+Number(r.runtime)+' min':''}${r.reasons?.length?`<br><small class="muted">${esc(r.reasons.join(' · '))}</small>`:''}</span></button>`).join('')||'<p>No candidates. Search manually.</p>'}</div>`:'<p>No pending matches.</p>'}`}async function matchFilm(i){
+function reviewPage(){
+  const groups=[['all','All'],['strong','Strong candidates'],['uncertain','Needs a closer look'],['empty','No results'],['skipped','Skipped']];
+  const pending=films.flatMap((f,i)=>queue[f.path]&&!md(f).id?[{f,i,group:reviewGroup(f,queue[f.path])}]:[]);
+  const totals={all:pending.length,strong:0,uncertain:0,empty:0,skipped:0};
+  for(const item of pending)totals[item.group]++;
+  const rows=reviewFilter==='all'?pending:pending.filter(item=>item.group===reviewFilter);
+  const filterBar=groups.map(([key,label])=>`<button aria-pressed="${key===reviewFilter}" class="${key===reviewFilter?'filterOn':''}" onclick="changeReviewFilter('${key}')">${label} · ${totals[key]}</button>`).join('');
+  reviewIndex=Math.min(reviewIndex,Math.max(0,rows.length-1));let current=rows[reviewIndex];if(current)reviewRuntime(current.f);return `<h2>Match review · ${pending.length}</h2><div class="toolbar" aria-label="Filter match review">${filterBar}</div><p class="muted">Confirm uncertain titles before adding artwork. Y confirms the first result. N moves to the next film, and S skips this film for now.</p>${current?`<div class="panel"><h2>${esc(current.f.title)}</h2><small>${esc(current.f.path)}</small><p class="muted">${current.f.localEvidence?.runtime?`Local runtime: ${Math.round(current.f.localEvidence.runtime)} min`:!current.f.localEvidence&&window.desktop?.probeFilm?"Reading local runtime…":esc(current.f.localEvidence?.error||"Local runtime unavailable")} ${current.f.localEvidence?.title?` · Embedded title: ${esc(current.f.localEvidence.title)}`:""}</p><div class="toolbar"><button onclick="stepReview(-1)">Previous</button><button onclick="stepReview(1)">Next</button><button onclick="manualReview(${current.i})">Search manually</button>${current.group==='skipped'?`<button onclick="set(${current.i},'reviewSkipped',false);render()">Return to review</button>`:`<button id="skipReviewFilm" onclick="skipReview(${current.i})">Skip for now</button>`}</div>${queue[current.f.path].map(r=>`<button class="matchrow" data-review-candidate onclick="confirmReview(${current.i},${Number(r.id)})">${r.poster_path?`<img src="${image(r.poster_path)}">`:''}<span>${esc(r.title)} · ${esc((r.release_date||'').slice(0,4))}${r.runtime?' · '+Number(r.runtime)+' min':''}${r.reasons?.length?`<br><small class="muted">${esc(r.reasons.join(' · '))}</small>`:''}</span></button>`).join('')||'<p>No candidates. Search manually.</p>'}</div>`:'<p>No films in this view.</p>'}`}async function matchFilm(i){
   const film=films[i],input=$('matchQuery'),resultsEl=$('matchResults');
   const query=input.value.trim();
   if(!query){input.focus();return;}
@@ -542,7 +571,33 @@ async function commitDriveChanges(changes,candidates){
 }
 async function scanDrive(){if(window.desktop)return scanDesktopLibrary();try{if(!rootHandle)throw Error('Choose your Films folder first.');if(running)throw Error('Stop metadata matching before scanning files.');pending=null;if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission not granted. No changes made.');let found=[],handles=new Map();async function walk(h,parts=[]){for await(let [name,item] of h.entries()){if(item.kind==='directory')await walk(item,[...parts,name]);else if(/\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i.test(name)){let path=[rootHandle.name==='Films'?'D:':'Local:',rootHandle.name,...parts,name].join('\\');found.push({path,title:name.replace(/\.[^.]+$/,''),format:name.split('.').pop().toUpperCase()});handles.set(path,item)}}}await walk(rootHandle);fileHandles=handles;let old=new Set(films.map(f=>f.path)),now=new Set(found.map(f=>f.path));pending={found,add:found.filter(f=>!old.has(f.path)),remove:films.filter(f=>!now.has(f.path))};if(!pending.add.length&&!pending.remove.length){driveStatus('No changes found.');if(token)scanMeta();return}if(localStorage.getItem('cvAutoSync')==='yes'&&found.length){await applyChanges();return}if(page!=='Settings')go('Settings');$('changes').innerHTML=`<h3>${pending.add.length} additions · ${pending.remove.length} missing files</h3><p>Review before applying. Missing files are removed from the catalogue only.</p><details><summary>Added files</summary>${pending.add.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><details><summary>Missing files</summary>${pending.remove.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><button onclick="applyChanges()">Apply catalogue changes</button> <button onclick="pending=null;$('changes').innerHTML=''">Cancel</button>`}catch(e){driveStatus(e.message);notify(e.message)}}
 async function applyChanges(){if(!pending)return;films.splice(0,films.length,...pending.found);pending=null;await dbPut('films',films);render();driveStatus('Catalogue updated.');if(token)scanMeta()}
-async function watchFilm(i){try{let film=films[i];if(window.desktop?.play){await window.desktop.play(film.path);return;}if(!rootHandle)throw Error('Connect your movie folder in Settings first.');if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission was not granted.');let h=fileHandles.get(film.path);if(!h){let parts=film.path.split('\\').slice(2),dir=rootHandle;for(let p of parts.slice(0,-1))dir=await dir.getDirectoryHandle(p);h=await dir.getFileHandle(parts.at(-1))}let f=await h.getFile();stopPlayer();objectUrl=URL.createObjectURL(f);let d=$('cinemaPlayer');d.querySelector('h2').textContent=film.title;let v=d.querySelector('video');d.querySelector('.playStatus').textContent='';v.onerror=()=>{d.querySelector('.playStatus').textContent='This file or its audio/video codec is not supported by your browser. Try an H.264/AAC MP4.'};v.src=objectUrl;d.showModal();v.play().catch(()=>{if(!v.error)d.querySelector('.playStatus').textContent='Press play to begin.'})}catch(e){notify(e.message)}}
+function showPlaybackRecovery(film,status){
+  const recovery={
+    offline:['Drive offline','Reconnect the movie drive, then try again.','Try again'],
+    missing:['Film file missing','The file may have moved or been renamed. Scan for changes to find its new path.','Scan for changes'],
+    folder:['Film folder unavailable','Check the assigned film folder in Settings.','Open Settings'],
+    player:['Unable to play this file','MPV could not start playback. Check that the file opens in another player, then try again.','Try again']
+  };
+  const [title,message,label]=recovery[status]||recovery.player;
+  const dialog=$('appPrompt');
+  if(dialog.open)dialog.close();
+  dialog.innerHTML=`<h2>${title}</h2><p>${esc(film.title)}</p><p>${message}</p><div class="settingsActions"><button type="button" class="primary">${label}</button><button type="button">Close</button></div>`;
+  const [action,close]=dialog.querySelectorAll('button');
+  close.onclick=()=>dialog.close();
+  action.onclick=()=>{
+    dialog.close();
+    if(status==='missing'||status==='folder'){
+      $('modal').close();
+      go('Settings');
+      if(status==='missing')void scanDrive();
+    }else{
+      const index=films.findIndex(item=>item.path===film.path);
+      if(index>=0)void watchFilm(index);
+    }
+  };
+  dialog.showModal();
+}
+async function watchFilm(i){try{let film=films[i];if(window.desktop?.play){const result=await window.desktop.play(film.path);if(result?.status)showPlaybackRecovery(film,result.status);return;}if(!rootHandle)throw Error('Connect your movie folder in Settings first.');if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission was not granted.');let h=fileHandles.get(film.path);if(!h){let parts=film.path.split('\\').slice(2),dir=rootHandle;for(let p of parts.slice(0,-1))dir=await dir.getDirectoryHandle(p);h=await dir.getFileHandle(parts.at(-1))}let f=await h.getFile();stopPlayer();objectUrl=URL.createObjectURL(f);let d=$('cinemaPlayer');d.querySelector('h2').textContent=film.title;let v=d.querySelector('video');d.querySelector('.playStatus').textContent='';v.onerror=()=>{d.querySelector('.playStatus').textContent='This file or its audio/video codec is not supported by your browser. Try an H.264/AAC MP4.'};v.src=objectUrl;d.showModal();v.play().catch(()=>{if(!v.error)d.querySelector('.playStatus').textContent='Press play to begin.'})}catch(e){notify(e.message)}}
 function stopPlayer(){let v=$('cinemaPlayer').querySelector('video');v.pause();v.removeAttribute('src');v.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
 $('cinemaPlayer').addEventListener('close',stopPlayer);
 function manualReview(i){
