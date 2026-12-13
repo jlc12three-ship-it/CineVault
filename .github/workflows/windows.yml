@@ -39,7 +39,7 @@ jobs:
       - name: Measure large-library navigation
         shell: pwsh
         run: |
-          & ./node_modules/electron/dist/electron.exe scripts/check-library.cjs perf index.html (Join-Path $env:RUNNER_TEMP 'cinevault-perf')
+          node node_modules/electron/cli.js scripts/check-library.cjs perf index.html (Join-Path $env:RUNNER_TEMP 'cinevault-perf')
           if ($LASTEXITCODE -ne 0) { throw 'Large-library navigation test failed' }
       - run: ./scripts/generate-branding.ps1
       - run: ./scripts/fetch-runtime.ps1
@@ -94,8 +94,7 @@ jobs:
           if ((Get-FileHash $previousArchive).Hash -ne $previous.sha256) { throw 'Previous release fixture hash mismatch' }
           Copy-Item $previousArchive $archive -Force
           $libraryProfile = Join-Path $env:RUNNER_TEMP 'cinevault-update-library'
-          $electron = './node_modules/electron/dist/electron.exe'
-          & $electron scripts/check-library.cjs seed (Join-Path $archive 'index.html') $libraryProfile
+          node node_modules/electron/cli.js scripts/check-library.cjs seed (Join-Path $archive 'index.html') $libraryProfile
           if ($LASTEXITCODE -ne 0) { throw 'Could not seed the update test library' }
           $originalHash = (Get-FileHash $archive).Hash
           Set-Content -LiteralPath $env:CINEVAULT_UPDATE_SOURCE -Value 'interrupted update download'
@@ -110,7 +109,7 @@ jobs:
           } until ($app -or (Get-Date) -ge $deadline)
           if (!$app) { throw 'CineVault did not restart after rejecting the patch' }
           Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
-          & $electron scripts/check-library.cjs verify (Join-Path $archive 'index.html') $libraryProfile
+          node node_modules/electron/cli.js scripts/check-library.cjs verify (Join-Path $archive 'index.html') $libraryProfile
           if ($LASTEXITCODE -ne 0) { throw 'Library data did not survive the rejected update' }
           Copy-Item (Join-Path dist $manifest.name) $env:CINEVAULT_UPDATE_SOURCE -Force
           & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $resources 'install-update.ps1')
@@ -124,7 +123,7 @@ jobs:
           } until ($app -or (Get-Date) -ge $deadline)
           if (!$app) { throw 'CineVault did not restart after the patch' }
           Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
-          & $electron scripts/check-library.cjs verify (Join-Path $archive 'index.html') $libraryProfile
+          node node_modules/electron/cli.js scripts/check-library.cjs verify (Join-Path $archive 'index.html') $libraryProfile
           if ($LASTEXITCODE -ne 0) { throw 'Library data did not survive the applied update' }
       - uses: actions/upload-artifact@v4
         with:
