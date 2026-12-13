@@ -11,7 +11,27 @@ const model = 'qwen2.5:7b';
 const execFileAsync = promisify(execFile);
 const runtime = app.isPackaged ? path.join(process.resourcesPath, 'runtime') : path.join(__dirname, 'runtime');
 let window;
-let filmRoot;
+let libraryRoots = [];
+const rootLimits = { movie: 4, tv: 4, misc: 1 };
+
+function configuredRoot(directory) {
+  return libraryRoots.find(root => root.path.toLowerCase() === directory.toLowerCase());
+}
+
+function rootForFile(file) {
+  return libraryRoots.reduce((closest, root) => {
+    const relative = path.relative(root.path, file);
+    const inside = relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    return inside && (!closest || root.path.length > closest.path.length) ? root : closest;
+  }, null);
+}
+
+async function storeLibraryRoots(roots) {
+  const file = path.join(app.getPath('userData'), 'film-folder.json');
+  await fs.writeFile(file + '.next', JSON.stringify(roots));
+  await fs.rename(file + '.next', file);
+  libraryRoots = roots;
+}
 let ollama;
 let serverReady;
 let modelReady;
@@ -56,7 +76,8 @@ ipcMain.handle('window-control', (event, action) => {
 });
 
 ipcMain.handle('library', () => ({
-  folder: filmRoot,
+  folder: libraryRoots.find(root => root.kind === 'movie')?.path,
+  roots: libraryRoots,
   version: app.getVersion()
 }));
 
@@ -140,39 +161,58 @@ async function prepareModel(address) {
   }
 }
 
-ipcMain.handle('choose', async () => {
-  const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
-  if (result.canceled) return null;
-  const directory = await fs.realpath(result.filePaths[0]);
-  await fs.writeFile(path.join(app.getPath('userData'), 'film-folder.json'), JSON.stringify(directory));
-  filmRoot = directory;
-  return directory;
+let choosingLibraryRoot = false;
+ipcMain.handle('choose', async (event, kind = 'movie') => {
+  if (event.sender !== window?.webContents || !Object.hasOwn(rootLimits, kind) || choosingLibraryRoot) return null;
+  choosingLibraryRoot = true;
+  try {
+    if (libraryRoots.filter(root => root.kind === kind).length >= rootLimits[kind]) throw Error('All folder slots for this category are in use.');
+    const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+    if (result.canceled) return null;
+    const directory = await fs.realpath(result.filePaths[0]);
+    if (configuredRoot(directory)) throw Error('This folder is already assigned.');
+    await storeLibraryRoots([...libraryRoots, { path: directory, kind }]);
+    return directory;
+  } finally {
+    choosingLibraryRoot = false;
+  }
 });
 
-ipcMain.handle('drive-available', async event => {
-  if (event.sender !== window?.webContents || !filmRoot) return false;
+ipcMain.handle('remove-library-root', async (event, directory) => {
+  if (event.sender !== window?.webContents || typeof directory !== 'string' || choosingLibraryRoot) return false;
+  choosingLibraryRoot = true;
   try {
-    return (await fs.stat(filmRoot)).isDirectory();
-  } catch {
-    return false;
-  }
+    const root = configuredRoot(directory);
+    if (!root) return false;
+    await storeLibraryRoots(libraryRoots.filter(item => item !== root));
+    return true;
+  } finally { choosingLibraryRoot = false; }
+});
+
+ipcMain.handle('drive-available', async (event, directory) => {
+  if (event.sender !== window?.webContents) return false;
+  const root = typeof directory === 'string' ? configuredRoot(directory) : libraryRoots.find(item => item.kind === 'movie');
+  if (!root) return false;
+  return fs.stat(root.path).then(stat => stat.isDirectory(), () => false);
 });
 
 ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   const base = await fs.realpath(requestedPath);
-  if (base !== filmRoot) throw new Error('Choose your Films folder in Settings before scanning.');
+  const root = configuredRoot(base);
+  if (!root) throw new Error('Choose this folder in Settings before scanning.');
+  const rootSnapshot = libraryRoots;
   const original = await fs.stat(base);
   if (!original.isDirectory()) throw new Error('The selected film folder is unavailable.');
   async function verifyRoot() {
     let current;
     try {
-      if (filmRoot === base && await fs.realpath(requestedPath) === base) {
+      if (libraryRoots === rootSnapshot && await fs.realpath(requestedPath) === base) {
         current = await fs.stat(base);
       }
     } catch {
       // A disconnected drive can disappear between resolving the path and reading it.
     }
-    if (!current?.isDirectory() || current.dev !== original.dev || current.ino !== original.ino || filmRoot !== base) {
+    if (!current?.isDirectory() || current.dev !== original.dev || current.ino !== original.ino || libraryRoots !== rootSnapshot) {
       throw new Error('The film folder changed or disconnected during scanning. Scan again when it is available.');
     }
   }
@@ -180,9 +220,9 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   async function walk(directory) {
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
       const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) await walk(file);
+      if (entry.isDirectory() && !configuredRoot(file)) await walk(file);
       else if (entry.isFile() && filmExtension.test(file)) {
-        films.push({ path: file, title: path.parse(file).name, format: path.extname(file).slice(1).toUpperCase() });
+        films.push({ path: file, title: path.parse(file).name, format: path.extname(file).slice(1).toUpperCase(), libraryRoot: root.path, libraryKind: root.kind });
       }
     }
   }
@@ -216,10 +256,11 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
 });
 
 async function libraryFilmPath(requestedPath) {
-  if (!filmRoot) throw new Error('Choose your Films folder first.');
+  if (typeof requestedPath !== 'string' || !rootForFile(requestedPath)) {
+    throw new Error('Film is outside the selected library.');
+  }
   const file = await fs.realpath(requestedPath);
-  const relative = path.relative(filmRoot, file);
-  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) || !filmExtension.test(file)) {
+  if (!rootForFile(file) || !filmExtension.test(file)) {
     throw new Error('Film is outside the selected library.');
   }
   return file;
@@ -413,14 +454,14 @@ function playerPresentationOptions() {
 }
 
 ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
-  if (!filmRoot) return { status: 'folder' };
-  const root = filmRoot;
+  const root = typeof requestedPath === 'string' && rootForFile(requestedPath);
+  if (!root) return { status: 'folder' };
   let file;
   try {
     file = await libraryFilmPath(requestedPath);
   } catch (error) {
-    if (filmRoot !== root) return { status: 'folder' };
-    const connected = await fs.stat(root).then(stat => stat.isDirectory(), () => false);
+    if (!configuredRoot(root.path)) return { status: 'folder' };
+    const connected = await fs.stat(root.path).then(stat => stat.isDirectory(), () => false);
     if (!connected) return { status: 'offline' };
     if (['ENOENT', 'ENOTDIR'].includes(error.code)) return { status: 'missing' };
     return { status: error.code ? 'player' : 'folder' };
@@ -473,8 +514,10 @@ else {
     window?.focus();
   });
   app.whenReady().then(async () => {
-    filmRoot = await fs.readFile(path.join(app.getPath('userData'), 'film-folder.json'), 'utf8')
-      .then(JSON.parse).catch(() => undefined);
+    const storedRoots = await fs.readFile(path.join(app.getPath('userData'), 'film-folder.json'), 'utf8')
+      .then(JSON.parse).catch(() => null);
+    libraryRoots = typeof storedRoots === 'string' ? [{ path: storedRoots, kind: 'movie' }]
+      : Array.isArray(storedRoots) ? storedRoots.filter(root => typeof root?.path === 'string' && Object.hasOwn(rootLimits, root.kind)) : [];
     window = new BrowserWindow({
       width: 1450, height: 950, show: false, frame: false, autoHideMenuBar: true, title: 'CineVault', backgroundColor: '#101113',
       icon: path.join(__dirname, 'build', 'icon.ico'),
