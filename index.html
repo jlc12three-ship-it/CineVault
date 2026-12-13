@@ -196,9 +196,13 @@ body.home .heroCopy .heroActions { position:absolute; top:100%; margin-top:clamp
 .landscapePoster .wideFilmTitle .titleLogo { position:static; display:block; width:auto; height:auto; max-width:92%; max-height:84%; object-fit:contain; margin:0; filter:drop-shadow(0 2px 9px #000); transform:none; }
 .homeRoulette { width:min(100%,355px); margin-inline:auto; min-height:74px; border-radius:14px; }
 @media(max-width:700px){body.home .heroCopy .heroActions { margin-top:clamp(24px,6vh,50px); }}
-body.home .shelf { content-visibility:auto; contain-intrinsic-block-size:auto calc(clamp(130px,13vw,205px) * 1.5 + 96px); }
-body.home .wideShelf { contain-intrinsic-block-size:auto calc(clamp(240px,29vw,430px) / 1.62 + 96px); }
-body.home { overflow-anchor:auto; }
+body.home .shelf { --card-width:clamp(130px,13vw,205px); --card-height:calc(var(--card-width) * 1.5); contain:layout paint; }
+body.home .wideShelf { --card-width:clamp(240px,29vw,430px); --card-height:calc(var(--card-width) / 1.62); }
+body.home .shelf .rail { block-size:calc(var(--card-height) + 61px); align-items:flex-start; content-visibility:auto; }
+body.home .shelf .rail .tile,body.home .shelf .shelfExplore { flex-basis:var(--card-width); }
+body.home .shelf .rail .poster,body.home .shelf .shelfExplore { block-size:var(--card-height); }
+body.home .shelf .rail .tile:hover .poster { transform:none; }
+body.home .shelf .rail .tile:hover .poster img { transform:none; }
 </style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> Offline library<br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" placeholder="Search your films…"><span class="muted" id="count"></span></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',format='All',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){saved[films[i].path]={...state(i),[k]:v};try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i)}const seedPosters={};let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
@@ -579,7 +583,7 @@ function homeRoulette(){
   return `<button class="homeRoulette" onclick="roulette()"><svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="4"/><circle cx="24" cy="13" r="3"/><circle cx="35" cy="24" r="3"/><circle cx="24" cy="35" r="3"/><circle cx="13" cy="24" r="3"/></svg><span><strong>Film Roulette</strong><small>Let CineVault pick your next film</small></span><span aria-hidden="true">↗</span></button>`;
 }
 function heroHTML(x){return `<div class="heroArt ${heroDirection?'reverse':''}" style="background-image:url('${image(filmArtwork(x.f,'backdrop_path'),'w1280')}')"></div><div class="heroShade"></div><div class="heroCopy"><h1>${logo(x.f)}</h1><div class="heroActions"><button class="primary" onclick="watchFilm(${x.i})">▶ &nbsp; Watch film</button></div></div>`}
-let heroTimer;function rotateHero(){let el=document.querySelector('.hero');if(!el||$('modal').open)return;let pool=films.map((f,i)=>({f,i})).filter(x=>filmArtwork(x.f,'backdrop_path')&&x.f.path!==heroPath);if(!pool.length)return;let x=shuffle(pool)[0],layer=document.createElement('div');heroPath=x.f.path;heroDirection=!heroDirection;layer.className='heroLayer';layer.innerHTML=heroHTML(x);let old=el.querySelector('.visible');el.append(layer);requestAnimationFrame(()=>requestAnimationFrame(()=>{layer.classList.add('visible');old?.classList.remove('visible')}));setTimeout(()=>old?.remove(),2300)}
+let heroTimer;function rotateHero(){let el=document.querySelector('.hero');if(!el||$('modal').open||el.getBoundingClientRect().bottom<=0)return;let pool=films.map((f,i)=>({f,i})).filter(x=>filmArtwork(x.f,'backdrop_path')&&x.f.path!==heroPath);if(!pool.length)return;let x=shuffle(pool)[0],layer=document.createElement('div');heroPath=x.f.path;heroDirection=!heroDirection;layer.className='heroLayer';layer.innerHTML=heroHTML(x);let old=el.querySelector('.visible');el.append(layer);requestAnimationFrame(()=>requestAnimationFrame(()=>{layer.classList.add('visible');old?.classList.remove('visible')}));setTimeout(()=>old?.remove(),2300)}
 function toggleFilter(k){filters.has(k)?filters.delete(k):filters.add(k);limit=60;render()}
 function render(){clearInterval(heroTimer);observer?.disconnect();document.body.classList.toggle('home',page==='Home'&&!$('search').value);let all=films.map((f,i)=>({f,i})),c=$('content');if(!['Home','Films','Collections'].includes(page)&&!$('search').value){legacyRender();return} renderNavigation();let q=$('search').value.toLowerCase();if(page==='Films'||q){const shelfFilter=filmShelves.find(item=>item.id===activeShelf);visibleList=all.filter(({f,i})=>(!shelfFilter||shelfFilter.test(f,i))&&(!q||smartMatch(f,q))&&(!minScore||Number(md(f).vote_average)>=Number(minScore))&&(!ageFilter||(ageFilter==='Unknown'?!classification(f):classification(f)===ageFilter))&&(!genreFilter||genresOf(f).includes(genreFilter))&&[...filters].every(k=>tests[k](f,i))).sort((a,b)=>(q?intelScore(b.f,q)-intelScore(a.f,q):0)||compareFilms(a.f,b.f));c.innerHTML=`<div class="filmsHeading"><div><h2>${esc(shelfFilter?.label||genreFilter||'All films')}</h2></div><button class="rouletteFeature" onclick="roulette()"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg><span><strong>Movie Roulette</strong><small>Find your next film</small></span><b>›</b></button></div><div class="toolbar"><div class="sortGroup"><select onchange="sort=this.value;limit=60;render()">${[['az','Title A–Z'],['za','Title Z–A'],['ratingHigh','Highest rated'],['ratingLow','Lowest rated'],['short','Shortest'],['long','Longest'],['old','Oldest'],['new','Newest']].map(([v,l])=>`<option value="${v}" ${sort===v?'selected':''}>${l}</option>`).join('')}</select><select id="genreSelect"><option value="">All genres</option>${[...new Set(all.flatMap(x=>genresOf(x.f)))].sort().map(g=>`<option ${g===genreFilter?'selected':''}>${esc(g)}</option>`).join('')}</select><select aria-label="Minimum audience rating" onchange="minScore=this.value;limit=60;render()"><option value="">Any score</option>${[5,6,7,8,9].map(n=>`<option ${String(n)===minScore?'selected':''} value="${n}">${n}+ / 10</option>`).join('')}</select><select aria-label="Australian classification" onchange="ageFilter=this.value;limit=60;render()"><option value="">Any classification</option>${['G','PG','M','MA15+','R18+','X18+','Unknown'].map(n=>`<option ${n===ageFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="genrePicker">${Object.keys(tests).filter(k=>k!=='Explicit').sort().concat('Explicit').map(k=>`<button class="${filters.has(k)?'filterOn':''} ${k==='Explicit'?'explicitToggle':''}" onclick="toggleFilter('${k}')">${filterIcons[k]||({Classics:'◷','Short':'◴','Top rated':'★'}[k]||'')} ${k}</button>`).join('')}<button onclick="resetFilters()">↺ Reset</button></div><span class="muted">${visibleList.length} results</span></div>${q?judgementPanel(q):""}${tiles(visibleList.slice(0,limit))}<div id="sentinel" style="height:30px"></div>`;$('genreSelect').onchange=e=>{genreFilter=e.target.value;limit=60;render()};observer=new IntersectionObserver(entries=>{if(entries[0].isIntersecting&&limit<visibleList.length){let next=visibleList.slice(limit,limit+60);limit+=60;c.querySelector('.grid').insertAdjacentHTML('beforeend',next.map(x=>tileNew(x,true)).join(''));if(limit>=visibleList.length)observer.disconnect()}},{rootMargin:'250px'});observer.observe($('sentinel'));return}if(page==='Collections'){legacyRender();c.insertAdjacentHTML('beforeend',Object.entries(custom).map(([name,paths])=>`<h2>${esc(name)}</h2>${tiles(all.filter(x=>paths.includes(x.f.path)))}`).join(''));return}let pool=all.filter(x=>filmArtwork(x.f,'backdrop_path')),x=shuffle(pool)[0]||all[0];if(!x){legacyRender();return}heroPath=x.f.path;c.innerHTML=`<div class="hero"><div class="heroLayer visible">${heroHTML(x)}</div></div><div class="shelves">${arrangeHomeShelves(all).map((category,index)=>(index===2?homeRoulette():'')+shelf(category,all,index)).join('')}</div>`;heroTimer=setInterval(rotateHero,8000)}
 function addCollection(i){showPrompt('Add to collection','Choose an existing collection or create a new one.',Object.keys(custom),name=>{name=name.trim();if(!name)return;if(!Object.hasOwn(custom,name))Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});if(!custom[name].includes(films[i].path))custom[name].push(films[i].path);localStorage.setItem('cvCollections',JSON.stringify(custom));updateStateUI(i);});}
@@ -677,7 +681,7 @@ document.addEventListener('pointerdown',event=>{
   rail._glide=(rail._glide||0)+1;
   rail._coasting=false;
   suppressedRail=null;
-  drag={rail,id:event.pointerId,x:event.clientX,left:rail.scrollLeft,lastX:event.clientX,lastTime:performance.now(),velocity:0,moved:false};
+  drag={rail,id:event.pointerId,x:event.clientX,left:rail.scrollLeft,target:rail.scrollLeft,frame:0,lastX:event.clientX,lastTime:performance.now(),velocity:0,moved:false};
 });
 document.addEventListener('pointermove',event=>{
   if(!drag||event.pointerId!==drag.id)return;
@@ -688,7 +692,14 @@ document.addEventListener('pointermove',event=>{
     drag.rail.classList.add('dragging');
     try{drag.rail.setPointerCapture(event.pointerId);}catch{}
   }
-  drag.rail.scrollLeft=drag.left-distance;
+  drag.target=drag.left-distance;
+  if(!drag.frame){
+    const current=drag;
+    current.frame=requestAnimationFrame(()=>{
+      current.frame=0;
+      if(drag===current)current.rail.scrollLeft=current.target;
+    });
+  }
   const now=performance.now();
   const speed=(drag.lastX-event.clientX)/Math.max(8,now-drag.lastTime);
   drag.velocity=drag.velocity*.28+speed*.72;
@@ -700,6 +711,8 @@ function endDrag(event){
   if(!drag||event.pointerId!==undefined&&event.pointerId!==drag.id)return;
   const current=drag;
   drag=null;
+  if(current.frame)cancelAnimationFrame(current.frame);
+  if(current.moved)current.rail.scrollLeft=current.target;
   current.rail.classList.remove('dragging');
   if(!current.moved)return;
   suppressedRail=current.rail;
@@ -723,10 +736,11 @@ function glide(rail,velocity){
   if(Math.abs(velocity||0)<.04)return;
   const id=rail._glide=(rail._glide||0)+1;
   rail._coasting=true;
+  const max=Math.max(0,rail.scrollWidth-rail.clientWidth);
   let v=Math.max(-2.6,Math.min(2.6,velocity)),position=rail.scrollLeft,last=performance.now();
   function frame(now){
     if(rail._glide!==id||!rail.isConnected)return;
-    const dt=Math.min(32,now-last),max=Math.max(0,rail.scrollWidth-rail.clientWidth);
+    const dt=Math.min(32,now-last);
     last=now;
     position+=v*dt;
     if(position<0||position>max){
@@ -1201,7 +1215,8 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
 </script><script>
 (() => {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let hovered=null,hoverX=0,hoverFrame=0,hoverTime=0,hoverPosition=0;
+  let hovered=null,hoverFrame=0,hoverTime=0,hoverPosition=0,hoverLimit=0,edge=0,hoverDirection=1;
+  let pointer=null,settleTimer=0;
   function stopHover(){
     if(hoverFrame)cancelAnimationFrame(hoverFrame);
     hoverFrame=0;
@@ -1213,35 +1228,49 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
       stopHover();
       return;
     }
-    const dt=Math.min(40,now-hoverTime);
+    const dt=Math.max(1,Math.min(34,now-hoverTime));
     hoverTime=now;
-    const bounds=rail.getBoundingClientRect();
-    const direction=hoverX<bounds.left+bounds.width*.23?-1:1;
-    const limit=Math.max(0,rail.scrollWidth-rail.clientWidth);
-    if(Math.abs(rail.scrollLeft-hoverPosition)>2)hoverPosition=rail.scrollLeft;
-    const next=Math.max(0,Math.min(limit,hoverPosition+direction*dt*.052));
+    const next=Math.max(0,Math.min(hoverLimit,hoverPosition+hoverDirection*dt*.055));
     if(next===hoverPosition){stopHover();return;}
     hoverPosition=next;
     rail.scrollLeft=hoverPosition;
     hoverFrame=requestAnimationFrame(hoverTick);
   }
-  document.addEventListener('pointermove',event=>{
-    if(event.pointerType!=='mouse'||reduced.matches||drag)return;
-    const rail=event.target.closest('.rail');
-    hoverX=event.clientX;
-    if(rail===hovered&&hoverFrame)return;
+  function startHover(rail){
+    if(!rail||rail===hovered||reduced.matches||drag||rail._coasting||settleTimer)return;
     stopHover();
-    if(!rail||rail._coasting)return;
+    const bounds=rail.getBoundingClientRect();
+    edge=bounds.left+bounds.width*.20;
+    hoverLimit=Math.max(0,rail.scrollWidth-rail.clientWidth);
+    if(!hoverLimit)return;
     hovered=rail;
     hoverTime=performance.now();
     hoverPosition=rail.scrollLeft;
+    hoverDirection=pointer.x<edge&&hoverPosition>2?-1:1;
     hoverFrame=requestAnimationFrame(hoverTick);
+  }
+  document.addEventListener('pointermove',event=>{
+    if(event.pointerType!=='mouse')return;
+    const previous=pointer;
+    pointer={x:event.clientX,y:event.clientY};
+    const rail=event.target.closest('.rail');
+    if(rail===hovered&&previous&&(previous.x<edge)!==(pointer.x<edge))hoverDirection=pointer.x<edge&&hoverPosition>2?-1:1;
+    if(!rail){stopHover();return;}
+    startHover(rail);
   },{passive:true});
   document.addEventListener('pointerout',event=>{
-    if(!event.relatedTarget)stopHover();
+    if(!event.relatedTarget){pointer=null;stopHover();}
   },{passive:true});
-  // Let Chromium scroll the page natively; avoid animating two axes on wheel input.
-  window.addEventListener('scroll',stopHover,{passive:true});
-  window.addEventListener('wheel',event=>{if(event.deltaY)stopHover();},{passive:true});
+  function pauseHover(){
+    stopHover();
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(()=>{
+      settleTimer=0;
+      if(pointer)startHover(document.elementFromPoint(pointer.x,pointer.y)?.closest('.rail'));
+    },180);
+  }
+  window.addEventListener('scroll',pauseHover,{passive:true});
+  window.addEventListener('wheel',event=>{if(event.deltaY)pauseHover();},{passive:true});
+  window.addEventListener('resize',stopHover,{passive:true});
 })();
 </script></body></html>
