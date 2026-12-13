@@ -615,19 +615,18 @@ function closeFilm(){
 }
 const movieBackdropCache=new Map();
 function movieBackdrop(f){return image(filmArtwork(f,'backdrop_path'),'w780');}
-function warmFilmBackdrop(event){
-  const picker=event.target.closest('[data-poster-picker]');
+function warmFilmBackdrop(target){
+  const picker=target.closest('[data-poster-picker]');
   if(picker&&token){
     const film=films[Number(picker.dataset.posterPicker)];
     if(film)warmPosterChoices(film);
   }
-  const tile=event.target.closest('[data-film]');
-  if(!tile||tile.contains(event.relatedTarget))return;
+  const tile=target.closest('[data-film]');
+  if(!tile)return;
   const i=Number(tile.dataset.film),film=films[i];
   if(!film)return;
   const movie=md(film);
   if(Array.isArray(movie.origin_country))warmOriginFlags(movie.origin_country);
-  else void refreshFilmOrigin(i,movie);
   const url=movieBackdrop(film);
   if(!url||movieBackdropCache.has(url))return;
   const preload=new Image();
@@ -635,8 +634,7 @@ function warmFilmBackdrop(event){
   movieBackdropCache.set(url,preload);
   if(movieBackdropCache.size>48)movieBackdropCache.delete(movieBackdropCache.keys().next().value);
 }
-document.addEventListener('pointerover',warmFilmBackdrop);
-document.addEventListener('focusin',warmFilmBackdrop);
+document.addEventListener('focusin',event=>warmFilmBackdrop(event.target));
 const flagPreviews=new Map();
 function warmOriginFlags(codes){
   for(const code of codes){
@@ -1216,7 +1214,21 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
 (() => {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let hovered=null,hoverFrame=0,hoverTime=0,hoverPosition=0,hoverLimit=0,edge=0,hoverDirection=1;
-  let pointer=null,settleTimer=0;
+  let pointer=null,settleTimer=0,warmTarget=null,warmTimer=0;
+  function cancelWarmup(){
+    clearTimeout(warmTimer);
+    warmTarget=null;
+  }
+  function scheduleWarmup(target){
+    const next=target.closest('[data-film], [data-poster-picker]');
+    if(next===warmTarget)return;
+    cancelWarmup();
+    if(!next)return;
+    warmTarget=next;
+    warmTimer=setTimeout(()=>{
+      if(next.isConnected)warmFilmBackdrop(next);
+    },140);
+  }
   function stopHover(){
     if(hoverFrame)cancelAnimationFrame(hoverFrame);
     hoverFrame=0;
@@ -1253,21 +1265,22 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
     if(event.pointerType!=='mouse')return;
     const previous=pointer;
     pointer={x:event.clientX,y:event.clientY};
+    if(settleTimer||(previous?.x===pointer.x&&previous.y===pointer.y))return;
+    if(event.buttons)cancelWarmup();
+    else scheduleWarmup(event.target);
     const rail=event.target.closest('.rail');
     if(rail===hovered&&previous&&(previous.x<edge)!==(pointer.x<edge))hoverDirection=pointer.x<edge&&hoverPosition>2?-1:1;
     if(!rail){stopHover();return;}
     startHover(rail);
   },{passive:true});
   document.addEventListener('pointerout',event=>{
-    if(!event.relatedTarget){pointer=null;stopHover();}
+    if(!event.relatedTarget){pointer=null;stopHover();cancelWarmup();}
   },{passive:true});
   function pauseHover(){
     stopHover();
+    cancelWarmup();
     clearTimeout(settleTimer);
-    settleTimer=setTimeout(()=>{
-      settleTimer=0;
-      if(pointer)startHover(document.elementFromPoint(pointer.x,pointer.y)?.closest('.rail'));
-    },180);
+    settleTimer=setTimeout(()=>{settleTimer=0;},180);
   }
   window.addEventListener('scroll',pauseHover,{passive:true});
   window.addEventListener('wheel',event=>{if(event.deltaY)pauseHover();},{passive:true});
