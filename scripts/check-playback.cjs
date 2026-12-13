@@ -25,7 +25,7 @@ const vm = require('node:vm');
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
     filmArtwork: () => '/backdrop.jpg', shuffle: items => items, image: path => path,
-    logo: film => film.title, filmShelves: [], shelf: () => ''
+    logo: film => film.title, arrangeHomeShelves: () => [], shelf: () => ''
   });
   assert.match(content.innerHTML, /Test Film/);
   assert.match(content.innerHTML, /Watch film/);
