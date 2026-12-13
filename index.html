@@ -1283,7 +1283,65 @@ else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.s
     settleTimer=setTimeout(()=>{settleTimer=0;},180);
   }
   window.addEventListener('scroll',pauseHover,{passive:true});
-  window.addEventListener('wheel',event=>{if(event.deltaY)pauseHover();},{passive:true});
+  const content=$('content');
+  const viewport=document.scrollingElement;
+  let wheelFrame=0,wheelTime=0,goal=0,position=0,applied=0,bounce=0;
+  function stopWheel(){
+    cancelAnimationFrame(wheelFrame);
+    wheelFrame=0;
+    bounce=0;
+    content.style.translate='';
+  }
+  function scrollPage(now){
+    if(Math.abs(viewport.scrollTop-applied)>1||document.hidden||document.querySelector('dialog[open]')){
+      stopWheel();
+      return;
+    }
+    const elapsed=Math.min(32,now-wheelTime);
+    wheelTime=now;
+    const limit=viewport.scrollHeight-viewport.clientHeight;
+    goal=Math.min(goal,limit);
+    position+=(goal-position)*(1-Math.exp(-elapsed/65));
+    if(Math.abs(goal-position)<.6)position=goal;
+    viewport.scrollTop=position;
+    applied=viewport.scrollTop;
+    bounce*=Math.exp(-elapsed/105);
+    content.style.translate=Math.abs(bounce)>.25?`0 ${bounce.toFixed(2)}px`:'';
+    if(position===goal&&Math.abs(bounce)<=.25){stopWheel();return;}
+    wheelFrame=requestAnimationFrame(scrollPage);
+  }
+  window.addEventListener('wheel',event=>{
+    if(!event.deltaY||event.ctrlKey||event.shiftKey||Math.abs(event.deltaX)>=Math.abs(event.deltaY))return;
+    pauseHover();
+    if(!event.cancelable||event.defaultPrevented||event.target.closest('dialog, input, select, textarea, [contenteditable]')||
+      document.querySelector('dialog[open]'))return;
+    const limit=viewport.scrollHeight-viewport.clientHeight;
+    if(limit<=0)return;
+    event.preventDefault();
+    const unit=event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1;
+    const delta=event.deltaY*unit;
+    if(reduced.matches){
+      stopWheel();
+      viewport.scrollTop+=delta;
+      return;
+    }
+    if(!wheelFrame||Math.abs(viewport.scrollTop-applied)>1){
+      stopWheel();
+      goal=position=applied=viewport.scrollTop;
+      wheelTime=performance.now();
+      wheelFrame=requestAnimationFrame(scrollPage);
+    }
+    const requested=goal+delta;
+    goal=Math.max(0,Math.min(limit,requested));
+    if(requested!==goal){
+      bounce=Math.max(-18,Math.min(18,bounce+(goal-requested)*.07));
+    }else if(Math.sign(delta)===Math.sign(bounce)){
+      bounce=0;
+    }
+  },{capture:true,passive:false});
+  window.addEventListener('pointerdown',stopWheel,{passive:true});
+  window.addEventListener('keydown',stopWheel);
+  document.addEventListener('visibilitychange',stopWheel);
   window.addEventListener('resize',stopHover,{passive:true});
 })();
 </script></body></html>
