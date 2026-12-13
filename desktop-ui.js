@@ -84,7 +84,6 @@ async function startDesktop() {
   try {
     const library = await desktop.library();
     $('appVersion').textContent = 'Desktop ' + library.version;
-    token ||= library.tmdbCredential || '';
     let folder = library.folder;
     if (folder) localStorage.setItem('cvNativeRoot', folder);
     const cached = await dbGet('films');
