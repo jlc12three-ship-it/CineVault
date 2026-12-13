@@ -160,6 +160,21 @@ ipcMain.handle('drive-available', async event => {
 ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   const base = await fs.realpath(requestedPath);
   if (base !== filmRoot) throw new Error('Choose your Films folder in Settings before scanning.');
+  const original = await fs.stat(base);
+  if (!original.isDirectory()) throw new Error('The selected film folder is unavailable.');
+  async function verifyRoot() {
+    let current;
+    try {
+      if (filmRoot === base && await fs.realpath(requestedPath) === base) {
+        current = await fs.stat(base);
+      }
+    } catch {
+      // A disconnected drive can disappear between resolving the path and reading it.
+    }
+    if (!current?.isDirectory() || current.dev !== original.dev || current.ino !== original.ino || filmRoot !== base) {
+      throw new Error('The film folder changed or disconnected during scanning. Scan again when it is available.');
+    }
+  }
   const films = [];
   async function walk(directory) {
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
@@ -171,6 +186,7 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
     }
   }
   await walk(base);
+  await verifyRoot();
   const previous = new Map((Array.isArray(cached) ? cached : []).map(film => [film?.path?.toLowerCase(), film]));
   let next = 0;
   async function scanEvidence() {
@@ -194,6 +210,7 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, films.length) }, scanEvidence));
+  await verifyRoot();
   return films;
 });
 
@@ -385,4 +402,5 @@ else {
   app.on('before-quit', () => ollama?.kill());
   app.on('window-all-closed', () => app.quit());
 }
+
 
