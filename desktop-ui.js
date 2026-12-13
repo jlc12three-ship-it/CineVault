@@ -86,6 +86,7 @@ async function startDesktop() {
     $('appVersion').textContent = 'Desktop ' + library.version;
     let folder = library.folder;
     if (folder) localStorage.setItem('cvNativeRoot', folder);
+    if (Array.isArray(library.roots)) localStorage.setItem('cvLibraryRoots', JSON.stringify(library.roots));
     const cached = await dbGet('films');
     if (Array.isArray(cached)) films.splice(0, films.length, ...cached);
     render();
@@ -149,7 +150,7 @@ async function startDesktop() {
 
     if (!localStorage.getItem('cvDesktopSetup')) {
       dialog.showModal();
-    } else if (folder) {
+    } else if (folder || library.roots?.length) {
       void scanDesktopLibrary(true);
     }
   } catch (error) {
