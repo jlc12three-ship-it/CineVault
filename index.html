@@ -149,29 +149,45 @@ body.home .hero { margin-bottom:-87px; }
 .trailerStage .trailerFrame { display:block; height:100%; border-radius:8px; }
 .trailerStage .trailerFrame[hidden] { display:none; }
 @media(max-width:700px){#modal .galleryFilm .detail{grid-template-columns:1fr}#modal .galleryFilm .marqueeCopy{padding-right:0}}
-@property --film-trace { syntax:'<angle>'; initial-value:0deg; inherits:false; }
 #modal[open] { animation:filmFadeIn .23s ease-out; transform:none; }
 #modal[open].closing { animation:filmFadeOut .23s ease-in forwards; transform:none; }
-#modal:has(.galleryFilm) { border:2px solid #b99558a8; }
-#modal[open].filmEntry:has(.galleryFilm)::after {
-  content:''; position:absolute; inset:0; border-radius:inherit; padding:2px; pointer-events:none; z-index:5;
-  background:conic-gradient(from var(--film-trace),transparent 0deg 280deg,#ad7c3100 294deg,#f5cf84 351deg,#fff2c1 358deg,transparent 360deg);
-  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0); mask-composite:exclude;
-  animation:filmTrace .78s .12s ease-out both;
-}
+#modal:has(.galleryFilm),#modal:has(.trailerHeading) { border:2px solid #b99558a8; }
+.filmTraceRing { position:absolute; inset:0; width:100%; height:100%; z-index:5; pointer-events:none; opacity:0; }
+.filmTraceRing rect { x:1px; y:1px; width:calc(100% - 2px); height:calc(100% - 2px); rx:15px; fill:none; stroke:#f7cf85; stroke-width:2px; stroke-linecap:round; stroke-dasharray:16 84; }
+#modal.filmEntry .filmTraceRing { animation:traceFilmOpacity 1.25s .12s linear both; }
+#modal.trailerEntry .filmTraceRing { animation:traceFilmOpacity 1.25s .12s linear both; }
+#modal.filmEntry .filmTraceRing rect { animation:traceFilmPath 1.25s .12s linear both; }
+#modal.trailerEntry .filmTraceRing rect { animation:traceFilmPath 1.25s .12s linear reverse both; }
 @keyframes filmFadeIn { from{opacity:0} to{opacity:1} }
 @keyframes filmFadeOut { from{opacity:1} to{opacity:0} }
-@keyframes filmTrace { 0%{--film-trace:0deg;opacity:0} 15%{opacity:1} 82%{opacity:1} 100%{--film-trace:360deg;opacity:0} }
+@keyframes traceFilmPath { from{stroke-dashoffset:0} to{stroke-dashoffset:-100} }
+@keyframes traceFilmOpacity { 0%,100%{opacity:0} 12%,86%{opacity:1} }
 #modal .filmOriginFlags { display:inline-flex; align-items:center; gap:7px; }
 #modal .filmOriginFlags:empty { display:none; }
 #modal .filmFooter .detailFooter { align-items:center; gap:10px; }
 #modal .filmFooter .detailFooter img { display:block; width:23px; height:15px; object-fit:cover; }
 body.home .hero { height:min(83.2vh,845px); min-height:440px; }
-body.home .heroCopy { bottom:21%; }
+body.home .heroCopy { bottom:42%; }
 body.home .heroShade { background:linear-gradient(0deg,#101113 0%,#10111300 52%),linear-gradient(90deg,#101113e8,#10111320 72%); }
 @media(max-width:700px){body.home .hero{min-height:375px;height:74vh}}
 @media(prefers-reduced-motion:reduce){#modal[open],#modal[open].closing,#modal[open].filmEntry::after{animation:none!important}}
-</style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> Offline library<br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" placeholder="Search your films…"><span class="muted" id="count"></span></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
+
+#modal .marqueeFilm .filmTools button:is(:hover,:focus-visible,[aria-pressed="true"]) { color:#f3d397; border-color:#d2b88c; background:#32291d; }
+#modal .filmEditorEnter { animation:filmEditorIn .35s cubic-bezier(.22,.77,.24,1) both; }
+@keyframes filmEditorIn { from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)} }
+.wideShelf .rail .tile,.wideShelf .shelfExplore { flex-basis:clamp(220px,25vw,360px); }
+.wideShelf .rail .poster,.wideShelf .shelfExplore { aspect-ratio:16/9; }
+.homeRoulette { width:100%; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:16px; text-align:left; padding:17px 22px; margin:0 0 42px; border-color:#d2b88c65; color:#f0d1a0; background:linear-gradient(105deg,#30251b,#191719 70%); }
+.homeRoulette svg { width:44px; height:44px; }
+.homeRoulette strong,.homeRoulette small { display:block; }
+.homeRoulette strong { font-size:19px; }
+.homeRoulette small { margin-top:3px; color:#c8b79e; }
+.homeRoulette:hover { border-color:#f0d1a0; box-shadow:0 0 24px #c49d4b30; }
+.homeRoulette:hover svg { transform:rotate(25deg); }
+.homeRoulette svg { transition:transform .35s ease; }
+@media(max-width:700px){body.home .heroCopy { bottom:31%; }}
+@media(prefers-reduced-motion:reduce){#modal .filmTraceRing,#modal .filmTraceRing rect,#modal .filmEditorEnter{animation:none!important}}
+</style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> Offline library<br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" placeholder="Search your films…"><span class="muted" id="count"></span></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',format='All',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){saved[films[i].path]={...state(i),[k]:v};try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i)}const seedPosters={};let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
   return (movie.id&&savedArt?.movieId===movie.id&&savedArt[kind])||movie[kind]||'';
@@ -196,15 +212,16 @@ function reviewPage(){let rows=films.map((f,i)=>({f,i})).filter(({f})=>queue[f.p
     const results=await lookup(film,query);
     if(!resultsEl.isConnected||resultsEl.request!==request)return;
     const current=md(film).id;
-    resultsEl.innerHTML=results.slice(0,12).map((r,j)=>`<button class="matchrow" data-match="${j}" ${r.id===current?'disabled':''}>${r.poster_path?`<img src="${image(r.poster_path)}" alt="">`:''}<span>${esc(r.title)} ${esc((r.release_date||'').slice(0,4))}${r.id===current?' · Current match':''}</span></button>`).join('')||'No results';
+    resultsEl.innerHTML=results.slice(0,12).map((r,j)=>`<button class="matchrow" data-match="${j}" ${r.id===current?'data-current-match':''}>${r.poster_path?`<img src="${image(r.poster_path)}" alt="">`:''}<span>${esc(r.title)} ${esc((r.release_date||'').slice(0,4))}${r.id===current?' · Current match':''}</span></button>`).join('')||'No results';
     resultsEl.querySelectorAll('[data-match]:not([disabled])').forEach(button=>{
       button.onclick=async()=>{
+        if(results[Number(button.dataset.match)].id===md(film).id){dismissFilmEditor(resultsEl.closest('.matchEditor'));return;}
         resultsEl.querySelectorAll('button').forEach(choice=>choice.disabled=true);
         const matched=await approve(i,results[Number(button.dataset.match)].id);
         if(!resultsEl.isConnected)return;
         if(matched&&selected===i&&$('modal').open)openFilm(i);
         else resultsEl.querySelectorAll('[data-match]').forEach(choice=>{
-          choice.disabled=results[Number(choice.dataset.match)].id===md(film).id;
+          choice.disabled=false;
         });
       };
     });
@@ -358,10 +375,36 @@ function manualReview(i){
   openFilm(i);
   const film=films[i];
   $('detail').insertAdjacentHTML('beforeend',`<section class="matchEditor"><form class="metadata-controls" onsubmit="event.preventDefault();matchFilm(${i})"><input id="matchQuery" aria-label="Movie title" value="${esc(md(film).title||parseTitle(film.title).query)}"><button>Search</button></form><div id="matchResults" aria-live="polite"></div></section>`);
-  $('matchQuery').focus();
+  revealFilmEditor($('matchQuery').closest('.matchEditor'));
+  $('matchQuery').focus({preventScroll:true});
   void matchFilm(i);
 }
-async function posterFingerprint(file){
+function dismissFilmEditor(panel){
+  if(!panel)return;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!panel.animate){panel.remove();return;}
+  panel.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(5px)'}],{duration:170,easing:'ease-in',fill:'forwards'}).finished.then(()=>panel.remove(),()=>panel.remove());
+}
+function revealFilmEditor(panel){
+  panel.classList.add('filmEditorEnter');
+  panel.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+}
+const posterSources=new Map();
+function alternatePosterPaths(id){
+  if(!posterSources.has(id)){
+    if(posterSources.size>=24)posterSources.delete(posterSources.keys().next().value);
+    posterSources.set(id,api('movie/'+id+'/images',{include_image_language:'en,null'}).then(response=>[...new Set((response.posters||[]).map(item=>item.file_path).filter(file=>image(file)))]).catch(error=>{posterSources.delete(id);throw error;}));
+  }
+  return posterSources.get(id);
+}
+const posterPreviews=new Map();
+function posterFingerprint(file){
+  if(!posterPreviews.has(file)){
+    if(posterPreviews.size>=96)posterPreviews.delete(posterPreviews.keys().next().value);
+    posterPreviews.set(file,readPosterPreview(file).catch(error=>{posterPreviews.delete(file);throw error;}));
+  }
+  return posterPreviews.get(file);
+}
+async function readPosterPreview(file){
   const source=window.desktop?.posterThumbnail?
     await window.desktop.posterThumbnail(file):image(file,'w92');
   const preview=new Image();
@@ -372,7 +415,7 @@ async function posterFingerprint(file){
   canvas.width=canvas.height=12;
   const context=canvas.getContext('2d',{willReadFrequently:true});
   context.drawImage(preview,0,0,12,12);
-  return context.getImageData(0,0,12,12).data;
+  return {pixels:context.getImageData(0,0,12,12).data,source};
 }
 function similarPosters(a,b){
   let distance=0;
@@ -390,35 +433,37 @@ async function changeFilmArtwork(i){
   panel.id='inlineArtwork';
   panel.className='inlineArtwork';
   panel.innerHTML=`<div class="inlineArtworkHead"><h3>${esc(titleOf(film))}</h3><button aria-label="Close poster options">✕</button></div><div class="artworkGrid posters" aria-live="polite">Finding distinct posters…</div>`;
-  panel.querySelector('button').onclick=()=>panel.remove();
+  panel.querySelector('button').onclick=()=>dismissFilmEditor(panel);
   detail.append(panel);
-  panel.scrollIntoView({block:'nearest'});
+  revealFilmEditor(panel);
   const grid=panel.lastElementChild;
   const current=filmArtwork(film,'poster_path');
   const active=()=>panel.isConnected&&films[i]===film&&md(film).id===movie.id;
   try{
-    const response=await api('movie/'+movie.id+'/images',{include_image_language:'en,null'});
-    const candidates=[...new Set((response.posters||[]).map(item=>item.file_path).filter(file=>file!==current&&image(file)))];
+    const candidates=(await alternatePosterPaths(movie.id)).filter(file=>file!==current);
     const seen=[];
-    if(current)try{seen.push(await posterFingerprint(current));}catch{}
+    const currentPreview=current?posterFingerprint(current).catch(()=>null):Promise.resolve(null);
+    const leading=Promise.allSettled(candidates.slice(0,8).map(posterFingerprint));
+    const original=await currentPreview;
+    if(original)seen.push(original.pixels);
     if(!active())return;
     grid.textContent='';
     let count=0;
-    for(let start=0;start<Math.min(40,candidates.length)&&count<10;start+=4){
-      const batch=candidates.slice(start,start+4);
-      const fingerprints=await Promise.allSettled(batch.map(posterFingerprint));
+    for(let start=0;start<Math.min(40,candidates.length)&&count<10;start+=8){
+      const batch=candidates.slice(start,start+8);
+      const fingerprints=await (start===0?leading:Promise.allSettled(batch.map(posterFingerprint)));
       if(!active())return;
       for(const [index,result] of fingerprints.entries()){
         if(count>=10)break;
-        if(result.status!=='fulfilled'||seen.some(hash=>similarPosters(hash,result.value)))continue;
-        seen.push(result.value);
+        if(result.status!=='fulfilled'||seen.some(hash=>similarPosters(hash,result.value.pixels)))continue;
+        seen.push(result.value.pixels);
         const file=batch[index];
         const button=document.createElement('button');
         button.setAttribute('aria-label','Poster option '+(++count));
         const preview=document.createElement('img');
-        preview.src=image(file,'w342');
+        preview.src=result.value.source;
         preview.alt='';
-        preview.loading='lazy';
+        preview.loading='eager';
         button.append(preview);
         button.onclick=()=>{
           if(!active())return;
@@ -477,28 +522,43 @@ function exploreShelf(id){
 function shelf(category,all){
   const {id,label,test}=category;
   const films=all.filter(({f,i})=>test(f,i));
+  const wide=['late','retro','gems','genre-13','genre-8'].includes(id)&&films.some(({f})=>filmArtwork(f,'backdrop_path'));
   if(!films.length)return '';
-  return `<section class="shelf"><div class="shelfHead"><h2><button onclick="exploreShelf('${id}')">${esc(label)} <span aria-hidden="true">↗</span></button></h2></div><div class="rail">${shuffle(films).slice(0,24).map(x=>tileNew(x)).join('')}<button class="shelfExplore" onclick="exploreShelf('${id}')"><span aria-hidden="true">↗</span>Explore ${esc(label)}</button></div></section>`;
+  return `<section class="shelf ${wide?'wideShelf':''}"><div class="shelfHead"><h2><button onclick="exploreShelf('${id}')">${esc(label)} <span aria-hidden="true">↗</span></button></h2></div><div class="rail">${shuffle(films).slice(0,24).map(x=>wide?wideFilmTile(x):tileNew(x)).join('')}<button class="shelfExplore" onclick="exploreShelf('${id}')"><span aria-hidden="true">↗</span>Explore ${esc(label)}</button></div></section>`;
+}
+function wideFilmTile(entry){
+  const {f,i}=entry,backdrop=image(filmArtwork(f,'backdrop_path'),'w780');
+  const tile=tileNew(entry);
+  return backdrop?tile.replace(poster(f,i),()=>`<div class="poster landscapePoster"><img loading="lazy" src="${backdrop}" alt=""></div>`):tile;
+}
+function homeRoulette(){
+  return `<button class="homeRoulette" onclick="roulette()"><svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="4"/><circle cx="24" cy="13" r="3"/><circle cx="35" cy="24" r="3"/><circle cx="24" cy="35" r="3"/><circle cx="13" cy="24" r="3"/></svg><span><strong>Film Roulette</strong><small>Let CineVault pick your next film</small></span><span aria-hidden="true">↗</span></button>`;
 }
 function heroHTML(x){return `<div class="heroArt ${heroDirection?'reverse':''}" style="background-image:url('${image(filmArtwork(x.f,'backdrop_path'),'w1280')}')"></div><div class="heroShade"></div><div class="heroCopy"><h1>${logo(x.f)}</h1><div class="heroActions"><button class="primary" onclick="watchFilm(${x.i})">▶ &nbsp; Watch film</button></div></div>`}
 let heroTimer;function rotateHero(){let el=document.querySelector('.hero');if(!el||$('modal').open)return;let pool=films.map((f,i)=>({f,i})).filter(x=>filmArtwork(x.f,'backdrop_path')&&x.f.path!==heroPath);if(!pool.length)return;let x=shuffle(pool)[0],layer=document.createElement('div');heroPath=x.f.path;heroDirection=!heroDirection;layer.className='heroLayer';layer.innerHTML=heroHTML(x);let old=el.querySelector('.visible');el.append(layer);requestAnimationFrame(()=>requestAnimationFrame(()=>{layer.classList.add('visible');old?.classList.remove('visible')}));setTimeout(()=>old?.remove(),2300)}
 function toggleFilter(k){filters.has(k)?filters.delete(k):filters.add(k);limit=60;render()}
-function render(){clearInterval(heroTimer);observer?.disconnect();document.body.classList.toggle('home',page==='Home'&&!$('search').value);let all=films.map((f,i)=>({f,i})),c=$('content');if(!['Home','Films','Collections'].includes(page)&&!$('search').value){legacyRender();return} renderNavigation();let q=$('search').value.toLowerCase();if(page==='Films'||q){const shelfFilter=filmShelves.find(item=>item.id===activeShelf);visibleList=all.filter(({f,i})=>(!shelfFilter||shelfFilter.test(f,i))&&(!q||smartMatch(f,q))&&(!minScore||Number(md(f).vote_average)>=Number(minScore))&&(!ageFilter||(ageFilter==='Unknown'?!classification(f):classification(f)===ageFilter))&&(!genreFilter||genresOf(f).includes(genreFilter))&&[...filters].every(k=>tests[k](f,i))).sort((a,b)=>(q?intelScore(b.f,q)-intelScore(a.f,q):0)||compareFilms(a.f,b.f));c.innerHTML=`<div class="filmsHeading"><div><h2>${esc(shelfFilter?.label||genreFilter||'All films')}</h2></div><button class="rouletteFeature" onclick="roulette()"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg><span><strong>Movie Roulette</strong><small>Find your next film</small></span><b>›</b></button></div><div class="toolbar"><div class="sortGroup"><select onchange="sort=this.value;limit=60;render()">${[['az','Title A–Z'],['za','Title Z–A'],['ratingHigh','Highest rated'],['ratingLow','Lowest rated'],['short','Shortest'],['long','Longest'],['old','Oldest'],['new','Newest']].map(([v,l])=>`<option value="${v}" ${sort===v?'selected':''}>${l}</option>`).join('')}</select><select id="genreSelect"><option value="">All genres</option>${[...new Set(all.flatMap(x=>genresOf(x.f)))].sort().map(g=>`<option ${g===genreFilter?'selected':''}>${esc(g)}</option>`).join('')}</select><select aria-label="Minimum audience rating" onchange="minScore=this.value;limit=60;render()"><option value="">Any score</option>${[5,6,7,8,9].map(n=>`<option ${String(n)===minScore?'selected':''} value="${n}">${n}+ / 10</option>`).join('')}</select><select aria-label="Australian classification" onchange="ageFilter=this.value;limit=60;render()"><option value="">Any classification</option>${['G','PG','M','MA15+','R18+','X18+','Unknown'].map(n=>`<option ${n===ageFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="genrePicker">${Object.keys(tests).filter(k=>k!=='Explicit').sort().concat('Explicit').map(k=>`<button class="${filters.has(k)?'filterOn':''} ${k==='Explicit'?'explicitToggle':''}" onclick="toggleFilter('${k}')">${filterIcons[k]||({Classics:'◷','Short':'◴','Top rated':'★'}[k]||'')} ${k}</button>`).join('')}<button onclick="resetFilters()">↺ Reset</button></div><span class="muted">${visibleList.length} results</span></div>${q?judgementPanel(q):""}${tiles(visibleList.slice(0,limit))}<div id="sentinel" style="height:30px"></div>`;$('genreSelect').onchange=e=>{genreFilter=e.target.value;limit=60;render()};observer=new IntersectionObserver(entries=>{if(entries[0].isIntersecting&&limit<visibleList.length){let next=visibleList.slice(limit,limit+60);limit+=60;c.querySelector('.grid').insertAdjacentHTML('beforeend',next.map(x=>tileNew(x,true)).join(''));if(limit>=visibleList.length)observer.disconnect()}},{rootMargin:'250px'});observer.observe($('sentinel'));return}if(page==='Collections'){legacyRender();c.insertAdjacentHTML('beforeend',Object.entries(custom).map(([name,paths])=>`<h2>${esc(name)}</h2>${tiles(all.filter(x=>paths.includes(x.f.path)))}`).join(''));return}let pool=all.filter(x=>filmArtwork(x.f,'backdrop_path')),x=shuffle(pool)[0]||all[0];if(!x){legacyRender();return}heroPath=x.f.path;c.innerHTML=`<div class="hero"><div class="heroLayer visible">${heroHTML(x)}</div></div><div class="shelves">${filmShelves.map(category=>shelf(category,all)).join('')}</div>`;heroTimer=setInterval(rotateHero,8000)}
+function render(){clearInterval(heroTimer);observer?.disconnect();document.body.classList.toggle('home',page==='Home'&&!$('search').value);let all=films.map((f,i)=>({f,i})),c=$('content');if(!['Home','Films','Collections'].includes(page)&&!$('search').value){legacyRender();return} renderNavigation();let q=$('search').value.toLowerCase();if(page==='Films'||q){const shelfFilter=filmShelves.find(item=>item.id===activeShelf);visibleList=all.filter(({f,i})=>(!shelfFilter||shelfFilter.test(f,i))&&(!q||smartMatch(f,q))&&(!minScore||Number(md(f).vote_average)>=Number(minScore))&&(!ageFilter||(ageFilter==='Unknown'?!classification(f):classification(f)===ageFilter))&&(!genreFilter||genresOf(f).includes(genreFilter))&&[...filters].every(k=>tests[k](f,i))).sort((a,b)=>(q?intelScore(b.f,q)-intelScore(a.f,q):0)||compareFilms(a.f,b.f));c.innerHTML=`<div class="filmsHeading"><div><h2>${esc(shelfFilter?.label||genreFilter||'All films')}</h2></div><button class="rouletteFeature" onclick="roulette()"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg><span><strong>Movie Roulette</strong><small>Find your next film</small></span><b>›</b></button></div><div class="toolbar"><div class="sortGroup"><select onchange="sort=this.value;limit=60;render()">${[['az','Title A–Z'],['za','Title Z–A'],['ratingHigh','Highest rated'],['ratingLow','Lowest rated'],['short','Shortest'],['long','Longest'],['old','Oldest'],['new','Newest']].map(([v,l])=>`<option value="${v}" ${sort===v?'selected':''}>${l}</option>`).join('')}</select><select id="genreSelect"><option value="">All genres</option>${[...new Set(all.flatMap(x=>genresOf(x.f)))].sort().map(g=>`<option ${g===genreFilter?'selected':''}>${esc(g)}</option>`).join('')}</select><select aria-label="Minimum audience rating" onchange="minScore=this.value;limit=60;render()"><option value="">Any score</option>${[5,6,7,8,9].map(n=>`<option ${String(n)===minScore?'selected':''} value="${n}">${n}+ / 10</option>`).join('')}</select><select aria-label="Australian classification" onchange="ageFilter=this.value;limit=60;render()"><option value="">Any classification</option>${['G','PG','M','MA15+','R18+','X18+','Unknown'].map(n=>`<option ${n===ageFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="genrePicker">${Object.keys(tests).filter(k=>k!=='Explicit').sort().concat('Explicit').map(k=>`<button class="${filters.has(k)?'filterOn':''} ${k==='Explicit'?'explicitToggle':''}" onclick="toggleFilter('${k}')">${filterIcons[k]||({Classics:'◷','Short':'◴','Top rated':'★'}[k]||'')} ${k}</button>`).join('')}<button onclick="resetFilters()">↺ Reset</button></div><span class="muted">${visibleList.length} results</span></div>${q?judgementPanel(q):""}${tiles(visibleList.slice(0,limit))}<div id="sentinel" style="height:30px"></div>`;$('genreSelect').onchange=e=>{genreFilter=e.target.value;limit=60;render()};observer=new IntersectionObserver(entries=>{if(entries[0].isIntersecting&&limit<visibleList.length){let next=visibleList.slice(limit,limit+60);limit+=60;c.querySelector('.grid').insertAdjacentHTML('beforeend',next.map(x=>tileNew(x,true)).join(''));if(limit>=visibleList.length)observer.disconnect()}},{rootMargin:'250px'});observer.observe($('sentinel'));return}if(page==='Collections'){legacyRender();c.insertAdjacentHTML('beforeend',Object.entries(custom).map(([name,paths])=>`<h2>${esc(name)}</h2>${tiles(all.filter(x=>paths.includes(x.f.path)))}`).join(''));return}let pool=all.filter(x=>filmArtwork(x.f,'backdrop_path')),x=shuffle(pool)[0]||all[0];if(!x){legacyRender();return}heroPath=x.f.path;c.innerHTML=`<div class="hero"><div class="heroLayer visible">${heroHTML(x)}</div></div><div class="shelves">${filmShelves.map((category,index)=>(index===2?homeRoulette():'')+shelf(category,all)).join('')}</div>`;heroTimer=setInterval(rotateHero,8000)}
 function addCollection(i){showPrompt('Add to collection','Choose an existing collection or create a new one.',Object.keys(custom),name=>{name=name.trim();if(!name)return;if(!Object.hasOwn(custom,name))Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});if(!custom[name].includes(films[i].path))custom[name].push(films[i].path);localStorage.setItem('cvCollections',JSON.stringify(custom));updateStateUI(i);});}
-function openFilm(i){selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=movieBackdrop(f),posterFallback=image(art(f),'w342');const layers=[backdrop,posterFallback].filter(Boolean).map(url=>"url('"+url+"')").join(',');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${layers?` style="background-image:${layers}"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button aria-label="Add to collection" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ Watch movie</button> <button onclick="watchTrailer(${i})">▷ Watch trailer</button></div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit"><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter"><span id="filmOriginFlags" class="filmOriginFlags">${filmOriginFlags(m)}</span>${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
+function openFilm(i){selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=movieBackdrop(f),posterFallback=image(art(f),'w342');const layers=[backdrop,posterFallback].filter(Boolean).map(url=>"url('"+url+"')").join(',');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${layers?` style="background-image:${layers}"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button id="collectionAction" aria-label="Add to collection" aria-pressed="${Object.values(custom).some(paths=>paths.includes(f.path))}" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ Watch movie</button> <button onclick="watchTrailer(${i})">▷ Watch trailer</button></div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit"><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button data-poster-picker="${i}" onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter"><span id="filmOriginFlags" class="filmOriginFlags">${filmOriginFlags(m)}</span>${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
   const modal=$('modal');
   modal.showModal();
-  modal.classList.add('filmEntry');
-  clearTimeout(filmEntryTimer);
-  filmEntryTimer=setTimeout(()=>modal.classList.remove('filmEntry'),1000);
+  traceFilmBorder(false);
 }
 void refreshFilmOrigin(i,m);
 }
 let filmEntryTimer;
+function traceFilmBorder(reverse){
+  const modal=$('modal');
+  clearTimeout(filmEntryTimer);
+  modal.classList.remove('filmEntry','trailerEntry');
+  const name=reverse?'trailerEntry':'filmEntry';
+  modal.classList.add(name);
+  filmEntryTimer=setTimeout(()=>modal.classList.remove(name),1450);
+}
 function closeFilm(){
   const modal=$('modal');
   if(!modal.open||modal.classList.contains('closing'))return;
-  modal.classList.remove('filmEntry');
+  modal.classList.remove('filmEntry','trailerEntry');
   modal.classList.add('closing');
   const finish=()=>{modal.close();modal.classList.remove('closing');};
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)finish();
@@ -507,8 +567,21 @@ function closeFilm(){
 const movieBackdropCache=new Map();
 function movieBackdrop(f){return image(filmArtwork(f,'backdrop_path'),'w780');}
 function warmFilmBackdrop(event){
-  const film=films[Number(event.target.closest('[data-film]')?.dataset.film)];
-  const url=film&&movieBackdrop(film);
+  const picker=event.target.closest('[data-poster-picker]');
+  if(picker&&token){
+    const film=films[Number(picker.dataset.posterPicker)],movie=film&&md(film);
+    if(movie?.id&&!posterSources.has(movie.id)){
+      alternatePosterPaths(movie.id).then(paths=>Promise.allSettled(paths.slice(0,8).map(posterFingerprint))).catch(()=>{});
+    }
+  }
+  const tile=event.target.closest('[data-film]');
+  if(!tile||tile.contains(event.relatedTarget))return;
+  const i=Number(tile.dataset.film),film=films[i];
+  if(!film)return;
+  const movie=md(film);
+  if(Array.isArray(movie.origin_country))warmOriginFlags(movie.origin_country);
+  else void refreshFilmOrigin(i,movie);
+  const url=movieBackdrop(film);
   if(!url||movieBackdropCache.has(url))return;
   const preload=new Image();
   preload.src=url;
@@ -517,6 +590,15 @@ function warmFilmBackdrop(event){
 }
 document.addEventListener('pointerover',warmFilmBackdrop);
 document.addEventListener('focusin',warmFilmBackdrop);
+const flagPreviews=new Map();
+function warmOriginFlags(codes){
+  for(const code of codes){
+    if(!/^[A-Z]{2}$/.test(code)||flagPreviews.has(code))continue;
+    const flag=new Image();
+    flag.src=flagUrl(code);
+    flagPreviews.set(code,flag);
+  }
+}
 function filmOriginFlags(movie){
   const codes=[...new Set(Array.isArray(movie.origin_country)?movie.origin_country:[])].filter(code=>/^[A-Z]{2}$/.test(code));
   return codes.map(code=>countryFlag(code)).join('');
@@ -533,6 +615,7 @@ async function refreshFilmOrigin(i,movie){
     const metadata=md(film);
     if(metadata.id!==id)return;
     metadata.origin_country=codes;
+    warmOriginFlags(codes);
     try{saveMeta();}catch{}
     const flags=$('filmOriginFlags');
     if(flags&&selected===i)flags.innerHTML=filmOriginFlags(metadata);
@@ -541,7 +624,7 @@ async function refreshFilmOrigin(i,movie){
 
 const eye='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const filterIcons={'Explicit':'⚠','Animated':'✦','Foreign':'◎','Documentaries':'▣','Unwatched':eye,'Favourites':'♡','Unmatched':'?'};
-function updateStateUI(i){let s=state(i);document.querySelectorAll(`[data-film="${i}"]`).forEach(t=>{t.querySelector('.watchedMark')?.remove();if(s.watched)t.insertAdjacentHTML('beforeend',`<button class="watchedMark" title="Mark unwatched" aria-label="Mark unwatched" onclick="event.stopPropagation();set(${i},'watched',false)" onkeydown="event.stopPropagation()">${eye}</button>`)});let f=$('favAction'),w=$('watchAction');if(f){if(f.closest('.filmTools')){f.setAttribute('aria-pressed',String(!!s.fav));f.title=s.fav?'Remove favourite':'Favourite'}else f.textContent=s.fav?'♥ Favourite':'♡ Favourite';f.onclick=()=>set(i,'fav',!state(i).fav)}if(w){if(w.closest('.filmTools')){w.setAttribute('aria-pressed',String(!!s.watched));w.title=s.watched?'Mark unwatched':'Mark watched';w.setAttribute('aria-label',w.title)}else w.innerHTML=(s.watched?eye:eyeClosed)+' '+'Watched';w.onclick=()=>set(i,'watched',!state(i).watched)}if($('collectionNames'))$('collectionNames').textContent=Object.keys(custom).filter(k=>custom[k].includes(films[i].path)).join(' · ')}
+function updateStateUI(i){let s=state(i);document.querySelectorAll(`[data-film="${i}"]`).forEach(t=>{t.querySelector('.watchedMark')?.remove();if(s.watched)t.insertAdjacentHTML('beforeend',`<button class="watchedMark" title="Mark unwatched" aria-label="Mark unwatched" onclick="event.stopPropagation();set(${i},'watched',false)" onkeydown="event.stopPropagation()">${eye}</button>`)});if(selected!==i)return;let f=$('favAction'),w=$('watchAction');$('collectionAction')?.setAttribute('aria-pressed',String(Object.values(custom).some(paths=>paths.includes(films[i].path))));if(f){if(f.closest('.filmTools')){f.setAttribute('aria-pressed',String(!!s.fav));f.title=s.fav?'Remove favourite':'Favourite'}else f.textContent=s.fav?'♥ Favourite':'♡ Favourite';f.onclick=()=>set(i,'fav',!state(i).fav)}if(w){if(w.closest('.filmTools')){w.setAttribute('aria-pressed',String(!!s.watched));w.title=s.watched?'Mark unwatched':'Mark watched';w.setAttribute('aria-label',w.title)}else w.innerHTML=(s.watched?eye:eyeClosed)+' '+'Watched';w.onclick=()=>set(i,'watched',!state(i).watched)}if($('collectionNames'))$('collectionNames').textContent=Object.keys(custom).filter(k=>custom[k].includes(films[i].path)).join(' · ')}
 function showPrompt(title,message,choices,callback){let d=$('appPrompt');if(d.open)d.close();d.innerHTML=`<h2>${esc(title)}</h2><p>${esc(message)}</p>${callback?`<form><div class="choiceList">${choices.map((c,i)=>`<button type="button" data-choice="${i}">${esc(c)}</button>`).join('')}</div><input id="promptName" placeholder="New collection name" required><p><button class="primary" type="submit">Save</button> <button type="button" id="cancelPrompt">Cancel</button></p></form>`:'<button class="primary" id="cancelPrompt">OK</button>'}`;d.querySelector('#cancelPrompt').onclick=()=>d.close();if(callback){d.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{d.close();callback(choices[Number(b.dataset.choice)])});d.querySelector('form').onsubmit=e=>{e.preventDefault();let v=$('promptName').value;d.close();callback(v)}}d.showModal()}
 function notify(message){showPrompt('CineVault',String(message),[],null)}
 let drag=null,suppressUntil=0;document.addEventListener('pointerdown',e=>{let rail=e.target.closest('.rail');if(!rail||e.button!==0||e.pointerType==='touch')return;rail._glide=(rail._glide||0)+1;rail._coasting=false;drag={rail,x:e.clientX,left:rail.scrollLeft,moved:false,id:e.pointerId,lastX:e.clientX,lastTime:performance.now()};});document.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;let dx=e.clientX-drag.x;if(Math.abs(dx)>6)drag.moved=true;if(drag.moved){drag.rail.classList.add('dragging');drag.rail.scrollLeft=drag.left-dx;let now=performance.now();drag.velocity=(drag.lastX===undefined?0:(drag.lastX-e.clientX)/Math.max(8,now-drag.lastTime));drag.lastX=e.clientX;drag.lastTime=now;e.preventDefault()}});function endDrag(){if(drag){if(drag.moved)suppressUntil=performance.now()+350;drag.rail.classList.remove('dragging');if(drag.moved&&performance.now()-drag.lastTime<150&&!matchMedia('(prefers-reduced-motion: reduce)').matches) glide(drag.rail,drag.velocity);drag=null}}document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);window.addEventListener('blur',endDrag);document.addEventListener('click',e=>{if(e.target.closest('.rail')&&performance.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('dragstart',e=>{if(e.target.closest('.rail'))e.preventDefault()});
@@ -590,7 +673,8 @@ confident=function(f,ranked){let eligible=ranked.filter(x=>x.exact&&x.yearOK),[a
 
 
 function resetFilters(){activeShelf='';filters.clear();genreFilter='';minScore='';ageFilter='';sort='az';$('search').value='';limit=60;render()}
-function countryFlag(code){return /^[A-Z]{2}$/.test(code||'')?`<img src="https://flagcdn.com/w80/${code.toLowerCase()}.png" alt="${code}" onerror="this.replaceWith(document.createTextNode(this.alt))">`:''}
+function flagUrl(code){return 'https://flagcdn.com/w40/'+code.toLowerCase()+'.png';}
+function countryFlag(code){return /^[A-Z]{2}$/.test(code||'')?`<img src="${flagUrl(code)}" alt="${code}" onerror="this.replaceWith(document.createTextNode(this.alt))">`:''}
 async function watchTrailer(i){try{let m=md(films[i]);if(!m.id)throw Error('Match this film first.');let r=await api('movie/'+m.id+'/videos');let list=(r.results||[]).filter(x=>x.site==='YouTube'&&/^[A-Za-z0-9_-]{11}$/.test(x.key));let v=list.sort((a,b)=>Number(b.type==='Trailer')-Number(a.type==='Trailer')||Number(b.official)-Number(a.official))[0];if(!v)throw Error('No online trailer found.');let d=$('appPrompt');if(d.open)d.close();d.innerHTML=`<h2>Watch trailer</h2><p>${esc(v.name)}</p><a style="color:#d1b581" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${v.key}">▶ Open trailer on YouTube</a><p><button onclick="$('appPrompt').close()">Close</button></p>`;d.showModal()}catch(e){notify(e.message)}}
 
 // v0.13: deeper local identification, only for unresolved films.
@@ -694,7 +778,7 @@ const searchGroups=[['monkey','monkeys','monkies','ape','apes','gorilla','gorill
 function smartMatch(f,q){let words=searchWords(q),title=searchWords(titleOf(f)+' '+f.title),hay=new Set(searchWords(searchable(f)+' '+(md(f).tagline||'')));if(!words.length)return false;return words.every(w=>{if(w.length<3)return title.some(t=>t===w||t.startsWith(w));let group=searchGroups.find(g=>g.includes(w))||[w];return group.some(t=>hay.has(t))||title.some(t=>t.startsWith(w))})}
 
 let trailerFilm=null,trailerRequest=0;
-let filmViewAnimation;
+let filmViewAnimation,returningFromTrailer=false;
 async function swapFilmView(direction,isCurrent,renderView){
   const dialog=$('modal'),detail=$('detail');
   filmViewAnimation?.cancel();
@@ -706,7 +790,7 @@ async function swapFilmView(direction,isCurrent,renderView){
   const outgoing=detail.animate([
     {opacity:1,transform:'translateX(0)'},
     {opacity:0,transform:'translateX('+(-18*direction)+'px)'}
-  ],{duration:105,easing:'ease-in',fill:'forwards'});
+  ],{duration:170,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'});
   filmViewAnimation=outgoing;
   try{await outgoing.finished;}catch{return false;}
   outgoing.cancel();
@@ -717,7 +801,7 @@ async function swapFilmView(direction,isCurrent,renderView){
   filmViewAnimation=detail.animate([
     {opacity:0,transform:'translateX('+(21*direction)+'px)',height:previousHeight+'px',overflow:'clip'},
     {opacity:1,transform:'translateX(0)',height:nextHeight+'px',overflow:'clip'}
-  ],{duration:230,easing:'cubic-bezier(.22,.77,.24,1)'});
+  ],{duration:390,easing:'cubic-bezier(.22,.77,.24,1)'});
   return true;
 }
 watchTrailer=async function(i){
@@ -729,6 +813,7 @@ watchTrailer=async function(i){
     $('detail').innerHTML=`<div class="trailerHeading"><button class="trailerBack" aria-label="Return to film" onclick="returnFromTrailer()">←</button><h2>${logo(film)}</h2><button class="trailerFullscreen" id="trailerFullscreen" hidden aria-label="Fullscreen trailer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div><div class="trailerStage"><p id="trailerStatus" role="status">Finding trailer…</p><iframe hidden id="trailerPlayer" class="trailerFrame" title="Film trailer" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
   });
   if(!rendered)return;
+  traceFilmBorder(true);
   const frame=$('trailerPlayer'),status=$('trailerStatus');
   const fullscreen=$('trailerFullscreen');
   fullscreen.onclick=async()=>{
@@ -755,12 +840,13 @@ watchTrailer=async function(i){
 };
 function returnFromTrailer(){
   const i=trailerFilm;
-  if(i===null)return;
-  trailerFilm=null;
+  if(i===null||returningFromTrailer)return;
+  returningFromTrailer=true;
+  $('modal').classList.remove('trailerEntry');
   const request=++trailerRequest;
-  void swapFilmView(-1,()=>request===trailerRequest&&selected===i,()=>openFilm(i));
+  void swapFilmView(-1,()=>request===trailerRequest&&selected===i,()=>{trailerFilm=null;openFilm(i);}).finally(()=>{returningFromTrailer=false;});
 }
-$('modal').addEventListener('click',e=>{if(e.target===$('modal')&&trailerFilm!==null){e.stopImmediatePropagation();returnFromTrailer()}},true);$('modal').addEventListener('cancel',e=>{if(trailerFilm!==null){e.preventDefault();returnFromTrailer()}else if($('inlineArtwork')){e.preventDefault();$('inlineArtwork').remove()}else{e.preventDefault();closeFilm()}});$('modal').addEventListener('close',()=>{trailerFilm=null;trailerRequest++});
+$('modal').addEventListener('click',e=>{if(e.target===$('modal')&&trailerFilm!==null){const rect=e.target.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){e.stopImmediatePropagation();returnFromTrailer()}}},true);$('modal').addEventListener('cancel',e=>{if(trailerFilm!==null){e.preventDefault();returnFromTrailer()}else if($('inlineArtwork')){e.preventDefault();$('inlineArtwork').remove()}else{e.preventDefault();closeFilm()}});$('modal').addEventListener('close',()=>{trailerFilm=null;trailerRequest++});
 
 const questions=[['What are you in the mood for?',['Any','Comedy','Action','Drama','Horror','Science Fiction','Adventure','Animation']],['How much time do you have?',['Any','Under 90 min','90–120 min','Over 120 min']],['Which era?',['Any','Before 1980','1980–1999','2000 onward']],['Audience score?',['Any','7+','8+']],['Language?',['Any','English','Non-English']],['Seen it before?',['Any','Unwatched','Watched']]];
 function roulette(){let d=$('appPrompt');if(d.open)d.close();d.innerHTML='<h2>Movie Roulette</h2><p class="muted">Six questions. One less evening spent deciding.</p>'+questions.map(([q,opts],i)=>`<label>${q}<select id="rq${i}">${opts.map(o=>`<option>${o}</option>`).join('')}</select></label>`).join('')+'<div class="roomChoices"><button class="primary" onclick="rouletteResults(false)">Show matches</button><button onclick="rouletteResults(true)">Pick for me</button><button onclick="$(\'appPrompt\').close()">Cancel</button></div>';d.showModal()}
