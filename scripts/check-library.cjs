@@ -4,12 +4,14 @@ const { app, BrowserWindow } = require('electron');
 
 const [mode, html, profile] = process.argv.slice(-3);
 app.setPath('userData', path.resolve(profile));
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 async function run() {
   const window = new BrowserWindow({
     width: 1280,
     height: 850,
-    show: false,
+    show: mode === "perf",
     webPreferences: { backgroundThrottling: false }
   });
   await window.loadFile(path.resolve(html));
@@ -88,7 +90,7 @@ async function exercise(mode) {
   };
 }
 
-const timeout = setTimeout(() => app.exit(1), 45000);
+const timeout = setTimeout(() => { console.error("Timed out running " + mode); app.exit(1); }, 45000);
 app.whenReady().then(run).then(() => {
   clearTimeout(timeout);
   app.exit(0);
