@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('desktop', {
   complete: args => ipcRenderer.invoke('ai-complete', args),
   choose: () => ipcRenderer.invoke('choose'),
   library: () => ipcRenderer.invoke('library'),
+  driveAvailable: () => ipcRenderer.invoke('drive-available'),
   scan: (directory, cached) => ipcRenderer.invoke('scan', directory, cached),
   probeTitleFrame: (file, seconds) => ipcRenderer.invoke('probe-title-frame', file, seconds),
   posterThumbnail: file => ipcRenderer.invoke('poster-thumbnail', file),
@@ -16,3 +17,4 @@ contextBridge.exposeInMainWorld('desktop', {
   downloadUpdate: () => ipcRenderer.invoke('update-download'),
   installUpdate: () => ipcRenderer.invoke('update-install')
 });
+
