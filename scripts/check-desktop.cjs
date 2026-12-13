@@ -78,3 +78,48 @@ const vm = require('node:vm');
   console.error(error);
   process.exitCode = 1;
 });
+
+
+async function checkScanRoot() {
+  const path = require('node:path').win32;
+  const source = fs.readFileSync('main.js', 'utf8');
+  const start = source.indexOf("ipcMain.handle('scan',");
+  const end = source.indexOf('async function libraryFilmPath', start);
+  assert.ok(start >= 0 && end > start, 'Scan handler was not found');
+  const root = 'D:\\Films';
+  const file = path.join(root, 'Fixture.mp4');
+  const original = { dev: 1, ino: 7, isDirectory: () => true };
+  let handler, current = original, failureMode = '';
+  vm.runInNewContext(source.slice(start, end), {
+    path,
+    ipcMain: { handle: (_channel, fn) => { handler = fn; } },
+    filmRoot: root,
+    filmExtension: /\.mp4$/,
+    fs: {
+      realpath: async value => value,
+      readdir: async () => [{ name: 'Fixture.mp4', isDirectory: () => false, isFile: () => true }],
+      stat: async value => {
+        if (value === root) {
+          if (!current) throw Error('Drive offline');
+          return current;
+        }
+        if (failureMode === 'disconnect') current = null;
+        if (failureMode === 'replacement') current = { ...original, dev: 2 };
+        return { size: 9, mtimeMs: 10 };
+      }
+    },
+    libraryFilmPath: async value => value,
+    probeFilmEvidence: () => assert.fail('An unchanged film should reuse its cached evidence')
+  });
+  const cached = [{ path: file, fileSignature: '9:10', localEvidence: { runtime: 80 } }];
+  assert.equal((await handler(null, root, cached))[0].localEvidence.runtime, 80);
+  for (const mode of ['disconnect', 'replacement']) {
+    current = original;
+    failureMode = mode;
+    await assert.rejects(handler(null, root, cached), /changed or disconnected/);
+  }
+}
+checkScanRoot().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
