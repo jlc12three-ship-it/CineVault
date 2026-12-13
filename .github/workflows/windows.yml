@@ -35,6 +35,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/check-playback.cjs
       - run: node scripts/check-desktop.cjs
+      - run: node node_modules/electron/install.js
+      - name: Measure large-library navigation
+        shell: pwsh
+        run: |
+          & ./node_modules/electron/dist/electron.exe scripts/check-library.cjs perf index.html (Join-Path $env:RUNNER_TEMP 'cinevault-perf')
+          if ($LASTEXITCODE -ne 0) { throw 'Large-library navigation test failed' }
       - run: ./scripts/generate-branding.ps1
       - run: ./scripts/fetch-runtime.ps1
       - name: Test included Windows runtimes and build
@@ -69,6 +75,8 @@ jobs:
           }
       - name: Test small update and relaunch
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $exe = Join-Path $env:LOCALAPPDATA 'Programs/CineVault/CineVault.exe'
           $resources = Join-Path (Split-Path -Parent $exe) 'resources'
@@ -78,7 +86,33 @@ jobs:
           $env:CINEVAULT_UPDATE_SOURCE = Join-Path $testDir.FullName $manifest.name
           $env:CINEVAULT_UPDATE_HASH = $manifest.sha256
           $env:CINEVAULT_UPDATE_PID = '2147483647'
-          Copy-Item (Join-Path dist $manifest.name) $env:CINEVAULT_UPDATE_SOURCE
+          $archive = Join-Path $resources 'app.asar'
+          gh release download v0.24.37 --pattern 'CineVault-App-*.asar' --pattern 'cinevault-app-update.json' --dir $testDir.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release for upgrade testing' }
+          $previous = Get-Content (Join-Path $testDir.FullName 'cinevault-app-update.json') | ConvertFrom-Json
+          $previousArchive = Join-Path $testDir.FullName $previous.name
+          if ((Get-FileHash $previousArchive).Hash -ne $previous.sha256) { throw 'Previous release fixture hash mismatch' }
+          Copy-Item $previousArchive $archive -Force
+          $libraryProfile = Join-Path $env:RUNNER_TEMP 'cinevault-update-library'
+          $electron = './node_modules/electron/dist/electron.exe'
+          & $electron scripts/check-library.cjs seed (Join-Path $archive 'index.html') $libraryProfile
+          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the update test library' }
+          $originalHash = (Get-FileHash $archive).Hash
+          Set-Content -LiteralPath $env:CINEVAULT_UPDATE_SOURCE -Value 'interrupted update download'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $resources 'install-update.ps1')
+          $errorFile = Join-Path $testDir.FullName 'install-error.txt'
+          if (!(Test-Path $errorFile) -or (Get-Content $errorFile -Raw) -notmatch 'Staged update hash mismatch') { throw 'Interrupted update was not rejected' }
+          if ((Get-FileHash $archive).Hash -ne $originalHash) { throw 'Interrupted update changed the original archive' }
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep -Seconds 1
+            $app = Get-Process CineVault -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*CineVault*' }
+          } until ($app -or (Get-Date) -ge $deadline)
+          if (!$app) { throw 'CineVault did not restart after rejecting the patch' }
+          Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
+          & $electron scripts/check-library.cjs verify (Join-Path $archive 'index.html') $libraryProfile
+          if ($LASTEXITCODE -ne 0) { throw 'Library data did not survive the rejected update' }
+          Copy-Item (Join-Path dist $manifest.name) $env:CINEVAULT_UPDATE_SOURCE -Force
           & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $resources 'install-update.ps1')
           if (Test-Path (Join-Path $testDir.FullName 'install-error.txt')) { throw (Get-Content (Join-Path $testDir.FullName 'install-error.txt') -Raw) }
           if (Test-Path $env:CINEVAULT_UPDATE_SOURCE) { throw 'The patch was not applied' }
@@ -90,6 +124,8 @@ jobs:
           } until ($app -or (Get-Date) -ge $deadline)
           if (!$app) { throw 'CineVault did not restart after the patch' }
           Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
+          & $electron scripts/check-library.cjs verify (Join-Path $archive 'index.html') $libraryProfile
+          if ($LASTEXITCODE -ne 0) { throw 'Library data did not survive the applied update' }
       - uses: actions/upload-artifact@v4
         with:
           name: CineVault-Windows-x64
@@ -132,3 +168,4 @@ jobs:
           fi
           gh release upload "$version" --clobber release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe
           gh release edit "$version" --draft=false --latest
+
