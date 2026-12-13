@@ -382,6 +382,36 @@ function observePlayback(proc, pipe, webContents, filmPath) {
   connect();
 }
 
+function playerPresentationOptions() {
+  const controls = {
+    layout: 'bottombar',
+    seekbarstyle: 'knob',
+    seekbarhandlesize: 0.7,
+    scalewindowed: 1.12,
+    boxalpha: 35,
+    hidetimeout: 2000,
+    fadeduration: 220,
+    fadein: 'yes',
+    background_color: '#141219',
+    buttons_color: '#f7ead5',
+    title_color: '#f7ead5',
+    timecode_color: '#e6ba72',
+    time_pos_color: '#ffe3a9',
+    custom_button_1_content: 'Info',
+    custom_button_1_mbtn_left_command: 'script-binding stats/display-stats-toggle',
+    custom_button_2_content: 'Sync',
+    custom_button_2_mbtn_left_command: 'cycle-values video-sync audio display-resample'
+  };
+  const scriptOptions = Object.entries(controls).map(([key, value]) => `osc-${key}=${value}`);
+  return [
+    '--hwdec=auto',
+    '--video-sync=display-resample',
+    '--title=${media-title} — CineVault',
+    '--autofit-larger=90%x85%',
+    '--script-opts=' + scriptOptions.join(',')
+  ];
+}
+
 ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
   if (!filmRoot) return { status: 'folder' };
   const root = filmRoot;
@@ -399,7 +429,8 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
   const pipe = '\\\\.\\pipe\\cinevault-' + randomUUID();
   const resume = Number.isFinite(resumeAt) && resumeAt >= 15 ? ['--start=' + Math.floor(resumeAt)] : [];
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
-    '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe, ...resume, '--', file
+    '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe,
+    ...playerPresentationOptions(), ...resume, '--', file
   ], { stdio: 'ignore', windowsHide: true });
   if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath);
   const failed = await new Promise(resolve => {
