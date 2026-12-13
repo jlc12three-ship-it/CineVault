@@ -6,6 +6,27 @@ header{display:none}body:not(.home) header{display:flex}#count{display:none}body
 button{transition:background .2s,color .2s,border-color .2s,box-shadow .2s,transform .2s}button.primary:hover,button.filterOn:hover{background:#f0d7a7;color:#171614;box-shadow:0 0 0 3px #d1b58135;transform:translateY(-1px)}.nav button.active:hover{background:#453b2d;color:#ffe1ac}.posterWrap .playOverlay svg{width:min(228px,82%);height:auto;filter:drop-shadow(0 3px 10px #0008)}.posterWrap .playOverlay{background:#0005}.detail section{flex:1;display:flex;flex-direction:column;position:relative;padding-bottom:48px}.detail section>.primary{align-self:flex-start}.detailFooter{position:absolute;bottom:0;right:0;display:flex;align-items:center;gap:12px;color:#d1b581;font-size:22px}.detailFooter small{font-size:11px;color:#aaa}.detailFooter strong{font-size:23px}.shelf h2{font:600 23px 'Segoe UI',Arial,sans-serif;letter-spacing:-.5px}.heroActions{display:flex;gap:12px;align-items:center}.heroActions button{margin:0;border-radius:24px;padding:12px 22px}.heroActions button:not(.primary){background:#10111355;border-color:#ffffff55;backdrop-filter:blur(8px)}.genrePicker{margin-left:auto;justify-content:flex-end}.toolbar>span.muted{flex-basis:100%;text-align:right}#appPrompt{padding:30px;border-color:#655741;box-shadow:0 20px 80px #0009}#appPrompt .choiceList{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}#appPrompt .choiceList button{text-align:left;padding:14px}#appPrompt input{width:100%}#appPrompt form p{display:flex;justify-content:flex-end;gap:8px}.rail{overscroll-behavior-x:contain}.rail.dragging .tile:hover .poster{transform:none;outline:none}
 .posterWrap .playOverlay{background:rgba(0,0,0,.78)}.synopsis{max-height:9em;overflow:auto;line-height:1.5;scrollbar-width:thin}.movieActions{display:flex;gap:8px;flex-wrap:wrap}.detailFooter img{width:28px;height:19px;object-fit:cover;border-radius:2px}.explicitToggle.filterOn{text-decoration:line-through;background:#302b24;color:#d1b581}.genrePicker{flex:1;justify-content:flex-end}.detail section{min-width:0}.detail h2{max-height:145px;overflow:hidden}
 .filmsHeading{display:flex;justify-content:space-between;align-items:center;gap:20px;margin:12px 0 22px}.filmsHeading h2{margin:0}.filmsHeading p{margin:6px 0}.rouletteFeature{display:flex;align-items:center;gap:14px;text-align:left;padding:12px 20px;border:1px solid #9e845a;background:#29251e;color:#e2c797;border-radius:12px}.rouletteFeature span{display:grid;gap:4px}.rouletteFeature small{color:#b9b4ac;font-size:12px}.rouletteFeature b{font-size:24px;margin-left:12px}.toolbar{display:grid;gap:12px;padding:16px;background:#191a1c;border:1px solid #303134;border-radius:12px}.sortGroup{display:flex;gap:8px;flex-wrap:wrap}.toolbar .genrePicker{margin:0;justify-content:flex-start}.toolbar .genrePicker button:last-child{margin-left:auto}.filmFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:18px}.filmTools{display:flex;gap:6px;flex-wrap:wrap}.filmTools button{font-size:13px;padding:9px}.filmFooter .detailFooter{position:static;font-size:16px;flex-wrap:wrap}.filmFooter .detailFooter strong{font-size:19px}.detail section{padding-bottom:0}.detail .posterWrap .poster{max-height: min(52vh,480px);width:auto;aspect-ratio:2/3}.trailerPreview{aspect-ratio:16/9;background-size:cover;background-position:center;display:grid;place-items:center}.trailerLink{background:#d1b581;color:#101113;padding:16px 24px;border-radius:10px;text-decoration:none;font-weight:bold}.trailerBack{font-size:24px;padding:6px 16px}.watchedMark:hover{background:#d1b581;color:#101113}.watchedMark{cursor:pointer}.detail .synopsis{max-height:150px;overflow:auto}
+
+#appPrompt:has(.rouletteRoom){width:min(890px,94vw);max-height:92vh;padding:0;border:1px solid #b58b5488;background:#16131b;color:#f8ecdd;box-shadow:0 26px 90px #08050dcc}
+.rouletteRoom{padding:clamp(16px,3vw,32px);background:radial-gradient(ellipse at 85% 0,#613b4e77,transparent 55%),#16131b}
+.rouletteRoom header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}
+.rouletteRoom h2{font:clamp(30px,5vw,52px) Georgia,serif;margin:0;color:#f5d79b}
+.rouletteRoom header p{margin:4px 0 0;color:#c7b4ae}
+.rouletteStage{position:relative;min-height:188px;display:grid;place-items:center;overflow:hidden;border:1px solid #a77d4b66;border-radius:14px;background:radial-gradient(ellipse at 50% 40%,#573746,#211724 62%,#120e17);background-size:cover;background-position:center}
+.rouletteDial{display:grid;place-items:center;width:124px;aspect-ratio:1;border-radius:50%;color:#f6d598;font-size:34px;border:3px double #d2a561;box-shadow:0 0 40px #c68b5255,inset 0 0 26px #ba7d4e55;background:repeating-conic-gradient(from 0deg,#523645 0 17deg,#3a2637 17deg 30deg)}
+.rouletteFilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:8px 12px;margin:16px 0}
+.rouletteFilters label{display:grid;gap:4px;font-size:12px;color:#e0ccc4}
+.rouletteFilters select{width:100%;min-width:0}
+.rouletteControls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.rouletteControls p{margin-right:auto}
+.rouletteTrack{position:absolute;left:calc(50% - 48px);display:flex;gap:12px;width:max-content}
+.rouletteTrack .poster,.rouletteWinner .poster,.rouletteShortlist .poster{width:96px;height:144px;min-height:0;flex:none}
+.rouletteWinner{display:flex;align-items:center;gap:18px;width:100%;padding:20px}
+.rouletteWinner h3{color:#ffe5ab;margin:0;font:clamp(20px,3vw,36px) Georgia,serif}
+.rouletteWinner p{color:#e0ccc4}
+.rouletteShortlist{display:flex;gap:8px;width:100%;overflow:auto;padding:12px}
+.rouletteShortlist button{flex:0 0 auto;display:grid;gap:5px;width:112px;text-align:left;white-space:normal}
+.rouletteShortlist .poster{width:100%;height:auto;aspect-ratio:2/3}
 </style><style>.heroCopy{bottom:17%}.heroActions{margin-top:28px}.heroActions .primary{font-size:19px;padding:16px 32px;border-radius:32px}.tile .poster{overflow:hidden}.tile .poster img{transition:transform .45s ease}.tile:hover .poster img{transform:scale(1.055)}#modal .detail{height:min(55vh,480px);display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:24px}#modal .detail .poster{width:100%;height:min(55vh,480px);aspect-ratio:auto}#modal .detail section{min-width:0;overflow:auto}#modal .detail h2{margin:0 0 8px}#modal .titleLogo{max-height:125px;max-width:85%;object-fit:contain;object-position:left center}#modal .detailFacts{margin:8px 0 12px}#modal .synopsis{max-height:110px;overflow:auto;margin:8px 0 14px}.filmBottom{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px;flex-wrap:wrap}.filmBottom .detailFooter{position:static;margin:0;font-size:13px}.filmBottom .detailFooter strong{font-size:19px}.filmBottom .detailFooter img{width:23px}.detailActions button{font-size:12px;padding:8px 10px}.movieActions button{padding:12px 18px}.trailerFrame{width:100%;aspect-ratio:16/9;border:0;background:#000}.roomChoices{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.roomChoices button.chosen{background:#d1b581;color:#101113}@media(max-width:700px){#modal .detail{height:auto;display:block}#modal .detail .poster{height:220px;width:150px}.filmBottom{display:block}}</style><style>.intelStats{display:flex;gap:40px;margin:24px 0}.intelStats strong{display:block;font-size:32px;color:#d2b88c}.intelStats small{display:block;color:#aaa}.intelPanel progress{width:100%;accent-color:#d2b88c;height:12px}.intelPanel label{display:block;margin-top:18px}.intelPanel input{margin-left:12px}</style><style>html.desktop-shell *{scrollbar-width:none}html.desktop-shell *::-webkit-scrollbar{display:none}html.desktop-shell body{padding-top:36px;box-sizing:border-box}#cvTitlebar{position:fixed;top:0;left:0;right:0;height:36px;z-index:9999;display:flex;align-items:center;background:#101113;color:#d2b88c;-webkit-app-region:drag;padding-left:14px;font:12px system-ui}#cvTitlebar[hidden]{display:none}#cvTitlebar button{-webkit-app-region:no-drag;border:0;background:transparent;color:inherit;width:46px;height:36px;border-radius:0;padding:0}#cvTitlebar button:hover{background:#333}#cvTitlebar button:last-child:hover{background:#a22}</style><style>
 html,body,html *,html *::before,html *::after{scrollbar-width:none!important}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 html.desktop-shell body{padding-top:44px}html.desktop-shell aside{top:44px;padding-top:24px}#cvTitlebar{height:44px;padding-left:22px;font-size:13px;border-bottom:1px solid #ffffff0c}#cvTitlebar button{width:56px;height:44px;font-size:20px}#cvTitlebar button[data-window="maximize"]{font-size:18px}
@@ -1395,8 +1416,85 @@ function returnFromTrailer(){
 $('modal').addEventListener('click',e=>{if(e.target===$('modal')&&trailerFilm!==null){const rect=e.target.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){e.stopImmediatePropagation();returnFromTrailer()}}},true);$('modal').addEventListener('cancel',e=>{if(trailerFilm!==null){e.preventDefault();returnFromTrailer()}else if($('inlineArtwork')){e.preventDefault();$('inlineArtwork').remove()}else{e.preventDefault();closeFilm()}});$('modal').addEventListener('close',()=>{trailerFilm=null;trailerRequest++});
 
 const questions=[['What are you in the mood for?',['Any','Comedy','Action','Drama','Horror','Science Fiction','Adventure','Animation']],['How much time do you have?',['Any','Under 90 min','90–120 min','Over 120 min']],['Which era?',['Any','Before 1980','1980–1999','2000 onward']],['Audience score?',['Any','7+','8+']],['Language?',['Any','English','Non-English']],['Seen it before?',['Any','Unwatched','Watched']]];
-function roulette(){let d=$('appPrompt');if(d.open)d.close();d.innerHTML='<h2>Movie Roulette</h2><p class="muted">Six questions. One less evening spent deciding.</p>'+questions.map(([q,opts],i)=>`<label>${q}<select id="rq${i}">${opts.map(o=>`<option>${o}</option>`).join('')}</select></label>`).join('')+'<div class="roomChoices"><button class="primary" onclick="rouletteResults(false)">Show matches</button><button onclick="rouletteResults(true)">Pick for me</button><button onclick="$(\'appPrompt\').close()">Cancel</button></div>';d.showModal()}
-function rouletteResults(one){let a=questions.map((_,i)=>$('rq'+i).value),pool=films.map((f,i)=>({f,i})).filter(({f,i})=>{let m=md(f),r=m.runtime,y=Number(m.release_date?.slice(0,4));return m.id&&(a[0]==='Any'||genresOf(f).includes(a[0]))&&(a[1]==='Any'||r&&(a[1]==='Under 90 min'?r<90:a[1]==='90–120 min'?r>=90&&r<=120:r>120))&&(a[2]==='Any'||y&&(a[2]==='Before 1980'?y<1980:a[2]==='1980–1999'?y>=1980&&y<2000:y>=2000))&&(a[3]==='Any'||m.vote_average>=parseInt(a[3]))&&(a[4]==='Any'||(a[4]==='English'?m.original_language==='en':m.original_language&&m.original_language!=='en'))&&(a[5]==='Any'||state(i).watched===(a[5]==='Watched'))});pool=shuffle(pool,one?1:10);let d=$('appPrompt');if(!pool.length){notify('No films match those choices.');return}if(one){d.close();openFilm(pool[0].i);return}d.innerHTML='<h2>Your shortlist</h2>'+pool.slice(0,10).map(({f,i})=>`<button class="matchrow" onclick="$('appPrompt').close();openFilm(${i})">${esc(titleOf(f))}</button>`).join('')+'<button onclick="roulette()">← Change choices</button>'}
+function roulettePool(source,a,collection){
+  const pool=films.map((f,i)=>({f,i})).filter(({f,i})=>{let m=md(f),r=f.localEvidence?.runtime||m.runtime,y=Number(m.release_date?.slice(0,4));return (source!=='unwatched'||!state(i).watched)&&(source!=='collection'||collection.has(f.path))&&(a[0]==='Any'||genresOf(f).includes(a[0]))&&(a[1]==='Any'||r&&(a[1]==='Under 90 min'?r<90:a[1]==='90–120 min'?r>=90&&r<=120:r>120))&&(a[2]==='Any'||y&&(a[2]==='Before 1980'?y<1980:a[2]==='1980–1999'?y>=1980&&y<2000:y>=2000))&&(a[3]==='Any'||m.vote_average>=parseInt(a[3]))&&(a[4]==='Any'||(a[4]==='English'?m.original_language==='en':m.original_language&&m.original_language!=='en'))&&(a[5]==='Any'||Boolean(state(i).watched)===(a[5]==='Watched'))});
+  return pool;
+}
+function roulette(){
+  const d=$('appPrompt'),collections=Object.entries(custom);
+  if(d.open)d.close();
+  d.innerHTML=`<section class="rouletteRoom"><header><div><h2>Film Roulette</h2><p>Set the mood. Spin for tonight’s film.</p></div><button type="button" data-close aria-label="Close Film Roulette">✕</button></header>
+  <div class="rouletteStage"><div class="rouletteDial" aria-hidden="true">▶</div></div>
+  <div class="rouletteFilters"><label>Pick from<select data-source><option value="unwatched">Unwatched films</option><option value="all">Entire library</option>${collections.map(([name],i)=>'<option value="'+i+'">'+esc(name)+'</option>').join('')}</select></label>
+  ${questions.map(([label,options],i)=>`<label>${['Genre','Runtime','Era','Audience score','Language','Viewing status'][i]}<select data-filter>${options.map(value=>'<option>'+value+'</option>').join('')}</select></label>`).join('')}</div>
+  <div class="rouletteControls"><p role="status"></p><button type="button" data-list>Shortlist</button><button type="button" class="primary" data-spin>Spin the reel</button></div></section>`;
+  const room=d.firstElementChild,stage=room.querySelector('.rouletteStage');
+  const source=room.querySelector('[data-source]'),inputs=[...room.querySelectorAll('[data-filter]')];
+  const status=room.querySelector('[role="status"]'),spin=room.querySelector('[data-spin]'),list=room.querySelector('[data-list]');
+  let pool=[],drawn=new Set(),animation;
+  function refresh(){
+    animation?.cancel();
+    const selection=collections[Number(source.value)];
+    pool=roulettePool(selection?'collection':source.value,inputs.map(input=>input.value),new Set(selection?.[1]));
+    drawn.clear();
+    stage.style.backgroundImage='';
+    stage.innerHTML='<div class="rouletteDial" aria-hidden="true">▶</div>';
+    stage.setAttribute('aria-busy','false');
+    spin.textContent='Spin the reel';
+    spin.disabled=list.disabled=!pool.length;
+    status.textContent=pool.length?pool.length+(pool.length===1?' film in the reel':' films in the reel'):'No films match. Try changing a filter.';
+  }
+  function open({f,i}){
+    if(films[i]!==f){refresh();return;}
+    d.close();
+    openFilm(i);
+  }
+  function reveal(entry){
+    const {f,i}=entry,m=md(f),backdrop=image(filmArtwork(f,'backdrop_path'),'w780');
+    if(backdrop)stage.style.backgroundImage=`linear-gradient(90deg,#100e16f5,#100e16b0),url('${backdrop}')`;
+    const runtime=f.localEvidence?.runtime||m.runtime;
+    const facts=[m.release_date?.slice(0,4),genresOf(f)[0],runtime?Math.round(runtime)+' min':''].filter(Boolean);
+    stage.innerHTML=`<div class="rouletteWinner">${poster(f,i)}<div><h3>${esc(titleOf(f))}</h3><p>${esc(facts.join(' · '))}</p><button type="button">View film</button></div></div>`;
+    stage.querySelector('button').onclick=()=>open(entry);
+    stage.setAttribute('aria-busy','false');
+    status.textContent='Tonight’s pick · '+titleOf(f);
+    spin.textContent='Spin again';
+    spin.disabled=list.disabled=false;
+    spin.focus({preventScroll:true});
+  }
+  spin.onclick=async()=>{
+    if(!pool.length)return;
+    if(drawn.size===pool.length)drawn.clear();
+    const [winner]=shuffle(pool.filter(entry=>!drawn.has(entry)),1);
+    drawn.add(winner);
+    spin.disabled=list.disabled=true;
+    stage.setAttribute('aria-busy','true');
+    stage.style.backgroundImage='';
+    const tickets=[...shuffle(pool.filter(entry=>entry!==winner),8),winner];
+    stage.innerHTML='<div class="rouletteTrack" aria-hidden="true">'+tickets.map(({f,i})=>poster(f,i)).join('')+'</div>';
+    const track=stage.firstElementChild;
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&tickets.length>1&&track.animate){
+      const distance=track.lastElementChild.offsetLeft-track.firstElementChild.offsetLeft;
+      animation=track.animate([{transform:'translateX(0)'},{transform:`translateX(-${distance}px)`}],
+        {duration:1550,easing:'cubic-bezier(.16,.7,.12,1)',fill:'forwards'});
+      try{await animation.finished;}catch{return;}
+    }
+    if(room.isConnected&&d.open)reveal(winner);
+  };
+  list.onclick=()=>{
+    stage.style.backgroundImage='';
+    const picks=shuffle(pool,8);
+    stage.innerHTML='<div class="rouletteShortlist">'+picks.map(({f,i})=>
+      `<button type="button">${poster(f,i)}<span>${esc(titleOf(f))}</span></button>`).join('')+'</div>';
+    stage.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>open(picks[i]));
+    status.textContent='Your shortlist';
+  };
+  for(const input of [source,...inputs])input.onchange=refresh;
+  room.querySelector('[data-close]').onclick=()=>d.close();
+  d.addEventListener('close',()=>animation?.cancel(),{once:true});
+  refresh();
+  d.showModal();
+}
 function quiz(){let pool=shuffle(films.filter(f=>md(f).id&&md(f).release_date&&md(f).overview),4);if(pool.length<4)return notify('Match at least four films first.');let f=pool[0],m=md(f),options=shuffle(pool.slice(0,4));$('quizArea').innerHTML=`<h3>Guess the movie</h3><p>${esc(m.overview)}</p><div class="roomChoices">${options.map(x=>`<button onclick="quizAnswer(this,${x===f})">${esc(titleOf(x))}</button>`).join('')}</div><p id="quizFeedback"></p><button onclick="quiz()">Next question</button>`}
 function quizAnswer(b,correct){$('quizFeedback').textContent=correct?'Correct!':'Not quite. Try again.';b.classList.add('chosen')}
 
