@@ -12,7 +12,6 @@ on:
       - 'index.html'
       - 'desktop-ui.js'
       - 'build/**'
-      - 'scripts/configure-tmdb.cjs'
       - 'scripts/check-desktop.cjs'
       - 'package*.json'
       - 'scripts/**'
@@ -39,8 +38,6 @@ jobs:
       - run: ./scripts/generate-branding.ps1
       - run: ./scripts/fetch-runtime.ps1
       - name: Test included Windows runtimes and build
-        env:
-          CINEVAULT_TMDB_KEY: ${{ secrets.CINEVAULT_TMDB_KEY }}
         shell: pwsh
         run: |
           node --check main.js
