@@ -423,7 +423,23 @@ function observePlayback(proc, pipe, webContents, filmPath) {
   connect();
 }
 
-function playerPresentationOptions() {
+let cinemaScriptPath;
+function prepareCinemaScript() {
+  if (!cinemaScriptPath) {
+    cinemaScriptPath = (async () => {
+      const destination = path.join(app.getPath('userData'), 'cinema-player-' + app.getVersion() + '.lua');
+      const source = await fs.readFile(path.join(__dirname, 'cinema-player.lua'));
+      await fs.writeFile(destination, source);
+      return destination;
+    })().catch(() => {
+      cinemaScriptPath = undefined;
+      return null;
+    });
+  }
+  return cinemaScriptPath;
+}
+
+function playerPresentationOptions(scriptPath) {
   const controls = {
     layout: 'bottombar',
     seekbarstyle: 'knob',
@@ -445,11 +461,13 @@ function playerPresentationOptions() {
   };
   const scriptOptions = Object.entries(controls).map(([key, value]) => `osc-${key}=${value}`);
   return [
+    '--fullscreen',
+    '--cursor-autohide=2500',
     '--hwdec=auto',
     '--video-sync=display-resample',
     '--title=${media-title} — CineVault',
     '--autofit-larger=90%x85%',
-    '--script-opts=' + scriptOptions.join(',')
+    ...(scriptPath ? ['--osc=no', '--script=' + scriptPath] : ['--script-opts=' + scriptOptions.join(',')])
   ];
 }
 
@@ -469,9 +487,10 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
 
   const pipe = '\\\\.\\pipe\\cinevault-' + randomUUID();
   const resume = Number.isFinite(resumeAt) && resumeAt >= 15 ? ['--start=' + Math.floor(resumeAt)] : [];
+  const scriptPath = await prepareCinemaScript();
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe,
-    ...playerPresentationOptions(), ...resume, '--', file
+    ...playerPresentationOptions(scriptPath), ...resume, '--', file
   ], { stdio: 'ignore', windowsHide: true });
   if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath);
   const failed = await new Promise(resolve => {
