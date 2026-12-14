@@ -291,6 +291,12 @@ body.home .homeRoulette{width:100%;max-width:none;min-height:100px;display:grid;
 .roulettePitch{max-width:52ch;color:#f4e6df;font:clamp(14px,2vw,19px)/1.4 Georgia,serif;margin:9px 0 0}
 @keyframes awardAppear{from{opacity:0;transform:translateY(13px) scale(.97)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#appPrompt:has(.rouletteRoom),.rouletteRoom .rouletteStage{transition:none}.rouletteAward,.projectorFrame{animation:none}}
+</style><style>
+.landscapePoster{background:#26202a}
+.landscapePoster .wideFilmTitle{inset:15% 12%;display:flex;align-items:center;justify-content:center;overflow:hidden;text-wrap:balance;overflow-wrap:anywhere;line-height:1.1}
+.landscapePoster .wideFilmTitle .titleLogo{max-width:100%;max-height:100%;flex:0 1 auto}
+.landscapePoster.landscapeFallback .wideStill{filter:brightness(.45) blur(3px);object-position:center 34%}
+.landscapePoster::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,#08070a7a,transparent 42%)}
 </style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="cinemaLaunch" aria-label="Opening film"><div class="projectorFrame" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){const entry={...state(i),[k]:v};if(k==='watched'&&v){entry.watchlistAt=null;entry.upNext=false;}saved[films[i].path]=entry;try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
@@ -1132,8 +1138,8 @@ function shuffle(items,count=items.length){
 let activeShelf='';
 const filmShelves=[
   {id:'suggested',label:'Suggested for you',test:(f,i)=>Boolean(art(f))&&!state(i).watched},
-  {id:'vault',label:'From your vault',test:f=>Boolean(art(f))},
-  {id:'short',label:'Under 90 minutes',test:f=>{const length=md(f).runtime||f.localEvidence?.runtime;return length>0&&length<90;}},
+  {id:'vault',label:'From your vault',wide:true,test:f=>Boolean(art(f))},
+  {id:'short',label:'Under 90 minutes',wide:true,test:f=>{const length=md(f).runtime||f.localEvidence?.runtime;return length>0&&length<90;}},
   {id:'retro',label:'Retro cinema',test:f=>{const year=Number(md(f).release_date?.slice(0,4));return year>=1900&&year<1970;}},
   {id:'late',label:'Late-night picks',test:f=>genresOf(f).some(genre=>genre==='Horror'||genre==='Thriller')},
   {id:'gems',label:'Hidden gems',test:f=>md(f).vote_average>=7&&(md(f).vote_count||0)>=20&&md(f).vote_count<=500},
@@ -1143,7 +1149,7 @@ const filmShelves=[
   {id:'world-cinema',label:'World cinema',wide:true,test:f=>Boolean(md(f).original_language)&&md(f).original_language!=='en'},
   {id:'epics',label:'Epic runtimes',wide:true,test:f=>(md(f).runtime||f.localEvidence?.runtime)>=140},
   {id:'modern-standouts',label:'Modern standouts',wide:true,test:f=>Number(md(f).release_date?.slice(0,4))>=2010&&md(f).vote_average>=7.5&&(md(f).vote_count||0)>=100},
-  ...['Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Fantasy','History','Horror','Music','Mystery','Romance','Science Fiction','Thriller','War','Western','Family'].map((genre,i)=>({id:'genre-'+i,label:genre,genre,test:f=>genresOf(f).includes(genre)}))
+  ...['Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Fantasy','History','Horror','Music','Mystery','Romance','Science Fiction','Thriller','War','Western','Family'].map((genre,i)=>({id:'genre-'+i,label:genre,genre,wide:['Action','Adventure','Crime','Documentary','Fantasy','Horror','Science Fiction','Thriller','War','Western','Family'].includes(genre),test:f=>genresOf(f).includes(genre)}))
 ];
 function exploreShelf(id){
   const shelf=filmShelves.find(item=>item.id===id);
@@ -1155,7 +1161,7 @@ function exploreShelf(id){
   window.scrollTo(0,0);
 }
 function widescreenShelf(category){
-  return Boolean(category.wide)||['late','retro','gems','genre-13','genre-8'].includes(category.id);
+  return Boolean(category.wide)||['late','retro','gems','genre-8'].includes(category.id);
 }
 function arrangeHomeShelves(all){
   const available=filmShelves.map(category=>({...category,entries:all.filter(({f,i})=>category.test(f,i))})).filter(category=>category.entries.length);
@@ -1169,7 +1175,8 @@ function arrangeHomeShelves(all){
   while(wide.length||portrait.length){
     if(wide.length)rows.push(wide.shift());
     if(portrait.length)rows.push(portrait.shift());
-    if(portrait.length>wide.length&&portrait.length)rows.push(portrait.shift());
+    if(wide.length>portrait.length&&wide.length)rows.push(wide.shift());
+    else if(portrait.length>wide.length&&portrait.length)rows.push(portrait.shift());
   }
   return rows;
 }
@@ -1180,9 +1187,13 @@ function shelf(category,index){
   return `<section class="shelf ${wide?'wideShelf':''}"><div class="shelfHead"><h2><button onclick="exploreShelf('${id}')">${esc(label)} <span aria-hidden="true">↗</span></button></h2></div><div class="rail">${shuffle(films,24).map((x,i)=>{const card=wide?wideFilmTile(x):tileNew(x);return index===0&&i<7?card.replace('loading="lazy"','loading="eager"'):card;}).join('')}<button class="shelfExplore" onclick="exploreShelf('${id}')"><span aria-hidden="true">↗</span>Explore ${esc(label)}</button></div></section>`;
 }
 function wideFilmTile(entry){
-  const {f,i}=entry,backdrop=image(filmArtwork(f,'backdrop_path'),'w780');
-  if(!backdrop)return tileNew(entry);
-  return tileNew(entry,false,`<div class="poster landscapePoster"><img class="wideStill" loading="lazy" decoding="async" src="${backdrop}" alt=""><div class="wideFilmTitle">${logo(f,true)}</div></div>`);
+  const {f}=entry,backdrop=image(filmArtwork(f,'backdrop_path'),'w780');
+  const fallback=image(art(f),'w342');
+  const source=backdrop||fallback;
+  return tileNew(entry,false,`<div class="poster landscapePoster ${backdrop?'':'landscapeFallback'}">
+    ${source?`<img class="wideStill" loading="lazy" decoding="async" src="${source}" alt="" onerror="this.remove()">`:''}
+    <div class="wideFilmTitle">${logo(f,true)}</div>
+  </div>`);
 }
 function homeRoulette(){
   return `<button class="homeRoulette" onclick="roulette()"><svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="4"/><circle cx="24" cy="13" r="3"/><circle cx="35" cy="24" r="3"/><circle cx="24" cy="35" r="3"/><circle cx="13" cy="24" r="3"/></svg><span><strong>Film Roulette</strong><small>Let CineVault pick your next film</small></span><span aria-hidden="true">↗</span></button>`;
