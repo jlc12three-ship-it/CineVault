@@ -50,11 +50,6 @@ body.home .tvShelf .rail{block-size:185px}
 .hero.kidsEmpty{min-height:210px;padding:30px}
 .filmEdit[hidden],#kidsExit[hidden]{display:none}
 
-#cinemaLaunch{background:#0b090e;border:0;padding:0;overflow:hidden;width:100vw;height:100vh;max-width:none;max-height:none;inset:0}
-#cinemaLaunch[open]{display:grid;place-items:center}
-#cinemaLaunch::backdrop{background:#0b090e}
-#cinemaLaunch img{width:clamp(100px,16vw,230px);animation:cinemaLaunch .5s cubic-bezier(.2,.8,.3,1) both}
-@keyframes cinemaLaunch{from{opacity:0;transform:scale(.76)}to{opacity:1;transform:scale(1)}}
 .rouletteStep{min-height:1.5em;margin:16px 0 10px;color:#f0d3ad;font-weight:600}
 .rouletteChoices{display:flex;flex-wrap:wrap;gap:8px;min-height:42px}
 .rouletteChoices button{animation:rouletteChoice .22s ease-out both}
@@ -274,9 +269,6 @@ body.home .hero>.kidsModeButton:hover{border-color:#f4d59b}
 body.home .hero.kidsEmpty{padding-top:95px}
 @media(max-width:560px){.kidsModeButton{padding:8px 12px 8px 8px;gap:8px;min-height:52px;font-size:14px}.kidsModeButton .kidsModeIcon{width:34px;height:34px}}
 body.home .homeRoulette{width:100%;max-width:none;min-height:100px;display:grid;grid-template-columns:auto 1fr auto;padding:20px clamp(17px,4vw,52px);background:radial-gradient(ellipse at 16% 80%,#66404d88,transparent 56%),linear-gradient(110deg,#302031,#17121d);border-color:#d5ac6f80}
-#cinemaLaunch .projectorFrame{color:#d2b88c;width:clamp(170px,29vw,420px);position:relative;animation:projectorCatch .48s ease-out both}
-.projectorFrame svg{display:block;width:100%;filter:drop-shadow(0 0 25px #d2b88c55)}
-@keyframes projectorCatch{0%{opacity:.1;transform:translate(-7px,4px) scale(.91)}22%{opacity:.8;transform:translate(4px,-3px) scale(1.02)}34%{opacity:.6;transform:translate(-3px,3px) scale(.99)}55%{opacity:.94;transform:translate(2px,-1px) scale(1.01)}100%{opacity:1;transform:none}}
 #appPrompt:has(.rouletteRoom){transition:width .62s cubic-bezier(.17,.82,.24,1)}
 #appPrompt:has(.rouletteExpanded){width:min(1157px,94vw)}
 .rouletteRoom .rouletteChoices{justify-content:center;gap:10px;text-align:center}
@@ -294,7 +286,7 @@ body.home .homeRoulette{width:100%;max-width:none;min-height:100px;display:grid;
 .rouletteFacts{color:#e6c998;font-size:13px}
 .roulettePitch{max-width:52ch;color:#f4e6df;font:clamp(14px,2vw,19px)/1.4 Georgia,serif;margin:9px 0 0}
 @keyframes awardAppear{from{opacity:0;transform:translateY(13px) scale(.97)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){#appPrompt:has(.rouletteRoom),.rouletteRoom .rouletteStage{transition:none}.rouletteAward,.projectorFrame{animation:none}}
+@media(prefers-reduced-motion:reduce){#appPrompt:has(.rouletteRoom),.rouletteRoom .rouletteStage{transition:none}.rouletteAward{animation:none}}
 </style><style>
 .landscapePoster{background:#26202a}
 .landscapePoster .wideFilmTitle{inset:15% 12%;display:flex;align-items:center;justify-content:center;overflow:hidden;text-wrap:balance;overflow-wrap:anywhere;line-height:1.1}
@@ -314,7 +306,7 @@ body.home .tvShelf .rail .tvWide{flex:0 0 clamp(260px,28vw,405px);aspect-ratio:1
 .tvMatchResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0;max-height:48vh;overflow:auto}
 .tvMatchResults button{display:grid;align-content:start;gap:6px;white-space:normal}
 .tvMatchResults img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:5px}
-</style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="cinemaLaunch" aria-label="Opening film"><div class="projectorFrame" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
+</style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){const entry={...state(i),[k]:v};if(k==='watched'&&v){entry.watchlistAt=null;entry.upNext=false;}saved[films[i].path]=entry;try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
   return (movie.id&&savedArt?.movieId===movie.id&&savedArt[kind])||movie[kind]||'';
@@ -877,15 +869,9 @@ let cinemaLaunchPending=false;
 async function launchCinema(film,position){
   if(cinemaLaunchPending)return {alreadyLaunching:true};
   cinemaLaunchPending=true;
-  const curtain=$('cinemaLaunch');
   try{
-    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-      curtain.showModal();
-      await new Promise(resolve=>setTimeout(resolve,260));
-    }
     return await window.desktop.play(film.path,position);
   }finally{
-    if(curtain.open)curtain.close();
     cinemaLaunchPending=false;
   }
 }
