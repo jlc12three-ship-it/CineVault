@@ -10,16 +10,19 @@ function New-Art([int]$w,[int]$h,[bool]$rounded) {
  if ($rounded) {
   $p = New-Object Drawing.Drawing2D.GraphicsPath
   $r = [int]($size*0.22)
-  $p.AddArc(0,0,$r,$r,180,90); $p.AddArc(($w-$r-1),0,$r,$r,270,90); $p.AddArc(($w-$r-1),($h-$r-1),$r,$r,0,90); $p.AddArc(0,($h-$r-1),$r,$r,90,90); $p.CloseFigure(); $g.FillPath($black,$p); $p.Dispose()
+  $inset = 0.5
+  $right = $w-$r-$inset; $bottom = $h-$r-$inset
+  $p.AddArc([single]$inset,[single]$inset,[single]$r,[single]$r,180,90); $p.AddArc([single]$right,[single]$inset,[single]$r,[single]$r,270,90); $p.AddArc([single]$right,[single]$bottom,[single]$r,[single]$r,0,90); $p.AddArc([single]$inset,[single]$bottom,[single]$r,[single]$r,90,90); $p.CloseFigure(); $g.FillPath($black,$p); $p.Dispose()
  } else { $g.FillRectangle($black,0,0,$w,$h) }
  $s = $size * 0.64
+ if ($rounded) { $s = $size * 0.76 }
  $x = ($w-$s)/2; $y = ($h-$s)/2
  $pen = New-Object Drawing.Pen($gold,($s*0.035))
  $g.DrawRectangle($pen,[single]$x,[single]$y,[single]$s,[single]$s)
  $pen.Width = $s*0.075
- $g.DrawLines($pen,[Drawing.PointF[]]@([Drawing.PointF]::new(($x+$s*.26),($y+$s*.25)),[Drawing.PointF]::new(($x+$s*.5),($y+$s*.77)),[Drawing.PointF]::new(($x+$s*.74),($y+$s*.25))))
+ $g.DrawLines($pen,[Drawing.PointF[]]@([Drawing.PointF]::new(($x+$s*.26),($y+$s*.25)),[Drawing.PointF]::new(($x+$s*.5),($y+$s*.75)),[Drawing.PointF]::new(($x+$s*.74),($y+$s*.25))))
  $brush = New-Object Drawing.SolidBrush($gold)
- foreach ($i in 0..3) { foreach ($side in @(.07,.84)) { $g.FillRectangle($brush,[single]($x+$s*$side),[single]($y+$s*(.12+.22*$i)),[single]($s*.09),[single]($s*.11)) } }
+ foreach ($i in 0..3) { foreach ($side in @(.075,.835)) { $g.FillRectangle($brush,[single]($x+$s*$side),[single]($y+$s*(.115+.22*$i)),[single]($s*.09),[single]($s*.11)) } }
  $brush.Dispose(); $pen.Dispose(); $black.Dispose(); $g.Dispose()
  return $b
 }

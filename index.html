@@ -311,11 +311,23 @@ body.home .tvShelf .rail .tvWide{flex:0 0 clamp(260px,28vw,405px);aspect-ratio:1
 #appReel svg{width:min(50vh,40vw,420px);animation:appReelSlide 1.05s cubic-bezier(.42,0,.58,1) both}
 @keyframes appReelSlide{from{transform:translateY(82vh)}to{transform:translateY(0)}}
 @keyframes appReelFade{0%,65.12%{opacity:1;pointer-events:auto}100%{opacity:0;pointer-events:none}}
+html{--sidebar-width:65px;--sidebar-top:0px}
+html.desktop-shell{--sidebar-top:44px}
 @media(min-width:701px){
-  :root{--sidebar-width:clamp(238px,16vw,258px)}
-  aside{width:var(--sidebar-width)}
-  main{margin-left:var(--sidebar-width)}
+  html{--sidebar-width:clamp(357px,24vw,387px)}
+  aside{padding-inline:22px}
 }
+aside{width:var(--sidebar-width);overflow-y:auto}
+main{margin-left:var(--sidebar-width)}
+aside .brand img{display:block;width:48px;height:48px;margin:0 auto 8px}
+@media(max-width:700px){aside .brand img{width:26px;height:26px}}
+#sidebarToggle{position:fixed;z-index:5;inset:calc(var(--sidebar-top) + 7px) auto auto calc(var(--sidebar-width) - 34px);display:grid;place-items:center;width:28px;height:28px;padding:4px;background:#171719;border-color:#d2b88c38;color:#e4c99b}
+#sidebarToggle svg{width:17px;height:17px}
+#sidebarToggle:is(:hover,:focus-visible){background:#302b24;border-color:#d2b88c}
+html.sidebar-hidden #appSidebar{display:none}
+html.sidebar-hidden #sidebarToggle{left:8px}
+html.sidebar-hidden main{margin-left:36px}
+html.sidebar-hidden #sidebarToggle svg{transform:scaleX(-1)}
 aside .nav button{gap:12px}
 aside .nav .navIcon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:#ffffff06;color:#c9b89b}
 aside .nav .navIcon svg{width:23px;height:23px}
@@ -332,7 +344,7 @@ body.home .heroActions .primary{display:inline-flex;align-items:center;justify-c
 body.home .heroActions .primary svg{width:22px;height:22px}
 body.home .heroActions .primary:is(:hover,:focus-visible){background:#31291d;color:#fff0cc;transform:none}
 @media(prefers-reduced-motion:reduce){body.home .heroLayer{transition:none}}
-</style></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
+</style></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><button id="sidebarToggle" type="button" aria-controls="appSidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m7-10-3 3 3 3"/></svg></button><aside id="appSidebar"><div class="brand" style="text-align:center"><img src="build/logo.svg" alt="">CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){const entry={...state(i),[k]:v};if(k==='watched'&&v){entry.watchlistAt=null;entry.upNext=false;}saved[films[i].path]=entry;try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
   return (movie.id&&savedArt?.movieId===movie.id&&savedArt[kind])||(kind==='backdrop_path'&&movie.feature_backdrop)||movie[kind]||'';
@@ -484,6 +496,20 @@ function toggleKidsMode(){
   $('tvSearch').value='';
   navigateLibrary('Home');
 }
+const sidebarToggle=document.getElementById('sidebarToggle');
+function setSidebarHidden(hidden){
+  document.documentElement.classList.toggle('sidebar-hidden',hidden);
+  sidebarToggle.setAttribute('aria-expanded',String(!hidden));
+  const label=hidden?'Show sidebar':'Hide sidebar';
+  sidebarToggle.setAttribute('aria-label',label);
+  sidebarToggle.title=label;
+}
+setSidebarHidden(localStorage.getItem('cvSidebarHidden')==='1');
+sidebarToggle.addEventListener('click',()=>{
+  const hidden=sidebarToggle.getAttribute('aria-expanded')==='true';
+  setSidebarHidden(hidden);
+  try{localStorage.setItem('cvSidebarHidden',hidden?'1':'0');}catch{}
+});
 const navIcons=[
   '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/>',
   '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16m10-16v16M3 9h4m10 0h4M3 15h4m10 0h4"/>',

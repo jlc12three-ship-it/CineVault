@@ -66,7 +66,7 @@ local function render()
         prior_x, prior_y = x, y
         last_move = now
     end
-    local visible = mouse.hover and (now - last_move < 2.4 or y >= h - 142) or mp.get_property_bool("pause", false)
+    local visible = mouse.hover and (now - last_move < 2.4 or y >= h - 76) or mp.get_property_bool("pause", false)
     local parts = {}
     hits = {}
     if intro then
@@ -91,51 +91,51 @@ local function render()
             last_move = -10
         end
     elseif visible then
-        local left, right = 40, w - 40
+        local left, right = 22, w - 22
         local position = mp.get_property_number("time-pos", 0)
         local duration = mp.get_property_number("duration", 0)
         local progress = (right-left)*(duration > 0 and math.min(1, math.max(0, position/duration)) or 0)
-        local track, line = h-113, h-55
+        local track, line = h-52, h-24
         local hovering_track = x>=left and x<=right and math.abs(y-track)<=12
-        for i=0,16 do
-            parts[#parts+1]=rect(0,h-170+i*10,w,10,ink,math.floor(247-i*13.7))
+        for i=0,15 do
+            parts[#parts+1]=rect(0,h-80+i*5,w,5,ink,249-i*12)
         end
-        local stroke=hovering_track and 8 or 5
+        local stroke=hovering_track and 4 or 2
         parts[#parts+1]=rect(left,track-math.floor(stroke/2),right-left,stroke,white,170)
         if progress>1 then parts[#parts+1]=rect(left,track-math.floor(stroke/2),progress,stroke,gold) end
-        parts[#parts+1]=badge(left+progress,track,hovering_track and 7 or 5,gold)
+        parts[#parts+1]=badge(left+progress,track,hovering_track and 4 or 3,gold)
         if duration>0 then
-            hits[#hits+1]={left,track-13,right,track+13,function(mouse_x)
+            hits[#hits+1]={left,track-10,right,track+10,function(mouse_x)
                 mp.commandv("seek",tostring((mouse_x-left)/(right-left)*100),"absolute-percent+keyframes")
             end}
             if hovering_track then
-                parts[#parts+1]=text(math.min(right-23,math.max(left+23,x)),track-21,clock((x-left)/(right-left)*duration),16,white,5)
+                parts[#parts+1]=text(math.min(right-23,math.max(left+23,x)),track-16,clock((x-left)/(right-left)*duration),11,white,5)
             end
         end
         local function button(cx,cy,name,label,action,primary)
-            local bounds=primary and 31 or 27
+            local bounds=11
             local hovered=math.abs(x-cx)<=bounds and math.abs(y-cy)<=bounds
             if primary or hovered then
-                parts[#parts+1]=badge(cx,cy,primary and 28 or 25,primary and gold or white,primary and 0 or 215)
+                parts[#parts+1]=badge(cx,cy,primary and 11 or 10,primary and gold or white,primary and 0 or 215)
             end
-            parts[#parts+1]=glyph(cx,cy,name,primary and 31 or 26,primary and ink or (hovered and gold or white))
+            parts[#parts+1]=glyph(cx,cy,name,primary and 13 or 12,primary and ink or (hovered and gold or white))
             if hovered then
-                parts[#parts+1]=text(cx,cy+(cy<100 and 42 or 40),label,13,white,5)
+                parts[#parts+1]=text(cx,cy+(cy<100 and 17 or -43),label,10,white,5)
             end
             hits[#hits+1]={cx-bounds,cy-bounds,cx+bounds,cy+bounds,action}
         end
         local paused=mp.get_property_bool("pause",false)
         local muted=mp.get_property_bool("mute",false)
         local fullscreen=mp.get_property_bool("fullscreen",false)
-        button(left+28,line,paused and "play" or "pause",paused and "Play" or "Pause",function() mp.commandv("cycle","pause") end,true)
-        button(left+93,line,"back","Back 10 seconds",function() mp.commandv("seek","-10","relative+keyframes") end)
-        button(left+149,line,"forward","Forward 10 seconds",function() mp.commandv("seek","10","relative+keyframes") end)
-        parts[#parts+1]=text(left+191,line-7,clock(position).." / "..clock(duration),17,white,4)
-        button(right-144,line,muted and "mute" or "volume",muted and "Unmute" or "Mute",function() mp.commandv("cycle","mute") end)
-        button(right-86,line,"info","File info",function() mp.commandv("script-binding","stats/display-stats-toggle") end)
-        button(right-28,line,fullscreen and "shrink" or "expand",fullscreen and "Exit fullscreen" or "Fullscreen",function() mp.commandv("cycle","fullscreen") end)
-        button(right-27,44,"close","Close player",function() mp.commandv("quit") end)
-        parts[#parts+1]=text(left,36,mp.get_property("media-title","CineVault"),19,white)
+        button(left+11,line,paused and "play" or "pause",paused and "Play" or "Pause",function() mp.commandv("cycle","pause") end,true)
+        button(left+37,line,"back","Back 10 seconds",function() mp.commandv("seek","-10","relative+keyframes") end)
+        button(left+62,line,"forward","Forward 10 seconds",function() mp.commandv("seek","10","relative+keyframes") end)
+        parts[#parts+1]=text(left+81,line,clock(position).." / "..clock(duration),11,white,4)
+        button(right-61,line,muted and "mute" or "volume",muted and "Unmute" or "Mute",function() mp.commandv("cycle","mute") end)
+        button(right-36,line,"info","File info",function() mp.commandv("script-binding","stats/display-stats-toggle") end)
+        button(right-11,line,fullscreen and "shrink" or "expand",fullscreen and "Exit fullscreen" or "Fullscreen",function() mp.commandv("cycle","fullscreen") end)
+        button(right-11,19,"close","Close player",function() mp.commandv("quit") end)
+        parts[#parts+1]=text(left,19,mp.get_property("media-title","CineVault"),12,white,4)
     end
     local interactive = false
     for _, hit in ipairs(hits) do
