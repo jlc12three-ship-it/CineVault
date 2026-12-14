@@ -309,7 +309,7 @@ aside{width:var(--sidebar-width);overflow-y:auto}
 main{margin-left:var(--sidebar-width)}
 aside .brand img{display:block;width:50.4px;height:50.4px;margin:0 auto 8px}
 @media(max-width:700px){aside .brand img{width:27.3px;height:27.3px}}
-#sidebarToggle{position:fixed;z-index:35;right:clamp(16px,2vw,30px);bottom:clamp(16px,2vw,30px);display:grid;place-items:center;width:56px;height:56px;padding:0;border:1px solid #e1bf88a8;border-radius:14px;background:#211b27;color:#ffe0aa;box-shadow:0 4px 18px #08060ab3}
+#sidebarToggle{position:fixed;z-index:35;left:clamp(16px,2vw,30px);bottom:clamp(16px,2vw,30px);display:grid;place-items:center;width:56px;height:56px;padding:0;border:1px solid #e1bf88a8;border-radius:14px;background:#211b27;color:#ffe0aa;box-shadow:0 4px 18px #08060ab3}
 #sidebarToggle svg{width:26px;height:26px}
 #sidebarToggle:is(:hover,:focus-visible){background:#403044;border-color:#ffe0aa}
 #sidebarToggle:focus-visible{outline:2px solid #ffe0aa;outline-offset:3px}
@@ -364,7 +364,7 @@ body.home #continueWatching .continueCard{position:relative;flex:0 0 clamp(185px
 @media(hover:none){.continuePlay{opacity:1;transform:none}}
 #appSidebar .sidebarRoulette{margin:auto 0 12px;min-height:0;flex:0 0 clamp(96px,29vh,300px);width:100%;display:grid;align-content:center;justify-items:center;gap:9px;padding:8px 2px;position:relative;isolation:isolate;overflow:hidden;border:1px solid #b585537d;border-radius:16px;background:repeating-conic-gradient(from -25deg at 50% 43%,#e6ad7416 0 12deg,transparent 12deg 28deg),radial-gradient(ellipse at 50% 40%,#59384a,#261c2b 78%);color:#ffe0a5}
 #appSidebar .sidebarRoulette:hover{border-color:#ffda8f}
-#appSidebar .bottom{margin-top:0}
+#appSidebar .bottom{margin-top:0;padding-bottom:64px}
 .sidebarReel{display:grid;place-items:center;width:clamp(36px,9vh,84px);aspect-ratio:1;border-radius:50%;background:#241825;box-shadow:0 0 22px #f2b9793d}
 .sidebarReel svg{width:76%;transition:transform .6s ease}
 .sidebarRoulette:hover svg{transform:rotate(65deg)}
