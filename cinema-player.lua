@@ -33,7 +33,7 @@ local function render()
         intro_start=mp.get_time()
         local was_paused=mp.get_property_bool("pause",false)
         mp.set_property_bool("pause",true)
-        if not was_paused then mp.add_timeout(.73,function() mp.set_property_bool("pause",false) end) end
+        if not was_paused then mp.add_timeout(.94,function() mp.set_property_bool("pause",false) end) end
     end
     local scale = math.min(width / 960, height / 540)
     local w, h = math.floor(width / scale), math.floor(height / scale)
@@ -49,18 +49,15 @@ local function render()
     hits = {}
     if intro then
         local elapsed = now - intro_start
-        local fade = math.max(0, math.min(1, (elapsed - 0.65) / 0.62))
-        if elapsed < 1.27 then
+        local fade = math.max(0, math.min(1, (elapsed - .94) / .40))
+        if elapsed < 1.34 then
             parts[#parts+1] = rect(0, 0, w, h, "090709", math.floor(255*fade))
-            local start = math.min(1, elapsed/.72)
-            local flutter = (1-start)*math.sin(elapsed*83)
-            local size = 2.18 + .13*start + .022*flutter
-            local px = math.floor(w/2-60*size + 5*flutter)
-            local py = math.floor(h/2-60*size + 4*(1-start)*math.cos(elapsed*97))
-            local logo_alpha = math.floor(math.min(255,255*fade+18*math.abs(flutter)))
-            local scratch_alpha = math.floor(225 + 30*fade)
-            parts[#parts+1]=rect(w*.17+16*flutter,0,1,h,gold,scratch_alpha)
-            parts[#parts+1]=rect(w*.79-18*flutter,0,1,h,gold,math.min(255,scratch_alpha+12))
+            local step = math.min(1, elapsed/.66)
+            local travel = 1 - step*step*(3-2*step)
+            local size = 2.28
+            local px = math.floor(w/2-60*size)
+            local py = math.floor(h/2-60*size + .82*h*travel)
+            local logo_alpha = math.floor(255*fade)
             parts[#parts+1] = string.format([=[{\an7\pos(%d,%d)\fscx%d\fscy%d\bord0\shad0\1c&H%s&\alpha&H%02X&\p1}m 27 29 l 39 29 60 77 81 29 93 29 65 94 55 94{\p0}]=],
                 px, py, math.floor(size*100), math.floor(size*100), gold, logo_alpha)
             for i=0,3 do
@@ -69,6 +66,7 @@ local function render()
             end
         else
             intro = false
+            last_move = -10
         end
     elseif visible then
         local left, right = 34, w - 34
