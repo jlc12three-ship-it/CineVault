@@ -472,7 +472,7 @@ function playerPresentationOptions(scriptPath) {
     '--video-sync=display-resample',
     '--title=${media-title} — CineVault',
     '--autofit-larger=90%x85%',
-    ...(scriptPath ? ['--osc=no', '--script=' + scriptPath] : ['--script-opts=' + scriptOptions.join(',')])
+    ...(scriptPath ? ['--osc=no', '--osd-bar=no', '--script=' + scriptPath] : ['--script-opts=' + scriptOptions.join(',')])
   ];
 }
 

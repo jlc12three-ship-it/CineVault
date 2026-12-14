@@ -11,6 +11,9 @@ local logo_width = tonumber(os.getenv("CINEVAULT_LOGO_WIDTH"))
 local logo_height = tonumber(os.getenv("CINEVAULT_LOGO_HEIGHT"))
 local capture_path = os.getenv("CINEVAULT_CAPTURE")
 local logo_geometry
+local volume_until, captions_until = 0, 0
+local captions_message = ""
+local observed_audio = {}
 local kids_intro = os.getenv("CINEVAULT_KIDS") == "1"
 
 local function show_logo(scale, width, height)
@@ -87,6 +90,49 @@ local function clock(seconds)
     return string.format("%d:%02d", math.floor(time / 60), time % 60)
 end
 
+local function subtitle_tracks()
+    local tracks = {}
+    for _, track in ipairs(mp.get_property_native("track-list", {})) do
+        if track.type == "sub" and type(track.id) == "number" then
+            tracks[#tracks+1] = track
+        end
+    end
+    return tracks
+end
+
+local function cycle_subtitles(tracks)
+    local current = tonumber(mp.get_property("sid", "no"))
+    local showing = mp.get_property_bool("sub-visibility", true)
+    local next_track = tracks[1]
+    if showing and current then
+        for index, track in ipairs(tracks) do
+            if track.id == current then
+                next_track = tracks[index+1]
+                break
+            end
+        end
+    end
+    if next_track then
+        mp.set_property_number("sid", next_track.id)
+        mp.set_property_bool("sub-visibility", true)
+        local label = next_track.lang or next_track.title
+        captions_message = "CC · " .. (label and label ~= "" and label or tostring(next_track.id))
+    else
+        mp.set_property("sid", "no")
+        captions_message = #tracks == 0 and "No subtitle tracks" or "CC off"
+    end
+    captions_until = mp.get_time() + 1.5
+end
+
+local function volume_bar(parts, x, y, muted, volume)
+    local width = 48
+    parts[#parts+1] = rect(x-43,y-9,86,18,ink,16)
+    parts[#parts+1] = rect(x-34,y-1,width,2,white,165)
+    local fill = math.min(1, math.max(0, volume/100))*width
+    if not muted and fill>=1 then parts[#parts+1] = rect(x-34,y-1,fill,2,gold) end
+    parts[#parts+1] = text(x+37,y,muted and "Mute" or math.floor(volume+.5).."%",9,gold,6)
+end
+
 local function render()
     local width, height = mp.get_osd_size()
     if not ready or width <= 0 or height <= 0 then return end
@@ -108,6 +154,8 @@ local function render()
         last_move = now
     end
     local visible = mouse.hover and (now - last_move < 2.4 or y >= h - 76) or mp.get_property_bool("pause", false)
+    local volume_feedback = now < volume_until
+    local caption_feedback = now < captions_until
     local parts = {}
     if (intro or not visible) and logo_geometry then
         mp.commandv("overlay-remove", 1)
@@ -186,14 +234,14 @@ local function render()
                 parts[#parts+1]=text(center,track-24,label,11,gold,5)
             end
         end
-        local function button(cx,cy,name,label,action,primary)
+        local function button(cx,cy,name,label,action,primary,icon_size,active)
             local bounds=11
             local hovered=math.abs(x-cx)<=bounds and math.abs(y-cy)<=bounds
             if primary or hovered then
                 parts[#parts+1]=badge(cx,cy,primary and 11 or 10,primary and gold or white,primary and 0 or 215)
             end
-            parts[#parts+1]=glyph(cx,cy,name,primary and 13 or 12,primary and ink or (hovered and gold or white))
-            if hovered then
+            parts[#parts+1]=glyph(cx,cy,name,icon_size or (primary and 13 or 12),primary and ink or ((hovered or active) and gold or white))
+            if hovered and label then
                 parts[#parts+1]=text(cx,cy+(cy<100 and 17 or -43),label,10,white,5)
             end
             hits[#hits+1]={cx-bounds,cy-bounds,cx+bounds,cy+bounds,action}
@@ -205,8 +253,27 @@ local function render()
         button(left+37,line,"back","Back 10 seconds",function() mp.commandv("seek","-10","relative+keyframes") end)
         button(left+62,line,"forward","Forward 10 seconds",function() mp.commandv("seek","10","relative+keyframes") end)
         parts[#parts+1]=text(left+81,line,clock(position).." / "..clock(duration),11,white,4)
-        button(right-86,line,muted and "mute" or "volume",muted and "Unmute" or "Mute",function() mp.commandv("cycle","mute") end)
-        button(right-61,line,"captions","Toggle subtitles",function() mp.commandv("cycle","sub-visibility") end)
+        local volume_x=right-86
+        local volume_y=track-23
+        local volume_hover=mouse.hover and (
+            math.abs(x-volume_x)<=11 and y>=volume_y and y<=line+11
+            or math.abs(x-volume_x)<=43 and math.abs(y-volume_y)<=9)
+        button(volume_x,line,muted and "mute" or "volume",nil,function()
+            mp.set_property_bool("mute",not muted)
+        end,false,9)
+        if volume_feedback or volume_hover then
+            volume_bar(parts,volume_x,volume_y,muted,mp.get_property_number("volume",100))
+            hits[#hits+1]={volume_x-34,volume_y-9,volume_x+14,volume_y+9,function(mouse_x)
+                mp.set_property_number("volume", (mouse_x-volume_x+34)/48*100)
+                mp.set_property_bool("mute", false)
+            end}
+        end
+        local tracks=subtitle_tracks()
+        local caption_label=#tracks>0 and "Cycle subtitles" or "No subtitle tracks"
+        local captions_on=tonumber(mp.get_property("sid","no")) and mp.get_property_bool("sub-visibility",true)
+        if caption_feedback then caption_label=nil end
+        button(right-61,line,"captions",caption_label,function() cycle_subtitles(tracks) end,false,12,captions_on)
+        if caption_feedback then parts[#parts+1]=text(right-8,track-25,captions_message,10,gold,6) end
         button(right-36,line,"info","File info",function() mp.commandv("script-binding","stats/display-stats-toggle") end)
         button(right-11,line,fullscreen and "shrink" or "expand",fullscreen and "Exit fullscreen" or "Fullscreen",function() mp.commandv("cycle","fullscreen") end)
         button(right-11,20,"close","Return to Home",return_home)
@@ -214,6 +281,10 @@ local function render()
             local title=mp.get_property("media-title","CineVault"):gsub("%.[%w]+$","")
             parts[#parts+1]=text(left,20,title,15,gold,4)
         end
+    elseif volume_feedback then
+        volume_bar(parts,w-108,h-50,mp.get_property_bool("mute",false),mp.get_property_number("volume",100))
+    elseif caption_feedback then
+        parts[#parts+1]=text(w-26,h-69,captions_message,10,gold,6)
     end
     local interactive = false
     for _, hit in ipairs(hits) do
@@ -252,4 +323,12 @@ end)
 mp.observe_property("pause", "bool", function(_, paused)
     if ready and paused then save_frame() end
 end)
+local function on_audio_change(name, value)
+    if ready and observed_audio[name] ~= nil and observed_audio[name] ~= value then
+        volume_until = mp.get_time() + 1.4
+    end
+    observed_audio[name] = value
+end
+mp.observe_property("volume", "number", on_audio_change)
+mp.observe_property("mute", "bool", on_audio_change)
 mp.add_periodic_timer(.033,render)
