@@ -20,7 +20,7 @@ const vm = require('node:vm');
   assert.ok(renderHome, 'Home renderer was not found');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
-    page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroDirection: false, heroTimer: null,
+    kidsMode:false, kidsControl: () => '', visibleInKidsMode: () => true, page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroDirection: false, heroTimer: null,
     observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
@@ -31,9 +31,10 @@ const vm = require('node:vm');
   assert.match(content.innerHTML, /Watch film/);
 
   const main = fs.readFileSync('main.js', 'utf8');
-  const presentationSource = main.match(/^function playerPresentationOptions\(\) \{[\s\S]*?^\}/m)?.[0];
+  const presentationSource = main.match(/^function playerPresentationOptions\(scriptPath\) \{[\s\S]*?^\}/m)?.[0];
   assert.ok(presentationSource, 'Player presentation options were not found');
   const presentation = vm.runInNewContext(presentationSource + '\nplayerPresentationOptions()');
+  assert.ok(presentation.includes('--fullscreen'));
   assert.ok(presentation.includes('--hwdec=auto'));
   assert.ok(presentation.includes('--video-sync=display-resample'));
   assert.match(presentation.find(option => option.startsWith('--script-opts=')), /custom_button_1_mbtn_left_command=script-binding stats\/display-stats-toggle/);
@@ -49,12 +50,12 @@ const vm = require('node:vm');
         Buffer.alloc(32 * 24 * 3 / 2, 128)
       ]));
       const result = spawnSync(process.argv[2], [
-        '--no-config', ...presentation, '--ao=null', '--vo=null', '--frames=1', '--', fixture
+        '--no-config', ...presentation, '--osc=no', '--script=' + path.resolve('cinema-player.lua'), '--ao=null', '--vo=null', '--frames=1', '--', fixture
       ], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
       if (result.error) throw result.error;
       const log = result.stdout + result.stderr;
       assert.equal(result.status, 0, log);
-      assert.doesNotMatch(log, /ignoring unknown key|unknown option/i);
+      assert.doesNotMatch(log, /ignoring unknown key|unknown option|Lua error|Error loading script/i);
     } finally {
       fs.rmSync(temporary, { recursive: true, force: true });
     }
@@ -79,7 +80,7 @@ const vm = require('node:vm');
   const recovery = [];
   const context = {
     window: { desktop: { play: async (path, offset) => { played.push(path); offsets.push(offset); } } },
-    films: [{ path: file }], resumePosition: () => 120, removePlaybackProgress() {}, notify: message => errors.push(message),
+    films: [{ path: file }], launchCinema: (film, offset) => context.window.desktop.play(film.path, offset), resumePosition: () => 120, visibleInKidsMode: () => true, removePlaybackProgress() {}, notify: message => errors.push(message),
     showPlaybackRecovery: (film, status) => recovery.push([film.path, status])
   };
   await vm.runInNewContext(source + '\nwatchFilm(0)', context);
