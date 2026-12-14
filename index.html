@@ -419,7 +419,7 @@ async function confirmReview(index,id){
   try{await approve(index,id);}finally{reviewApproving=false;}
 }
 document.addEventListener('keydown',event=>{
-  if(page!=='Match review'||$('search').value||event.repeat||event.ctrlKey||event.metaKey||event.altKey||
+  if(page!=='Match review'||reviewMedia!=='films'||$('search').value||event.repeat||event.ctrlKey||event.metaKey||event.altKey||
       event.target.closest?.('input, textarea, select, [contenteditable]')||document.querySelector('dialog[open]'))return;
   const key=event.key.toLowerCase();
   if(key==='s'){
@@ -436,14 +436,36 @@ document.addEventListener('keydown',event=>{
     }
   }
 });
+let reviewMedia='films';
+function unmatchedTVShows(series=tvSeries()){
+  return series.filter(show=>!storedTVArtwork(show.key)?.id);
+}
+function retryTVMatches(){
+  scheduleTVArtwork(unmatchedTVShows(),true);
+  if(token)notify('Searching for unmatched TV shows in the background.');
+  else notify('Set up your TMDB connection in Settings to match TV shows.');
+}
+function openMatchReview(media){
+  reviewMedia=media;
+  render();
+}
 function reviewPage(){
+  const shows=tvSeries();
+  const unmatched=unmatchedTVShows(shows);
+  scheduleTVArtwork(shows);
+  const tabs=`<div class="toolbar" aria-label="Media type"><button type="button" aria-pressed="${reviewMedia==='films'}" onclick="openMatchReview('films')">Films</button><button type="button" aria-pressed="${reviewMedia==='tv'}" onclick="openMatchReview('tv')">TV shows · ${unmatched.length}</button></div>`;
+  if(reviewMedia==='tv')return `<h2>TV match review</h2>${tabs}
+    <p class="muted">Choose a match to add artwork to every episode of the show.</p>
+    <button type="button" onclick="retryTVMatches()">Retry automatic TV matching</button>
+    ${unmatched.length?unmatched.map(show=>`<button type="button" class="matchrow" onclick="matchTVArtwork(${show.index})"><span>${esc(show.title)} <small class="muted">· ${show.episodes.length} ${show.episodes.length===1?'episode':'episodes'}</small></span><span aria-hidden="true">›</span></button>`).join(''):'<p>No unmatched TV shows.</p>'}`;
+
   const groups=[['all','All'],['strong','Strong candidates'],['uncertain','Needs a closer look'],['empty','No results'],['skipped','Skipped']];
   const pending=films.flatMap((f,i)=>!tvEpisode(f)&&queue[f.path]&&!md(f).id?[{f,i,group:reviewGroup(f,queue[f.path])}]:[]);
   const totals={all:pending.length,strong:0,uncertain:0,empty:0,skipped:0};
   for(const item of pending)totals[item.group]++;
   const rows=reviewFilter==='all'?pending:pending.filter(item=>item.group===reviewFilter);
   const filterBar=groups.map(([key,label])=>`<button aria-pressed="${key===reviewFilter}" class="${key===reviewFilter?'filterOn':''}" onclick="changeReviewFilter('${key}')">${label} · ${totals[key]}</button>`).join('');
-  reviewIndex=Math.min(reviewIndex,Math.max(0,rows.length-1));let current=rows[reviewIndex];if(current)reviewRuntime(current.f);return `<h2>Match review · ${pending.length}</h2><div class="toolbar" aria-label="Filter match review">${filterBar}</div><p class="muted">Confirm uncertain titles before adding artwork. Y confirms the first result. N moves to the next film, and S skips this film for now.</p>${current?`<div class="panel"><h2>${esc(current.f.title)}</h2><small>${esc(current.f.path)}</small><p class="muted">${current.f.localEvidence?.runtime?`Local runtime: ${Math.round(current.f.localEvidence.runtime)} min`:!current.f.localEvidence&&window.desktop?.probeFilm?"Reading local runtime…":esc(current.f.localEvidence?.error||"Local runtime unavailable")} ${current.f.localEvidence?.title?` · Embedded title: ${esc(current.f.localEvidence.title)}`:""}</p><div class="toolbar"><button onclick="stepReview(-1)">Previous</button><button onclick="stepReview(1)">Next</button><button onclick="manualReview(${current.i})">Search manually</button>${current.group==='skipped'?`<button onclick="set(${current.i},'reviewSkipped',false);render()">Return to review</button>`:`<button id="skipReviewFilm" onclick="skipReview(${current.i})">Skip for now</button>`}</div>${queue[current.f.path].map(r=>`<button class="matchrow" data-review-candidate onclick="confirmReview(${current.i},${Number(r.id)})">${r.poster_path?`<img src="${image(r.poster_path)}">`:''}<span>${esc(r.title)} · ${esc((r.release_date||'').slice(0,4))}${r.runtime?' · '+Number(r.runtime)+' min':''}${r.reasons?.length?`<br><small class="muted">${esc(r.reasons.join(' · '))}</small>`:''}</span></button>`).join('')||'<p>No candidates. Search manually.</p>'}</div>`:'<p>No films in this view.</p>'}`}async function matchFilm(i){
+  reviewIndex=Math.min(reviewIndex,Math.max(0,rows.length-1));let current=rows[reviewIndex];if(current)reviewRuntime(current.f);return `<h2>Match review · ${pending.length}</h2>${tabs}<div class="toolbar" aria-label="Filter match review">${filterBar}</div><p class="muted">Confirm uncertain titles before adding artwork. Y confirms the first result. N moves to the next film, and S skips this film for now.</p>${current?`<div class="panel"><h2>${esc(current.f.title)}</h2><small>${esc(current.f.path)}</small><p class="muted">${current.f.localEvidence?.runtime?`Local runtime: ${Math.round(current.f.localEvidence.runtime)} min`:!current.f.localEvidence&&window.desktop?.probeFilm?"Reading local runtime…":esc(current.f.localEvidence?.error||"Local runtime unavailable")} ${current.f.localEvidence?.title?` · Embedded title: ${esc(current.f.localEvidence.title)}`:""}</p><div class="toolbar"><button onclick="stepReview(-1)">Previous</button><button onclick="stepReview(1)">Next</button><button onclick="manualReview(${current.i})">Search manually</button>${current.group==='skipped'?`<button onclick="set(${current.i},'reviewSkipped',false);render()">Return to review</button>`:`<button id="skipReviewFilm" onclick="skipReview(${current.i})">Skip for now</button>`}</div>${queue[current.f.path].map(r=>`<button class="matchrow" data-review-candidate onclick="confirmReview(${current.i},${Number(r.id)})">${r.poster_path?`<img src="${image(r.poster_path)}">`:''}<span>${esc(r.title)} · ${esc((r.release_date||'').slice(0,4))}${r.runtime?' · '+Number(r.runtime)+' min':''}${r.reasons?.length?`<br><small class="muted">${esc(r.reasons.join(' · '))}</small>`:''}</span></button>`).join('')||'<p>No candidates. Search manually.</p>'}</div>`:'<p>No films in this view.</p>'}`}async function matchFilm(i){
   const film=films[i],input=$('matchQuery'),resultsEl=$('matchResults');
   const query=input.value.trim();
   if(!query){input.focus();return;}
@@ -548,14 +570,16 @@ function refreshMatchProgress(){
   const progress=$('matchProgress');
   if(progress){progress.max=Math.max(1,matchProgress.total);progress.value=matchProgress.done;}
   const remaining=$('matchReviewCount');
-  if(remaining)remaining.textContent=films.filter(f=>!tvEpisode(f)&&queue[f.path]&&!md(f).id).length+' to review';
+  if(remaining)remaining.textContent=films.filter(f=>!tvEpisode(f)&&queue[f.path]&&!md(f).id).length+' films to review';
+  const tvRemaining=$('tvMatchReviewCount');
+  if(tvRemaining)tvRemaining.textContent=unmatchedTVShows().length+' TV shows to review';
 }
 function desktopSettings(){
   const overview=desktopSettingsTab==='overview';
   return `<div class="settingsHeader"><h2>Settings</h2><div class="settingsActions" aria-label="Settings sections"><button aria-pressed="${overview}" onclick="openDesktopSettings('overview')">Overview</button><button aria-pressed="${!overview}" onclick="openDesktopSettings('advanced')">Advanced</button></div></div>
   <div class="settingsGrid">${overview?`
     <section class="panel settingsCard"><h3>Library folders</h3>${libraryLocationSettings()}<progress id="driveProgress" aria-label="Checking film folder" hidden></progress><p id="driveStatus" class="muted" role="status"></p><div class="settingsActions"><button onclick="scanDrive()">Scan all folders</button><button id="reviewMissing" hidden onclick="showDriveChanges()">Review drive changes</button></div></section>
-    <section class="panel settingsCard"><h3>Film matching</h3><progress id="matchProgress" aria-label="Film matching progress" max="1" value="0"></progress><p class="muted"><span id="matchReviewCount"></span><span id="metaStatus" role="status">${scanStatus?' · '+esc(scanStatus):''}</span></p><div class="settingsActions"><button onclick="go('Match review')">Review matches</button><button onclick="retryQueue()">Retry uncertain titles</button><button onclick="stop=true">Stop matching</button></div></section>
+    <section class="panel settingsCard"><h3>Film and TV matching</h3><progress id="matchProgress" aria-label="Film matching progress" max="1" value="0"></progress><p class="muted"><span id="matchReviewCount"></span> · <span id="tvMatchReviewCount"></span><span id="metaStatus" role="status">${scanStatus?' · '+esc(scanStatus):''}</span></p><div class="settingsActions"><button onclick="go('Match review')">Review matches</button><button onclick="retryQueue()">Retry film matches</button><button onclick="retryTVMatches()">Retry TV matches</button><button onclick="stop=true">Stop matching</button></div></section>
     <section class="panel settingsCard"><h3>Appearance &amp; updates</h3>${artworkPreference()}<label>Theme <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label><div class="settingsActions"><button onclick="showDesktopUpdate({phase:'open'})">Check for updates</button></div></section>
     ${intelPanel()}
   `:`
@@ -711,6 +735,7 @@ async function scanDesktopLibrary(startup=false){
     refreshDriveStatus();
   }
   if(driveChanges)showDriveChanges(true);
+  scheduleTVArtwork(tvSeries());
   if(token&&films.some(film=>!tvEpisode(film)&&film.libraryKind!=='misc'&&scanned.has(pathOwner(film.path,roots)?.path)&&!md(film).id&&!queue[film.path])){
     await scanMeta(false,film=>scanned.has(pathOwner(film.path,roots)?.path));
   }
@@ -815,6 +840,7 @@ async function commitDriveChanges(changes,candidates){
     $('applyDriveChanges').disabled=false;
     return;
   }finally{desktopScanActive=false;refreshDriveStatus();}
+  if(changes.added.length)scheduleTVArtwork(tvSeries());
   if(token&&changes.added.length)await scanMeta();
   scheduleIntel();
 }
@@ -1397,11 +1423,11 @@ async function fetchTVLogo(key,match){
   tvArtwork=updated;
   return Boolean(chosen);
 }
-function scheduleTVArtwork(series){
+function scheduleTVArtwork(series,retry=false){
   if(!token||kidsMode)return;
   for(const show of series){
     const record=storedTVArtwork(show.key);
-    const needsArtwork=record?.id?!Object.hasOwn(record,'logo_path'):!(Date.now()-record?.checked<7*86400000);
+    const needsArtwork=record?.id?!Object.hasOwn(record,'logo_path'):(retry||!(Date.now()-record?.checked<7*86400000));
     if(needsArtwork&&!pendingTVArtwork.has(show.key)){
       pendingTVArtwork.set(show.key,show);
     }
@@ -1431,6 +1457,8 @@ function scheduleTVArtwork(series){
           tvRefresh=setTimeout(()=>{
             if(page==='TV Shows'&&!selectedTVSeries)renderTV();
             else if(page==='Home')renderHomeTV();
+            else if(page==='Match review'&&reviewMedia==='tv'&&!$('appPrompt').open)render();
+            else if(page==='Settings'&&$('tvMatchReviewCount'))refreshMatchProgress();
           },200);
         }
         pendingTVArtwork.delete(key);
@@ -1465,7 +1493,7 @@ function matchTVArtwork(index){
       for(const button of results.querySelectorAll('button'))button.onclick=()=>{
         try{saveTVArtwork(show.key,candidates[Number(button.dataset.result)]);}
         catch{results.textContent='Could not save TV artwork.';return;}
-        dialog.close();scheduleTVArtwork([show]);renderTV();
+        dialog.close();scheduleTVArtwork([show]);render();
       };
     }catch(error){if(request===current&&root.isConnected)results.textContent=error.message;}
   };
