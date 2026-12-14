@@ -26,7 +26,8 @@ async function check() {
     }));
     const entries = [
       { path: mp4, title: 'Direct', backdrop: '/still.jpg', logo: '/title.png', genres: ['Action'], rating: 7.2 },
-      { path: mkv, title: 'Convert', backdrop: 'https://elsewhere.invalid/still.jpg' }
+      { path: mkv, title: 'Convert', kind: 'tv', showKey: 'converted-show', season: 2, episode: 3,
+        backdrop: 'https://elsewhere.invalid/still.jpg' }
     ];
     const { urls, code } = await server.start(entries);
     const link = new URL(urls[0]);
@@ -60,6 +61,9 @@ async function check() {
     assert.equal(direct.logo, '/title.png');
     assert.deepEqual(direct.genres, ['Action']);
     assert.equal(convert.backdrop, '');
+    assert.equal(convert.showKey, 'converted-show');
+    assert.equal(convert.season, 2);
+    assert.equal(convert.episode, 3);
     assert.equal(convert.direct, false);
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);

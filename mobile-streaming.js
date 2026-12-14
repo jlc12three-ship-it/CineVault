@@ -53,6 +53,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         metadata: {
           id, title: entry.title.slice(0, 250), subtitle: String(entry.subtitle || '').slice(0, 150),
           kind: entry.kind === 'tv' ? 'tv' : 'movie',
+          showKey: typeof entry.showKey === 'string' ? entry.showKey.slice(0, 250) : '',
+          season: Number.isInteger(entry.season) && entry.season >= 0 ? entry.season : null,
+          episode: Number.isInteger(entry.episode) && entry.episode >= 0 ? entry.episode : null,
+          episodeTitle: typeof entry.episodeTitle === 'string' ? entry.episodeTitle.slice(0, 180) : '',
           poster: artwork(entry.poster), backdrop: artwork(entry.backdrop), logo: artwork(entry.logo),
           overview: typeof entry.overview === 'string' ? entry.overview.slice(0, 1000) : '',
           rating: Number.isFinite(entry.rating) && entry.rating > 0 && entry.rating <= 10 ? entry.rating : null,
@@ -79,7 +83,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8')
     ]);
-    const page = html.replace('</body>', '<script src="/hls-player.js"></script><script src="/mobile-library.js"></script></body>');
+    const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
+      require('./package.json').version + '"></head>')
+      .replace('</body>', '<script src="/hls-player.js"></script><script src="/mobile-library.js"></script></body>');
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
     const transcode = createMobileTranscode(ffmpeg, resolveFile);
