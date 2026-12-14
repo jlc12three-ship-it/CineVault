@@ -47,12 +47,17 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     for (const entry of entries) {
       if (typeof entry?.path !== 'string' || typeof entry.title !== 'string') continue;
       const id = createHmac('sha256', active.key).update(entry.path).digest('hex');
-      const poster = /^\/[\w-]+\.(?:jpg|jpeg|png)$/i.test(entry.poster) ? entry.poster : '';
+      const artwork = value => typeof value === 'string' && /^\/[\w-]+\.(?:jpg|jpeg|png)$/i.test(value) ? value : '';
       items.set(id, {
         file: entry.path,
         metadata: {
           id, title: entry.title.slice(0, 250), subtitle: String(entry.subtitle || '').slice(0, 150),
-          kind: entry.kind === 'tv' ? 'tv' : 'movie', poster,
+          kind: entry.kind === 'tv' ? 'tv' : 'movie',
+          poster: artwork(entry.poster), backdrop: artwork(entry.backdrop), logo: artwork(entry.logo),
+          overview: typeof entry.overview === 'string' ? entry.overview.slice(0, 1000) : '',
+          rating: Number.isFinite(entry.rating) && entry.rating > 0 && entry.rating <= 10 ? entry.rating : null,
+          genres: Array.isArray(entry.genres) ? entry.genres.filter(value => typeof value === 'string')
+            .slice(0, 6).map(value => value.slice(0, 50)) : [],
           direct: /\.(mp4|m4v|mov)$/i.test(entry.path)
         }
       });

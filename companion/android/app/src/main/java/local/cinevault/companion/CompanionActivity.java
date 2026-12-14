@@ -163,7 +163,7 @@ public final class CompanionActivity extends Activity {
     public void onBackPressed() {
         if (fullscreen != null) chrome.onHideCustomView();
         else library.evaluateJavascript(
-            "(() => { const player = document.getElementById('player'); if (!player || !player.open) return false; player.close(); return true; })()",
+            "(() => { const dialog = document.querySelector('dialog[open]'); if (!dialog) return false; dialog.close(); return true; })()",
             handled -> { if (!"true".equals(handled)) finish(); });
     }
 

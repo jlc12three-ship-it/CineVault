@@ -686,13 +686,20 @@ async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=
 function mobileCatalogEntries(){
   return films.filter(film=>film.libraryKind!=='misc').map(film=>{
     const episode=tvEpisode(film);
+    const artwork=episode&&storedTVArtwork(episode.key);
+    const movie=md(film);
     const season=episode?.episode?'S'+String(episode.season).padStart(2,'0')+'E'+String(episode.episode).padStart(2,'0'):'';
     return {
       path:film.path,
       title:episode?.show||md(film).title||film.title,
       subtitle:episode?[season,episode.title].filter(Boolean).join(' · ')||film.title:String(md(film).release_date||'').slice(0,4),
       kind:episode||film.libraryKind==='tv'?'tv':'movie',
-      poster:episode?storedTVArtwork(episode.key)?.poster_path:art(film)
+      poster:episode?artwork?.poster_path:art(film),
+      backdrop:episode?artwork?.backdrop_path:filmArtwork(film,'backdrop_path'),
+      logo:episode?artwork?.logo_path:filmArtwork(film,'logo_path'),
+      overview:episode?artwork?.overview:movie.overview,
+      rating:episode?artwork?.vote_average:movie.vote_average,
+      genres:episode?[]:genresOf(film)
     };
   });
 }

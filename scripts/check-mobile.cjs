@@ -24,7 +24,10 @@ async function check() {
     mock.method(os, 'networkInterfaces', () => ({
       test: [{ family: 'IPv4', internal: false, address: '192.168.1.2' }]
     }));
-    const entries = [{ path: mp4, title: 'Direct' }, { path: mkv, title: 'Convert' }];
+    const entries = [
+      { path: mp4, title: 'Direct', backdrop: '/still.jpg', logo: '/title.png', genres: ['Action'], rating: 7.2 },
+      { path: mkv, title: 'Convert', backdrop: 'https://elsewhere.invalid/still.jpg' }
+    ];
     const { urls, code } = await server.start(entries);
     const link = new URL(urls[0]);
     const origin = 'http://127.0.0.1:' + link.port;
@@ -53,6 +56,10 @@ async function check() {
     const headers = { Cookie: cookie };
     const [direct, convert] = await (await fetch(origin + '/catalogue', { headers })).json();
     assert.equal(direct.direct, true);
+    assert.equal(direct.backdrop, '/still.jpg');
+    assert.equal(direct.logo, '/title.png');
+    assert.deepEqual(direct.genres, ['Action']);
+    assert.equal(convert.backdrop, '');
     assert.equal(convert.direct, false);
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);

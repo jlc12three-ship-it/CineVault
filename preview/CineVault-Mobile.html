@@ -19,6 +19,58 @@ header{max-width:1360px;margin:auto;padding:24px clamp(20px,4vw,56px) 12px;displ
 summary{cursor:pointer;color:var(--muted);padding:8px 0}details{margin-top:24px}details p{max-width:600px}dialog{border:1px solid var(--line);border-radius:16px;padding:clamp(12px,3vw,28px);background:var(--panel);color:inherit;width:min(96vw,1100px)}dialog::backdrop{background:#000c}.player-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:12px}.player-head h2{margin:0}video{display:block;width:100%;max-height:73vh;background:#000;aspect-ratio:16/9}
 @media(max-width:580px){header{padding-top:max(18px,env(safe-area-inset-top))}main{padding-bottom:calc(94px + env(safe-area-inset-bottom))}.shell nav{position:fixed;z-index:2;inset:auto 0 0;justify-content:center;margin:0;padding:9px 12px calc(9px + env(safe-area-inset-bottom));border-top:1px solid var(--line);border-bottom:0;background:#151419}.shell nav button{flex:1;max-width:126px;padding:8px}.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.card strong{font-size:13px}.card small{font-size:11px}.hero{min-height:220px}.hero img{width:78%}}
 @media(max-width:350px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Shared with the desktop palette, with larger targets for living-room viewing. */
+:root{--bg:#101113;--panel:#191a1d;--gold:#d1b581;--muted:#b8b2a8;--line:#383634}
+button,input{font-family:"Segoe UI",Arial,sans-serif}
+button{transition:background .2s,color .2s,border-color .2s,transform .2s,box-shadow .2s}
+.using-remote,.using-remote *{cursor:none!important}
+.using-remote :focus{outline:3px solid #f0d7a7;outline-offset:3px}
+.card:focus,.card:hover{border-color:var(--gold);transform:scale(1.035);box-shadow:0 8px 20px #0009;z-index:1}
+.hero .title-logo{position:static;width:auto;max-width:100%;max-height:125px;object-fit:contain;object-position:left bottom}
+.hero-copy{position:relative;max-width:min(75%,660px);animation:copy-in .38s ease-out both}
+.hero .hero-art{animation:art-in .65s ease-out both}
+.hero .primary{color:#f0d7a7;background:#171614b8;border:1px solid #d1b581}
+.hero-actions,.player-actions,.detail-actions{display:flex;flex-wrap:wrap;gap:10px}
+.shelf{margin-bottom:25px}
+.shelf .grid{display:flex;overflow-x:auto;scrollbar-width:none;padding:6px 7px 12px;margin:0 -7px}
+.shelf .grid::-webkit-scrollbar{display:none}
+.shelf .card{flex:0 0 clamp(105px,16vw,210px)}
+.shelf.wide .card{flex-basis:clamp(170px,27vw,355px)}
+.shelf.wide .poster{aspect-ratio:16/9}
+dialog[open]{animation:panel-in .3s ease-out both}
+dialog[data-fallback][open]{position:fixed;inset:0;z-index:5;margin:auto;max-height:94vh;overflow:auto;box-shadow:0 0 0 100vmax #000c}
+dialog[data-fallback]:not([open]){display:none}
+#title-details{max-width:820px;overflow:auto;max-height:94vh}
+.detail-art{display:block;width:100%;max-height:36vh;object-fit:cover;border-radius:8px;margin-bottom:20px}
+#detail-heading{font:700 clamp(25px,4vw,46px) Georgia,serif}
+#detail-overview{max-width:70ch}.player-actions{justify-content:center;padding-top:14px}
+@keyframes copy-in{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes art-in{from{opacity:.3}to{opacity:1}}
+@keyframes panel-in{from{opacity:0;transform:translateY(12px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(min-width:800px) and (orientation:landscape){
+  body{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
+  header{position:sticky;top:0;z-index:4;max-width:none;background:#101113f5;padding:15px 4vw;border-bottom:1px solid #383634}
+  header strong{font:700 clamp(23px,2.3vw,40px) Georgia,serif;color:#f0d7a7}
+  main{max-width:none;padding:0 4vw 64px}
+  .shell{padding-left:clamp(125px,13vw,205px)}
+  .shell nav{position:fixed;left:2vw;top:clamp(74px,7vw,110px);display:flex;flex-direction:column;align-items:stretch;width:clamp(124px,12vw,190px);margin:0;padding:0;border:0;gap:10px}
+  .shell nav button{text-align:left;min-height:52px;background:#18191c;padding:11px 15px}
+  .shell nav button[aria-pressed=true]{background:#27231c;color:#f0d7a7;border-color:#d1b581}
+  .library-view{padding-top:15px;scroll-margin-top:100px}
+  .hero{height:clamp(310px,55vh,660px);border-radius:13px;padding:4vw;background:#18191b}
+  .hero img.hero-art{width:100%;object-position:center 36%}
+  .hero:before{background:linear-gradient(90deg,#101113 3%,#101113d9 33%,#10111318 76%),linear-gradient(0deg,#101113 0%,transparent 56%)}
+  .hero h1{font-size:clamp(40px,5vw,86px)}
+  h2{font-size:clamp(23px,2.2vw,36px)}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(clamp(122px,13vw,220px),1fr));gap:14px}
+  .card{font-size:clamp(15px,1.35vw,21px);scroll-margin:92px 20px 18px}
+  .shelf .card{flex-basis:clamp(126px,13vw,224px)}
+  .shelf.wide .card{flex-basis:clamp(225px,25vw,415px)}
+  .player-head{padding-bottom:8px}
+  #player{width:94vw;max-width:none}
+  video{max-height:69vh}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -31,16 +83,33 @@ summary{cursor:pointer;color:var(--muted);padding:8px 0}details{margin-top:24px}
 </section>
 <section id="library" class="shell" hidden>
 <nav aria-label="Library"><button data-view="home" aria-pressed="true">Home</button><button data-view="movie" aria-pressed="false">Movies</button><button data-view="tv" aria-pressed="false">TV Shows</button><button data-view="search" aria-pressed="false">Search</button></nav>
+<div id="library-view" class="library-view">
 <section id="featured" class="hero" hidden></section>
+<div id="home-shelves"></div>
 <h2 id="catalogue-heading">Your library</h2>
 <input type="search" id="search" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
 <p id="catalogue-message" role="status"></p>
 <div id="catalogue-grid" class="grid"></div>
 <button id="more" type="button" class="secondary" hidden>Load more</button>
 <details><summary>Add CineVault to your device</summary><p>On iPhone, tap Safari’s Share button and choose Add to Home Screen. On Android, open Chrome’s menu and choose Add to home screen. On a TV, bookmark this page in its browser.</p></details>
+</div>
 </section>
 <p id="failure" role="status" hidden></p>
 </main>
-<dialog id="player"><div class="player-head"><h2 id="player-title"></h2><button id="close-player" class="secondary">Close</button></div><video controls playsinline preload="metadata"></video><p id="player-status" role="status" hidden></p></dialog>
+<dialog id="title-details" aria-labelledby="detail-heading">
+<div id="detail-art"></div>
+<h2 id="detail-heading"></h2>
+<p id="detail-meta"></p>
+<p id="detail-overview"></p>
+<div class="detail-actions"><button id="watch-title" class="primary">Watch</button><button id="close-details" class="secondary">Back</button></div>
+</dialog>
+<dialog id="player" aria-labelledby="player-title">
+<div class="player-head"><h2 id="player-title"></h2><button id="close-player" class="secondary">Back</button></div>
+<video controls playsinline preload="metadata"></video>
+<p id="player-status" role="status" hidden></p>
+<div class="player-actions" aria-label="Playback controls">
+<button id="seek-back" class="secondary">−10 sec</button><button id="toggle-play" class="primary">Play</button><button id="seek-forward" class="secondary">+10 sec</button><button id="fullscreen" class="secondary" hidden>Full screen</button>
+</div>
+</dialog>
 </body>
 </html>
