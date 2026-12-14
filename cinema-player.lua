@@ -33,7 +33,7 @@ local function render()
         intro_start=mp.get_time()
         local was_paused=mp.get_property_bool("pause",false)
         mp.set_property_bool("pause",true)
-        if not was_paused then mp.add_timeout(.94,function() mp.set_property_bool("pause",false) end) end
+        if not was_paused then mp.add_timeout(1.40,function() mp.set_property_bool("pause",false) end) end
     end
     local scale = math.min(width / 960, height / 540)
     local w, h = math.floor(width / scale), math.floor(height / scale)
@@ -49,11 +49,11 @@ local function render()
     hits = {}
     if intro then
         local elapsed = now - intro_start
-        local fade = math.max(0, math.min(1, (elapsed - .94) / .40))
-        if elapsed < 1.34 then
+        local fade = math.max(0, math.min(1, (elapsed - 1.40) / .75))
+        if elapsed < 2.15 then
             parts[#parts+1] = rect(0, 0, w, h, "090709", math.floor(255*fade))
-            local step = math.min(1, elapsed/.66)
-            local travel = 1 - step*step*(3-2*step)
+            local step = math.min(1, elapsed/1.05)
+            local travel = 1 - step^3*(10-15*step+6*step^2)
             local size = 2.28
             local px = math.floor(w/2-60*size)
             local py = math.floor(h/2-60*size + .82*h*travel)
