@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CineVault">
+<link rel="apple-touch-icon" href="/app-icon.png">
+<link rel="icon" href="/app-icon.png">
+<title>CineVault</title>
+<style>
+:root{color-scheme:dark;--bg:#111115;--panel:#1d1c23;--gold:#efc989;--muted:#b4afb8;--line:#39353e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f6f2ee;font:16px system-ui,sans-serif}button,input{font:inherit}button{color:inherit;cursor:pointer}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:4px}[hidden]{display:none!important}
+header{max-width:1360px;margin:auto;padding:24px clamp(20px,4vw,56px) 12px;display:flex;justify-content:space-between;align-items:center;gap:14px}header strong{font:700 clamp(24px,3vw,33px) Georgia,serif;letter-spacing:-.035em}header small{color:var(--muted);text-align:right}main{max-width:1360px;margin:auto;padding:12px clamp(20px,4vw,56px) 48px}h1{font:700 clamp(30px,5vw,52px)/1.08 Georgia,serif;margin:20px 0}h2{font-size:19px;margin:0 0 14px}p{color:var(--muted);line-height:1.55}.shell nav{display:flex;gap:7px;border-bottom:1px solid var(--line);margin-bottom:22px;padding-bottom:12px}nav button,.secondary{background:transparent;border:1px solid var(--line);border-radius:9px;padding:10px 15px;min-height:44px}nav button[aria-pressed=true]{color:#17131a;background:var(--gold);border-color:var(--gold);font-weight:700}.primary{background:var(--gold);color:#20170d;border:0;border-radius:9px;padding:12px 20px;min-height:46px;font-weight:700}
+.pair{max-width:520px;margin:clamp(24px,8vh,95px) auto;padding:clamp(20px,5vw,42px);border:1px solid var(--line);border-radius:18px;background:var(--panel)}.pair h1{font-size:34px;margin-top:0}.pair label{display:block;margin-bottom:8px}.pair form{margin-top:24px}.pair form div{display:flex;flex-wrap:wrap;gap:10px}input{min-height:46px;padding:10px 12px;border-radius:9px;background:#16151a;border:1px solid #635963;color:inherit}.pair input{width:min(100%,200px);letter-spacing:.13em}#search{width:min(100%,520px);margin-bottom:20px}
+.hero{overflow:hidden;isolation:isolate;position:relative;min-height:260px;display:flex;align-items:end;border:1px solid var(--line);border-radius:18px;background:linear-gradient(125deg,#40313b,#1e1a22);margin-bottom:26px;padding:clamp(22px,5vw,50px)}.hero img{position:absolute;right:0;top:0;width:62%;height:100%;object-fit:cover;object-position:center 34%;z-index:-2}.hero:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#211923 20%,#211923da 44%,#21192328),linear-gradient(0deg,#211923,transparent 65%)}.hero h1{margin:0 0 12px;max-width:550px}.hero p{margin:0 0 15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:16px}.card{text-align:left;display:grid;align-content:start;gap:7px;padding:0 0 12px;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:11px}.card strong,.card small{margin:0 9px;overflow-wrap:anywhere}.card small{color:var(--muted)}.poster{width:100%;aspect-ratio:2/3;object-fit:cover;display:grid;place-items:center;background:#2d2730;color:var(--gold);font:34px Georgia,serif}#more{margin-top:24px}
+summary{cursor:pointer;color:var(--muted);padding:8px 0}details{margin-top:24px}details p{max-width:600px}dialog{border:1px solid var(--line);border-radius:16px;padding:clamp(12px,3vw,28px);background:var(--panel);color:inherit;width:min(96vw,1100px)}dialog::backdrop{background:#000c}.player-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:12px}.player-head h2{margin:0}video{display:block;width:100%;max-height:73vh;background:#000;aspect-ratio:16/9}
+@media(max-width:580px){header{padding-top:max(18px,env(safe-area-inset-top))}main{padding-bottom:calc(94px + env(safe-area-inset-bottom))}.shell nav{position:fixed;z-index:2;inset:auto 0 0;justify-content:center;margin:0;padding:9px 12px calc(9px + env(safe-area-inset-bottom));border-top:1px solid var(--line);border-bottom:0;background:#151419}.shell nav button{flex:1;max-width:126px;padding:8px}.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.card strong{font-size:13px}.card small{font-size:11px}.hero{min-height:220px}.hero img{width:78%}}
+@media(max-width:350px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><strong>CineVault</strong><small id="connection" role="status">Connecting to your PC…</small></header>
+<main>
+<section id="pair" class="pair" hidden>
+<h1>Connect to CineVault</h1>
+<p>On your PC, open Settings → Mobile Streaming for the pairing code.</p>
+<form id="pair-form"><label for="code">Pairing code</label><div><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required><button class="primary">Connect</button></div><p id="pair-message" role="status"></p></form>
+</section>
+<section id="library" class="shell" hidden>
+<nav aria-label="Library"><button data-view="home" aria-pressed="true">Home</button><button data-view="movie" aria-pressed="false">Movies</button><button data-view="tv" aria-pressed="false">TV Shows</button><button data-view="search" aria-pressed="false">Search</button></nav>
+<section id="featured" class="hero" hidden></section>
+<h2 id="catalogue-heading">Your library</h2>
+<input type="search" id="search" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
+<p id="catalogue-message" role="status"></p>
+<div id="catalogue-grid" class="grid"></div>
+<button id="more" type="button" class="secondary" hidden>Load more</button>
+<details><summary>Add CineVault to your device</summary><p>On iPhone, tap Safari’s Share button and choose Add to Home Screen. On Android, open Chrome’s menu and choose Add to home screen. On a TV, bookmark this page in its browser.</p></details>
+</section>
+<p id="failure" role="status" hidden></p>
+</main>
+<dialog id="player"><div class="player-head"><h2 id="player-title"></h2><button id="close-player" class="secondary">Close</button></div><video controls playsinline preload="metadata"></video><p id="player-status" role="status" hidden></p></dialog>
+</body>
+</html>

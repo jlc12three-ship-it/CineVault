@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { randomBytes, createHmac } = require('node:crypto');
+const { randomBytes, randomInt, createHmac } = require('node:crypto');
 const { createMobileTranscode } = require('./mobile-transcode');
 const { pipeline } = require('node:stream/promises');
 
@@ -25,12 +25,20 @@ function byteRange(header, size) {
   return { start, end };
 }
 
-function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffmpeg') {
+function networkAddresses() {
+  return [...new Set(Object.values(os.networkInterfaces()).flat().filter(entry =>
+    entry?.family === 'IPv4' && !entry.internal && privateAddress(entry.address)
+  ).map(entry => entry.address))];
+}
+
+function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffmpeg', options = {}) {
   let active;
   let opening;
 
   function status() {
-    return active ? { urls: active.urls, count: active.items.size } : { urls: [], count: 0 };
+    if (!active) return { running: false, urls: [], count: 0 };
+    const urls = networkAddresses().map(address => `http://${address}:${active.port}/#${active.key}`);
+    return { running: true, urls, count: active.items.size, code: active.code };
   }
 
   function update(entries) {
@@ -62,27 +70,26 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   async function open(entries) {
-    const interfaces = Object.values(os.networkInterfaces()).flat().filter(entry =>
-      entry?.family === 'IPv4' && !entry.internal && privateAddress(entry.address));
-    const addresses = [...new Set(interfaces.map(entry => entry.address))];
-    if (!addresses.length) throw Error('Connect this PC to your home network first.');
     const [html, client] = await Promise.all([
-      fs.readFile(path.join(directory, 'preview', 'CineVault-iPhone.html'), 'utf8'),
+      fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8')
     ]);
     const page = html.replace('</body>', '<script src="/hls-player.js"></script><script src="/mobile-library.js"></script></body>');
-    const key = randomBytes(24).toString('hex');
-    const session = randomBytes(24).toString('hex');
+    const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
+    const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
     const transcode = createMobileTranscode(ffmpeg, resolveFile);
-    const state = { key, urls: [], items: new Map(), transcode };
-    const hosts = new Set();
+    const state = { key, code: String(randomInt(10000000, 100000000)), items: new Map(), transcode };
+    let codeAttempts = 0;
+    let resetAttemptsAt = 0;
 
     async function handle(req, res) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://image.tmdb.org; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
-      if (!privateAddress(req.socket.remoteAddress) || !hosts.has(req.headers.host)) {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' https://image.tmdb.org; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
+      const host = /^([\d.]+):(\d+)$/.exec(req.headers.host || '');
+      if (!privateAddress(req.socket.remoteAddress) || host?.[2] !== String(state.port) ||
+          (host[1] !== '127.0.0.1' && !networkAddresses().includes(host[1]))) {
         res.writeHead(403).end();
         return;
       }
@@ -90,12 +97,25 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
         return res.writeHead(403).end();
       }
-      if (req.method === 'POST' && route === '/connect' && req.headers['x-cinevault-key'] === key) {
-        res.setHeader('Set-Cookie', `cvMobile=${session}; HttpOnly; SameSite=Strict; Path=/`);
+      if (req.method === 'POST' && route === '/connect') {
+        if (req.headers['x-cinevault-key'] !== key) {
+          if (Date.now() >= resetAttemptsAt) {
+            codeAttempts = 0;
+            resetAttemptsAt = Date.now() + 60000;
+          }
+          if (++codeAttempts > 12) return res.writeHead(429).end();
+          if (req.headers['x-cinevault-code'] !== state.code) return res.writeHead(401).end();
+        }
+        res.setHeader('Set-Cookie', `cvMobile=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=15552000`);
         res.writeHead(204).end();
         return;
       }
       const read = req.method === 'GET' || req.method === 'HEAD';
+      if (read && route === '/app-icon.png') {
+        const icon = await fs.readFile(path.join(directory, 'preview', 'app-icon.png'));
+        res.writeHead(200, { 'Content-Type': 'image/png' }).end(icon);
+        return;
+      }
       if (read && route === '/hls-player.js') {
         const script = await fs.readFile(require.resolve('hls.js/dist/hls.min.js'));
         res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(script);
@@ -182,11 +202,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     });
     await new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(0, '0.0.0.0', resolve);
+      server.listen(options.port ?? 0, '0.0.0.0', resolve);
     });
-    const { port } = server.address();
-    for (const address of ['127.0.0.1', ...addresses]) hosts.add(`${address}:${port}`);
-    state.urls = addresses.map(address => `http://${address}:${port}/#${key}`);
+    state.port = server.address().port;
     state.server = server;
     active = state;
     return update(entries);
@@ -206,7 +224,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     return status();
   }
 
-  return { start, status, stop, isRunning: () => Boolean(active || opening) };
+  return { start, status, stop, update, isRunning: () => Boolean(active || opening) };
 }
 
 module.exports = { createMobileStreaming };

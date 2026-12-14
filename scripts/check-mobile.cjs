@@ -12,7 +12,8 @@ async function check() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-mobile-test-'));
   const mp4 = path.join(directory, 'Direct.mp4');
   const mkv = path.join(directory, 'Convert.mkv');
-  const server = createMobileStreaming(async file => file, undefined, ffmpeg);
+  const key = 'ef'.repeat(24);
+  const server = createMobileStreaming(async file => file, undefined, ffmpeg, { loadKey: async () => key });
   try {
     execFileSync(ffmpeg, [
       '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24',
@@ -23,7 +24,8 @@ async function check() {
     mock.method(os, 'networkInterfaces', () => ({
       test: [{ family: 'IPv4', internal: false, address: '192.168.1.2' }]
     }));
-    const { urls } = await server.start([{ path: mp4, title: 'Direct' }, { path: mkv, title: 'Convert' }]);
+    const entries = [{ path: mp4, title: 'Direct' }, { path: mkv, title: 'Convert' }];
+    const { urls, code } = await server.start(entries);
     const link = new URL(urls[0]);
     const origin = 'http://127.0.0.1:' + link.port;
     const page = await (await fetch(origin)).text();
@@ -33,6 +35,16 @@ async function check() {
     assert.match(hlsClient.headers.get('content-type'), /^text\/javascript/);
     assert.ok((await hlsClient.arrayBuffer()).byteLength > 0);
     assert.equal((await fetch(origin + '/catalogue')).status, 401);
+    assert.equal((await fetch(origin + '/app-icon.png')).headers.get('content-type'), 'image/png');
+    const wrongCode = await fetch(origin + '/connect', {
+      method: 'POST', headers: { 'X-CineVault-Code': 'invalid' }
+    });
+    assert.equal(wrongCode.status, 401);
+    const codeConnect = await fetch(origin + '/connect', {
+      method: 'POST', headers: { 'X-CineVault-Code': code, Origin: origin }
+    });
+    assert.equal(codeConnect.status, 204);
+    assert.match(codeConnect.headers.get('set-cookie'), /Max-Age=/);
     const connect = await fetch(origin + '/connect', {
       method: 'POST', headers: { 'X-CineVault-Key': link.hash.slice(1), Origin: origin }
     });
@@ -69,6 +81,14 @@ async function check() {
     execFileSync(ffmpeg, ['-v', 'error', '-xerror', '-i', output, '-f', 'null', '-']);
     assert.equal((await fetch(track + 'status', { method: 'DELETE', headers })).status, 204);
     assert.equal((await fetch(track + 'index.m3u8', { headers })).status, 404);
+    await server.stop();
+    const restarted = createMobileStreaming(async file => file, undefined, ffmpeg, {
+      port: Number(link.port), loadKey: async () => key
+    });
+    try {
+      await restarted.start(entries);
+      assert.deepEqual(await (await fetch(origin + '/catalogue', { headers })).json(), [direct, convert]);
+    } finally { await restarted.stop(); }
   } finally {
     mock.restoreAll();
     await server.stop();

@@ -1,0 +1,16 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'local.cinevault.companion'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'local.cinevault.companion'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+}

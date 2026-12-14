@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktop', {
   removeLibraryRoot: directory => ipcRenderer.invoke('remove-library-root', directory),
   mobileStatus: () => ipcRenderer.invoke('mobile-stream-status'),
   startMobileStreaming: entries => ipcRenderer.invoke('mobile-stream-start', entries),
+  refreshMobileStreaming: entries => ipcRenderer.invoke('mobile-stream-refresh', entries),
   stopMobileStreaming: () => ipcRenderer.invoke('mobile-stream-stop'),
   copyMobileLink: index => ipcRenderer.invoke('mobile-stream-copy', index),
   library: () => ipcRenderer.invoke('library'),

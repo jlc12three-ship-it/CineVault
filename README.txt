@@ -36,13 +36,14 @@ Ollama v0.40.21: https://github.com/ollama/ollama/tree/v0.40.21
 MPV Windows build: https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210
 Electron: https://github.com/electron/electron/tree/v39.0.0
 
-Watching on iPhone or Android over Wi-Fi
----------------------------------------
-On your PC, open Settings > Mobile Streaming and choose Start streaming.
-Scan the QR code in Settings with your phone's camera and tap the link to pair
-automatically. Use Safari on iPhone or Chrome on Android while the phone and PC
-are on the same home network. If Windows asks about firewall access, allow
-Private networks.
+Watching on phones and TVs over Wi-Fi
+------------------------------------
+Streaming starts when CineVault opens. In Settings > Mobile Streaming, find the
+address and pairing code. Open the address in Safari on iPhone, Chrome on Android,
+or a compatible smart-TV browser. Enter the code once on each device. Add the
+page to your phone's home screen or bookmark it on your TV for future use.
+The QR code is also available in Settings. If Windows asks about firewall access,
+allow Private networks. Stop streaming disables startup until you start it again.
 Keep CineVault open and the PC awake while watching.
 
 CineVault plays compatible files directly and prepares an H.264/AAC stream for

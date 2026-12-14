@@ -268,7 +268,21 @@ async function libraryFilmPath(requestedPath) {
 }
 
 const mobileStreaming = require('./mobile-streaming').createMobileStreaming(
-  libraryFilmPath, __dirname, path.join(runtime, 'ffmpeg', 'ffmpeg.exe')
+  libraryFilmPath, __dirname, path.join(runtime, 'ffmpeg', 'ffmpeg.exe'), {
+    port: 47831,
+    async loadKey() {
+      const file = path.join(app.getPath('userData'), 'mobile-stream-key');
+      const saved = await fs.readFile(file, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      if (/^[a-f0-9]{48}$/.test(saved)) return saved;
+      const key = require('node:crypto').randomBytes(24).toString('hex');
+      await fs.writeFile(file + '.next', key, { mode: 0o600 });
+      await fs.rename(file + '.next', file);
+      return key;
+    }
+  }
 );
 
 function verifyMobileSender(event) {
@@ -290,10 +304,16 @@ ipcMain.handle('mobile-stream-status', event => {
 });
 ipcMain.handle('mobile-stream-start', async (event, entries) => {
   verifyMobileSender(event);
+  return mobileStatusWithQr(await mobileStreaming.start(allowedMobileEntries(entries)));
+});
+function allowedMobileEntries(entries) {
   if (!Array.isArray(entries)) throw Error('Could not read the CineVault library.');
-  const status = await mobileStreaming.start(entries.filter(entry =>
-    typeof entry?.path === 'string' && filmExtension.test(entry.path) && rootForFile(entry.path)));
-  return mobileStatusWithQr(status);
+  return entries.filter(entry => typeof entry?.path === 'string' && filmExtension.test(entry.path) &&
+    ['movie', 'tv'].includes(rootForFile(entry.path)?.kind));
+}
+ipcMain.handle('mobile-stream-refresh', (event, entries) => {
+  verifyMobileSender(event);
+  mobileStreaming.update(allowedMobileEntries(entries));
 });
 ipcMain.handle('mobile-stream-stop', event => {
   verifyMobileSender(event);

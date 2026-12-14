@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.82",
+  "version": "0.24.83",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -33,7 +33,8 @@
       "updates.js",
       "mobile-streaming.js",
       "mobile-transcode.js",
-      "preview/CineVault-iPhone.html",
+      "preview/CineVault-Mobile.html",
+      "preview/app-icon.png",
       "preview/mobile-library.js"
     ],
     "nsis": {

@@ -682,7 +682,7 @@ let heroPath='',rootHandle=null,pending=null,fileHandles=new Map();
 function compareFilms(a,b){let m=md(a),n=md(b),k={ratingHigh:'vote_average',ratingLow:'vote_average',short:'runtime',long:'runtime',old:'release_date',new:'release_date'}[sort];if(!k)return (sort==='za'?-1:1)*a.title.localeCompare(b.title);if(!m[k]&&!n[k])return a.title.localeCompare(b.title);if(!m[k])return 1;if(!n[k])return -1;return (['ratingHigh','long','new'].includes(sort)?-1:1)*(k==='release_date'?m[k].localeCompare(n[k]):m[k]-n[k]);}
 function db(){return new Promise((res,rej)=>{let r=indexedDB.open('CineVaultLibrary',1);r.onupgradeneeded=()=>r.result.createObjectStore('settings');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function dbGet(k){let d=await db();return new Promise((res,rej)=>{let r=d.transaction('settings').objectStore('settings').get(k);r.onsuccess=()=>{res(r.result);d.close()};r.onerror=()=>{rej(r.error);d.close()}})}
-async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=d.transaction('settings','readwrite');t.objectStore('settings').put(v,k);t.oncomplete=()=>{d.close();res()};t.onerror=()=>{d.close();rej(t.error)}})}
+async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=d.transaction('settings','readwrite');t.objectStore('settings').put(v,k);t.oncomplete=()=>{d.close();if(k==='films')scheduleMobileLibraryRefresh();res()};t.onerror=()=>{d.close();rej(t.error)}})}
 function mobileCatalogEntries(){
   return films.filter(film=>film.libraryKind!=='misc').map(film=>{
     const episode=tvEpisode(film);
@@ -700,20 +700,30 @@ function showMobileStreaming(status){
   const settings=$('mobileStreamingStatus');
   if(!settings)return;
   settings.innerHTML=status.urls.length
-    ? '<p>On the same Wi-Fi, scan with your iPhone or Android camera and tap the link to connect.</p>'+
-      '<p class="muted">'+status.count+' titles shared while streaming is on.</p>'+status.urls.map((url,index)=>
-      '<img class="mobilePairingCode" width="220" height="220" alt="Scan to connect to CineVault at '+esc(new URL(url).hostname)+'" src="'+esc(status.qrCodes[index])+'">'+
-      '<label>Private phone link <input readonly value="'+esc(url)+'" onclick="this.select()"><button onclick="copyMobileStreaming('+index+')">Copy</button></label>').join('')
-    : '<p class="muted">Start streaming to get a QR code for your iPhone or Android phone.</p>';
-  $('startMobileStreaming').textContent=status.urls.length?'Refresh library':'Start streaming';
-  $('stopMobileStreaming').hidden=!status.urls.length;
+    ? '<p>Open this address on a phone or TV on the same Wi-Fi. Enter <strong>'+esc(status.code)+'</strong> once to pair.</p>'+
+      '<p class="muted">'+status.count+' titles available. Add CineVault to your phone’s home screen or save it on your TV.</p>'+status.urls.map((url,index)=>
+      '<p><strong>'+esc(new URL(url).origin)+'</strong></p><details><summary>QR code and pairing link</summary>'+
+      '<img class="mobilePairingCode" width="220" height="220" alt="Scan to pair CineVault" src="'+esc(status.qrCodes[index])+'">'+
+      '<button onclick="copyMobileStreaming('+index+')">Copy pairing link</button></details>').join('')
+    : '<p class="muted">'+(status.running?'Waiting for a Wi-Fi or Ethernet connection.':'Streaming is off. Start streaming to enable it at launch.')+'</p>';
+  $('startMobileStreaming').textContent=status.running?'Refresh library':'Start streaming';
+  $('stopMobileStreaming').hidden=!status.running;
+}
+let mobileRefreshTimer;
+function scheduleMobileLibraryRefresh(){
+  if(!window.desktop?.refreshMobileStreaming||localStorage.getItem('cvMobileAutoStart')==='off')return;
+  clearTimeout(mobileRefreshTimer);
+  mobileRefreshTimer=setTimeout(()=>void window.desktop.refreshMobileStreaming(mobileCatalogEntries()).catch(()=>{}),700);
 }
 async function changeMobileStreaming(action){
   try{
-    const status=action==='start'?await window.desktop.startMobileStreaming(mobileCatalogEntries())
+    const status=action==='start'||action==='auto'?await window.desktop.startMobileStreaming(mobileCatalogEntries())
       :action==='stop'?await window.desktop.stopMobileStreaming():await window.desktop.mobileStatus();
+    if(action==='start')localStorage.removeItem('cvMobileAutoStart');
+    if(action==='stop')localStorage.setItem('cvMobileAutoStart','off');
+    if(action==='auto')scheduleMobileLibraryRefresh();
     showMobileStreaming(status);
-  }catch(error){notify(error.message);}
+  }catch(error){if(action!=='auto')notify(error.message);}
 }
 async function copyMobileStreaming(index){
   await window.desktop.copyMobileLink(index);

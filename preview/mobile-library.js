@@ -1,20 +1,21 @@
 (async function () {
-  const section = document.createElement('section');
-  section.className = 'shelf';
-  section.id = 'mobileCatalogue';
-  section.innerHTML = '<div class="section-head"><h2>PC Library</h2></div>' +
-    '<p id="catalogueStatus" role="status"></p><div class="catalogue-filters" hidden>' +
-    '<input type="search" aria-label="Search library" placeholder="Search your library">' +
-    '<select aria-label="Library type"><option value="">All</option><option value="movie">Movies</option><option value="tv">TV</option></select></div>' +
-    '<div class="catalogue-grid"></div><button id="catalogueMore" type="button" hidden>Load more</button>';
-  document.querySelector('main').append(section);
-  const message = $('catalogueStatus');
-  const filters = section.querySelector('.catalogue-filters');
-  const grid = section.querySelector('.catalogue-grid');
-  const search = section.querySelector('input');
-  const kind = section.querySelector('select');
-  const more = $('catalogueMore');
-  const key = location.hash.slice(1);
+  const $ = id => document.getElementById(id);
+  const player = $('player');
+  const video = player.querySelector('video');
+  const buttons = [...document.querySelectorAll('[data-view]')];
+  const search = $('search');
+  const grid = $('catalogue-grid');
+  const featured = $('featured');
+  const pair = $('pair');
+  let catalogue = [];
+  let view = 'home';
+  let limit = 36;
+
+  function showPlayerStatus(text) {
+    const status = $('player-status');
+    status.textContent = text;
+    status.hidden = !text;
+  }
 
   let playback;
   function release(session) {
@@ -28,6 +29,10 @@
     const session = playback;
     playback = undefined;
     session.abort.abort();
+    video.pause();
+    video.onerror = null;
+    video.removeAttribute('src');
+    video.load();
     release(session);
   });
 
@@ -58,6 +63,7 @@
             const manifest = url + 'index.m3u8';
             if (video.canPlayType('application/vnd.apple.mpegurl')) {
               video.src = manifest;
+              void video.play().catch(() => {});
             } else if (window.Hls?.isSupported()) {
               const hls = session.hls = new window.Hls({ enableWorker: false });
               hls.on(window.Hls.Events.ERROR, (_event, details) => {
@@ -81,68 +87,169 @@
       }
     }
 
-    openMedia(item.id, [item.title, item.subtitle].filter(Boolean).join(' · '),
-      item.direct ? '/stream/' + item.id : null, { onError: convert });
-    if (!item.direct) void convert();
+    $('player-title').textContent = [item.title, item.subtitle].filter(Boolean).join(' · ');
+    showPlayerStatus('');
+    player.showModal();
+    if (item.direct) {
+      video.onerror = convert;
+      video.src = '/stream/' + item.id;
+      void video.play().catch(() => {});
+    } else {
+      void convert();
+    }
   }
 
-  try {
-    if (key) {
-      const response = await fetch('/connect', { method: 'POST', headers: { 'X-CineVault-Key': key } });
-      if (!response.ok) throw Error('Open the current link from CineVault on your PC.');
-      history.replaceState(null, '', '/');
+  $('close-player').onclick = () => player.close();
+
+  function artwork(item, className) {
+    const placeholder = document.createElement('span');
+    placeholder.className = className;
+    placeholder.textContent = 'CV';
+    placeholder.setAttribute('aria-hidden', 'true');
+    if (!item.poster) return placeholder;
+    const image = document.createElement('img');
+    image.alt = '';
+    image.className = className;
+    image.loading = className === 'poster' ? 'lazy' : 'eager';
+    image.src = 'https://image.tmdb.org/t/p/' + (className === 'poster' ? 'w342' : 'w780') + item.poster;
+    image.onerror = () => className === 'poster' ? image.replaceWith(placeholder) : image.remove();
+    return image;
+  }
+
+  function render() {
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+    search.hidden = view !== 'search';
+    featured.hidden = view !== 'home' || !catalogue.length;
+    $('catalogue-heading').textContent = { home: 'Browse library', movie: 'Movies', tv: 'TV shows', search: 'Search results' }[view];
+    if (!featured.hidden && !featured.childElementCount) {
+      const item = catalogue.find(entry => entry.kind === 'movie' && entry.poster) || catalogue[0];
+      const content = document.createElement('div');
+      const title = document.createElement('h1');
+      title.textContent = item.title;
+      const label = document.createElement('p');
+      label.textContent = [item.kind === 'tv' ? 'TV show' : 'Movie', item.subtitle].filter(Boolean).join(' · ');
+      const action = document.createElement('button');
+      action.className = 'primary';
+      action.textContent = 'Watch';
+      action.onclick = () => play(item);
+      content.append(title, label, action);
+      if (item.poster) featured.append(artwork(item, 'hero-art'));
+      featured.append(content);
     }
-    const response = await fetch('/catalogue');
-    if (response.status === 401) throw Error('Open the Mobile Streaming link from CineVault on your PC.');
-    if (!response.ok) throw Error('Your PC library could not be loaded.');
-    const items = await response.json();
-    items.sort((a, b) => a.title.localeCompare(b.title));
-    for (const item of items) {
-      mediaSources.set(item.id, () => play(item));
-    }
-    let limit = 48;
-    function renderCatalogue() {
-      const query = search.value.trim().toLowerCase();
-      const matches = items.filter(item => (!kind.value || item.kind === kind.value) &&
-        (item.title + ' ' + item.subtitle).toLowerCase().includes(query));
-      grid.replaceChildren();
-      message.textContent = matches.length ? '' : 'No titles found.';
-      for (const item of matches.slice(0, limit)) {
-        const card = document.createElement('button');
-        card.className = 'catalogue-card';
-        card.type = 'button';
-        const fallback = document.createElement('span');
-        fallback.className = 'catalogue-art';
-        fallback.textContent = '▣';
-        fallback.setAttribute('aria-hidden', 'true');
-        if (item.poster) {
-          const poster = document.createElement('img');
-          poster.alt = '';
-          poster.loading = 'lazy';
-          poster.onerror = () => poster.replaceWith(fallback);
-          poster.src = 'https://image.tmdb.org/t/p/w342' + item.poster;
-          card.append(poster);
-        } else card.append(fallback);
-        const title = document.createElement('strong');
-        title.textContent = item.title;
-        card.append(title);
-        if (item.subtitle) {
-          const subtitle = document.createElement('small');
-          subtitle.textContent = item.subtitle;
-          card.append(subtitle);
-        }
-        card.onclick = mediaSources.get(item.id);
-        grid.append(card);
+
+    const query = view === 'search' ? search.value.trim().toLowerCase() : '';
+    const items = catalogue.filter(item =>
+      (view === 'home' || view === 'search' || item.kind === view) &&
+      (!query || (item.title + ' ' + item.subtitle).toLowerCase().includes(query)));
+    $('catalogue-message').textContent = items.length ? '' : catalogue.length ? 'No titles found.' : 'Your PC library is empty.';
+    const cards = items.slice(0, limit).map(item => {
+      const card = document.createElement('button');
+      card.className = 'card';
+      const title = document.createElement('strong');
+      title.textContent = item.title;
+      card.append(artwork(item, 'poster'), title);
+      if (item.subtitle) {
+        const subtitle = document.createElement('small');
+        subtitle.textContent = item.subtitle;
+        card.append(subtitle);
       }
-      more.hidden = matches.length <= limit;
+      card.onclick = () => play(item);
+      return card;
+    });
+    grid.replaceChildren(...cards);
+    $('more').hidden = items.length <= limit;
+  }
+  for (const button of buttons) button.onclick = () => {
+    view = button.dataset.view;
+    limit = 36;
+    render();
+    if (view === 'search') search.focus();
+  };
+  search.oninput = () => { limit = 36; render(); };
+  $('more').onclick = () => {
+    const previous = limit;
+    limit += 36;
+    render();
+    grid.children[previous]?.focus();
+  };
+
+  // TV remotes report arrow keys. Keep native keyboard input and video controls intact.
+  document.addEventListener('keydown', event => {
+    if (event.key === 'BrowserBack' && player.open) {
+      event.preventDefault();
+      player.close();
+      return;
     }
-    filters.hidden = false;
-    search.oninput = kind.onchange = () => { limit = 48; renderCatalogue(); };
-    more.onclick = () => { limit += 48; renderCatalogue(); };
-    $('heroTitle').textContent = 'Library night.';
-    renderRecent();
-    renderCatalogue();
+    const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (!Object.hasOwn(offsets, event.key) || event.target.closest('input, video')) return;
+    const nodes = [...(player.open ? player : document).querySelectorAll('button, input, summary')]
+      .filter(node => node.getClientRects().length && !node.disabled);
+    if (!nodes.includes(document.activeElement)) return nodes[0]?.focus();
+    const from = document.activeElement.getBoundingClientRect();
+    const [x, y] = offsets[event.key];
+    let nearest;
+    let best = Infinity;
+    for (const node of nodes) {
+      const to = node.getBoundingClientRect();
+      const dx = (to.left + to.right - from.left - from.right) / 2;
+      const dy = (to.top + to.bottom - from.top - from.bottom) / 2;
+      const ahead = dx * x + dy * y;
+      if (ahead < 8) continue;
+      const score = ahead + Math.abs(dx * y + dy * x) * 3;
+      if (score < best) { nearest = node; best = score; }
+    }
+    if (nearest) {
+      event.preventDefault();
+      nearest.focus();
+    }
+  });
+
+  async function connect(headers) {
+    const response = await fetch('/connect', { method: 'POST', headers });
+    if (response.status === 429) throw Error('Too many attempts. Try again in a minute.');
+    if (!response.ok) throw Error('Check the pairing code on your PC and try again.');
+  }
+
+  async function loadLibrary() {
+    const response = await fetch('/catalogue');
+    if (response.status === 401) {
+      $('connection').textContent = 'Pairing required';
+      pair.hidden = false;
+      return;
+    }
+    if (!response.ok) throw Error('Could not load the library from your PC.');
+    catalogue = (await response.json()).sort((a, b) => a.title.localeCompare(b.title));
+    $('connection').textContent = 'Connected to your PC';
+    pair.hidden = true;
+    $('library').hidden = false;
+    render();
+  }
+
+  $('pair-form').onsubmit = async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('button');
+    button.disabled = true;
+    $('pair-message').textContent = '';
+    try {
+      await connect({ 'X-CineVault-Code': $('code').value });
+      await loadLibrary();
+    } catch (error) {
+      $('pair-message').textContent = error instanceof TypeError ? 'Could not reach the CineVault PC.' : error.message;
+    } finally { button.disabled = false; }
+  };
+
+  try {
+    const key = location.hash.slice(1);
+    if (key) {
+      history.replaceState(null, '', '/');
+      try {
+        await connect({ 'X-CineVault-Key': key });
+      } catch (error) { $('pair-message').textContent = error.message; }
+    }
+    await loadLibrary();
   } catch (error) {
-    message.textContent = error instanceof TypeError ? 'Could not reach the CineVault PC.' : error.message;
+    $('connection').textContent = 'Offline';
+    $('failure').hidden = false;
+    $('failure').textContent = error instanceof TypeError ? 'Could not reach CineVault. Check that the PC is on, then reload this page.' : error.message;
   }
 })();

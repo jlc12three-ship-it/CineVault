@@ -15,6 +15,9 @@ on:
       - 'scripts/check-desktop.cjs'
       - 'package*.json'
       - 'scripts/**'
+      - 'companion/android/**'
+      - 'preview/**'
+      - 'mobile-streaming.js'
       - 'updates.js'
     tags:
       - 'v*'
@@ -141,8 +144,28 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  android-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: sdkmanager 'platforms;android-35'
+      - run: gradle --no-daemon -p companion/android assembleDebug
+      - run: cp companion/android/app/build/outputs/apk/debug/app-debug.apk CineVault-Android-Preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CineVault-Android-Preview
+          path: CineVault-Android-Preview.apk
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, android-preview]
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     concurrency: cinevault-release
     runs-on: ubuntu-latest
@@ -153,6 +176,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: CineVault-Windows-x64
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: CineVault-Android-Preview
           path: release
       - name: Publish installer and updater metadata
         env:
@@ -169,6 +196,6 @@ jobs:
             echo "Release $version is already published."
             exit 0
           fi
-          gh release upload "$version" --clobber release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe
+          gh release upload "$version" --clobber release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe release/CineVault-Android-Preview.apk
           gh release edit "$version" --draft=false --latest
 
