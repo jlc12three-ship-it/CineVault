@@ -1034,13 +1034,16 @@ function refreshContinueWatching(){
   if(rail)rail.scrollLeft=previousOffset;
   refreshPlaybackPreviews();
 }
+const pendingPreviews=new WeakMap();
 function refreshPlaybackPreviews(onlyFile){
   if(!window.desktop?.playbackPreview)return;
   for(const picture of document.querySelectorAll('#continueWatching [data-preview-index]')){
     const film=films[Number(picture.dataset.previewIndex)];
     if(!film||(onlyFile&&film.path!==onlyFile))continue;
-    void window.desktop.playbackPreview(film.path).then(frame=>{
-      if(!frame||!picture.isConnected)return;
+    const request=window.desktop.playbackPreview(film.path);
+    pendingPreviews.set(picture,request);
+    void request.then(frame=>{
+      if(!frame||!picture.isConnected||pendingPreviews.get(picture)!==request)return;
       picture.parentElement.classList.remove('portraitFallback');
       picture.src=frame;
       picture.hidden=false;
@@ -1075,12 +1078,7 @@ window.desktop?.onPlaybackProgress?.(progress=>{
   if(complete||final){
     refreshContinueWatching();
   }
-  if(final){
-    if(tvEpisode(films[i])){
-      if(page==='TV Shows')renderTV();
-      else renderHomeTV();
-    }
-  }
+  if(final&&page==='TV Shows'&&tvEpisode(films[i]))renderTV();
 });
 window.addEventListener('focus',refreshContinueWatching);
 function showPlaybackRecovery(film,status){
@@ -1682,27 +1680,25 @@ function tvImage(series,wide){
   const backdrop=image(match?.backdrop_path,wide?'w780':'w300');
   return wide?backdrop||poster:poster||backdrop;
 }
-function tvCard(series,wide=false,episode=null){
+function tvCard(series,wide=false){
   const seasons=new Set(series.episodes.map(item=>item.season)).size;
   const artwork=tvImage(series,wide);
   const match=storedTVArtwork(series.key);
   const titleLogo=wide?image(match?.logo_path,'w300'):'';
-  const action=episode?'watchFilm('+episode.i+')':'openTV('+series.index+')';
   const episodes=series.episodes.length;
   const counts=seasons+' '+(seasons===1?'season':'seasons')+' · '+episodes+' '+(episodes===1?'episode':'episodes');
   const genres=match?.genre_names?.join(', ')||'';
   const facts=[match?.classification||'Unrated',Number.isFinite(match?.score)?'★ '+match.score.toFixed(1)+'/10':''].filter(Boolean).join(' · ');
-  return `<button class="tile tvCard${wide?' tvWide':''}" type="button" onclick="${action}">
+  return `<button class="tile tvCard${wide?' tvWide':''}" type="button" onclick="openTV(${series.index})">
     <span class="tvArt" aria-hidden="true">${artwork?`<img class="tvBackdrop" src="${artwork}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}
     ${titleLogo?`<img class="tvLogo" src="${titleLogo}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}</span>
     <span class="tvInfo"><strong title="${esc(series.title)}">${esc(series.title)}</strong>
-    <small>${esc(episode?episode.label+' · Resume':counts)}</small>
-    ${episode?`<small>${esc(counts)}</small>`:''}
+    <small>${esc(counts)}</small>
     <small title="${esc(genres)}">${esc(genres||'Genre unavailable')}</small><small>${esc(facts)}</small></span></button>`;
 }
-function tvShelf(title,entries,wide){
-  if(entries.length<=(wide?8:12))return '';
-  return `<section class="shelf tvShelf ${wide?'tvLandscapeShelf':'tvPortraitShelf'}"><div class="shelfHead"><h2>${title}</h2></div><div class="rail">${entries.map(({show,episode})=>tvCard(show,wide,episode)).join('')}</div></section>`;
+function tvShelf(title,shows,wide){
+  if(shows.length<=(wide?8:12))return '';
+  return `<section class="shelf tvShelf ${wide?'tvLandscapeShelf':'tvPortraitShelf'}"><div class="shelfHead"><h2>${title}</h2></div><div class="rail">${shows.slice(0,24).map(show=>tvCard(show,wide)).join('')}</div></section>`;
 }
 function renderHomeTV(){
   const target=$('homeTV'), collections=$('homeTVCollections')||target;
@@ -1720,11 +1716,10 @@ function renderHomeTV(){
   });
   const adventure=portraits.filter(show=>storedTVArtwork(show.key).genre_ids?.includes(10759)&&!anime.includes(show));
   const general=portraits.filter(show=>!anime.includes(show)&&!adventure.includes(show));
-  const cards=shows=>shows.slice(0,24).map(show=>({show}));
-  const featured=tvShelf('Featured TV',cards(wide),true);
+  const featured=tvShelf('Featured TV',wide,true);
   refreshContinueWatching();
-  const posterShelves=tvShelf('TV Series',cards(general.length?general:portraits),false)+
-    tvShelf('Anime Series',cards(anime),false)+tvShelf('Adventure Series',cards(adventure),false);
+  const posterShelves=tvShelf('TV Series',general.length?general:portraits,false)+
+    tvShelf('Anime Series',anime,false)+tvShelf('Adventure Series',adventure,false);
   for(const [container,markup] of collections===target?[[target,featured+posterShelves]]:[[target,featured],[collections,posterShelves]]){
     if(container.dataset.shelves===markup)continue;
     const offsets=new Map([...container.querySelectorAll('.tvShelf')].map(shelf=>[shelf.querySelector('h2').textContent,shelf.querySelector('.rail').scrollLeft]));
@@ -1833,7 +1828,6 @@ function render(){
   const firstShelves=categories.slice(0,2).map(shelf).join('');
   const otherShelves=categories.slice(2).map((category,index)=>shelf(category,index+2)).join('');
   c.innerHTML=`${kidsControl()}${feature?`<div class="hero"><div class="heroLayer visible">${heroHTML(feature)}</div></div>`:''}<div class="shelves"><section class="shelf" id="continueWatching" hidden></section><section class="shelf" id="watchlistShelf" hidden></section>${firstShelves}<div id="homeTV"></div><div id="homeTVCollections"></div>${otherShelves}</div>`;
-  refreshContinueWatching();
   refreshWatchlist();
   renderHomeTV();
   if(feature)heroTimer=setInterval(rotateHero,8000);
