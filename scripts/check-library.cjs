@@ -59,6 +59,9 @@ async function exercise(mode) {
     path: `D:/Films/Fixture ${i}.mp4`, title: `Fixture ${i}`, format: 'MP4'
   })));
   go('Films');
+  if (document.querySelector('.grid .tile')) throw new Error('Titles without artwork should be hidden by default');
+  setArtworkPreference(true);
+  go('Films');
   const scan = scanDesktopLibrary(true);
   const frameTimes = [];
   let last = await new Promise(requestAnimationFrame);
