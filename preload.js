@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('desktop', {
   posterThumbnail: file => ipcRenderer.invoke('poster-thumbnail', file),
   probeFilm: file => ipcRenderer.invoke('probe-film', file),
   play: (file, resumeAt, presentation) => ipcRenderer.invoke('play', file, resumeAt, presentation),
+  warmPlaybackLogo: logo => ipcRenderer.invoke('warm-playback-logo', logo),
   playbackPreview: file => ipcRenderer.invoke('playback-preview', file),
   onPlaybackPreview: callback => ipcRenderer.on('playback-preview-saved', (_event, file) => callback(file)),
   onPlaybackReturnHome: callback => ipcRenderer.on('playback-return-home', () => callback()),

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, net: electronNet, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
@@ -487,32 +487,58 @@ ipcMain.handle('playback-preview', async (_event, file) => {
   return preview.isEmpty() ? null : 'data:image/jpeg;base64,' + preview.toJPEG(80).toString('base64');
 });
 
-async function preparePlayerLogo(logoPath, folder) {
-  if (typeof logoPath !== 'string' || !/^\/[a-zA-Z0-9_.-]+\.png$/i.test(logoPath)) return {};
+const playbackLogos = new Map();
+
+function getPlayerLogo(logoPath) {
+  if (typeof logoPath !== 'string' || !/^\/[a-zA-Z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(logoPath)) return Promise.resolve(null);
+  if (playbackLogos.has(logoPath)) return playbackLogos.get(logoPath);
+  if (playbackLogos.size >= 24) playbackLogos.delete(playbackLogos.keys().next().value);
+  const request = loadPlayerLogo(logoPath);
+  playbackLogos.set(logoPath, request);
+  void request.then(bitmap => {
+    if (!bitmap && playbackLogos.get(logoPath) === request) playbackLogos.delete(logoPath);
+  });
+  return request;
+}
+
+async function loadPlayerLogo(logoPath) {
   try {
-    const response = await fetch('https://image.tmdb.org/t/p/w500' + logoPath, {
-      redirect: 'error', signal: AbortSignal.timeout(900)
+    const response = await electronNet.fetch('https://image.tmdb.org/t/p/w500' + logoPath, {
+      redirect: 'error', signal: AbortSignal.timeout(8000)
     });
-    if (!response.ok || !response.body) return {};
+    if (!response.ok || !response.body) return null;
     const chunks = [];
     let length = 0;
     for await (const chunk of response.body) {
       length += chunk.length;
-      if (length > 2 * 1024 * 1024) return {};
+      if (length > 2 * 1024 * 1024) return null;
       chunks.push(chunk);
     }
     const image = nativeImage.createFromBuffer(Buffer.concat(chunks));
-    if (image.isEmpty()) return {};
-    const size = image.getSize();
+    if (image.isEmpty()) return null;
+    const size = image.getSize(1);
     const ratio = Math.min(1, 480 / size.width, 160 / size.height);
     const logo = image.resize({ width: Math.max(1, Math.round(size.width * ratio)) });
-    const { width, height } = logo.getSize();
-    const bitmapPath = path.join(folder, 'title.bgra');
-    await fs.writeFile(bitmapPath, logo.toBitmap({ scaleFactor: 1 }));
-    return { CINEVAULT_LOGO: bitmapPath, CINEVAULT_LOGO_WIDTH: String(width), CINEVAULT_LOGO_HEIGHT: String(height) };
+    const { width, height } = logo.getSize(1);
+    const bitmap = logo.toBitmap({ scaleFactor: 1 });
+    if (!width || !height || bitmap.length !== width * height * 4) return null;
+    const header = Buffer.from(String(width).padStart(4, '0') + ' ' + String(height).padStart(4, '0') + '\n');
+    return Buffer.concat([header, bitmap]);
   } catch {
-    return {};
+    return null;
   }
+}
+
+ipcMain.handle('warm-playback-logo', async (event, logoPath) => {
+  if (event.sender !== window?.webContents) return;
+  await getPlayerLogo(logoPath);
+});
+
+async function stagePlayerLogo(logoPath, output) {
+  const bitmap = await getPlayerLogo(logoPath);
+  if (!bitmap) return;
+  await fs.writeFile(output + '.next', bitmap);
+  await fs.rename(output + '.next', output);
 }
 
 ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
@@ -534,14 +560,16 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   const scriptPath = await prepareCinemaScript();
   const workspace = scriptPath ? await fs.mkdtemp(path.join(app.getPath('temp'), 'cinevault-play-')).catch(() => null) : null;
   const capture = workspace ? path.join(workspace, 'preview.jpg') : '';
-  const artwork = workspace ? await preparePlayerLogo(presentation?.logo, workspace) : {};
+  const logo = workspace && presentation?.logo ? path.join(workspace, 'title.bgra') : '';
   const title = typeof presentation?.title === 'string' ? presentation.title.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 160) : '';
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe,
     ...playerPresentationOptions(scriptPath), ...resume,
     ...(title ? ['--force-media-title=' + title] : []),
     '--screenshot-format=jpg', '--', file
-  ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, ...artwork, CINEVAULT_CAPTURE: capture, CINEVAULT_KIDS: presentation?.kids === true ? "1" : "0" } });
+  ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, CINEVAULT_LOGO: logo, CINEVAULT_CAPTURE: capture,
+    CINEVAULT_KIDS: presentation?.kids === true ? '1' : '0', CINEVAULT_RESUME: resume.length ? '1' : '0'  } });
+  if (logo) void stagePlayerLogo(presentation.logo, logo).catch(() => {});
   proc.once('error', () => {
     if (workspace) void fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
   });

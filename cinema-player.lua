@@ -7,17 +7,32 @@ local hits, last_frame = {}, ""
 local gold, white, ink = "8CB8D2", "EEEFF7", "1B1516"
 
 local logo_path = os.getenv("CINEVAULT_LOGO")
-local logo_width = tonumber(os.getenv("CINEVAULT_LOGO_WIDTH"))
-local logo_height = tonumber(os.getenv("CINEVAULT_LOGO_HEIGHT"))
+local logo_width, logo_height
+local logo_checked_at = -1
 local capture_path = os.getenv("CINEVAULT_CAPTURE")
 local logo_geometry
-local volume_until, captions_until = 0, 0
-local captions_message = ""
+local volume_until = 0
+local track_menu, track_page = nil, 1
 local observed_audio = {}
 local kids_intro = os.getenv("CINEVAULT_KIDS") == "1"
+local resuming = os.getenv("CINEVAULT_RESUME") == "1"
+local intro_hold = resuming and .16 or .85
+local intro_fade = resuming and .45 or .75
 
-local function show_logo(scale, width, height)
-    if not logo_path or not logo_width or not logo_height then return false end
+local function show_logo(scale)
+    if not logo_path or logo_path == "" then return false end
+    if not logo_width and mp.get_time() - logo_checked_at >= .22 then
+        logo_checked_at = mp.get_time()
+        local file = io.open(logo_path, "rb")
+        if file then
+            local width, height = (file:read(10) or ""):match("^(%d%d%d%d) (%d%d%d%d)\n$")
+            file:close()
+            if width and tonumber(width)>0 and tonumber(height)>0 then
+                logo_width, logo_height = tonumber(width), tonumber(height)
+            end
+        end
+    end
+    if not logo_width then return false end
     local factor = math.min(216 * scale / logo_width, 57 * scale / logo_height)
     local dw = math.max(1, math.floor(logo_width * factor))
     local dh = math.max(1, math.floor(logo_height * factor))
@@ -25,8 +40,8 @@ local function show_logo(scale, width, height)
     local y = math.floor(13 * scale)
     local geometry = table.concat({x, y, dw, dh}, ":")
     if logo_geometry == geometry then return true end
-    if mp.commandv("overlay-add", 1, x, y, logo_path, 0, "bgra",
-        logo_width, logo_height, logo_width * 4, dw, dh) then
+    if mp.command_native({_name="overlay-add",id=1,x=x,y=y,file=logo_path,offset=10,fmt="bgra",
+        w=logo_width,h=logo_height,stride=logo_width*4,dw=dw,dh=dh}) then
         logo_geometry = geometry
         return true
     end
@@ -90,38 +105,74 @@ local function clock(seconds)
     return string.format("%d:%02d", math.floor(time / 60), time % 60)
 end
 
-local function subtitle_tracks()
-    local tracks = {}
-    for _, track in ipairs(mp.get_property_native("track-list", {})) do
-        if track.type == "sub" and type(track.id) == "number" then
-            tracks[#tracks+1] = track
+local function track_name(track, index, kind)
+    local label = track.title or track.lang or ""
+    if label == "" then label = (kind=="sub" and "Subtitle " or "Audio ") .. index end
+    local characters = {}
+    for character in label:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        if #characters == 30 then
+            characters[#characters+1] = "…"
+            break
         end
+        characters[#characters+1] = character
     end
-    return tracks
+    return table.concat(characters)
 end
 
-local function cycle_subtitles(tracks)
-    local current = tonumber(mp.get_property("sid", "no"))
-    local showing = mp.get_property_bool("sub-visibility", true)
-    local next_track = tracks[1]
-    if showing and current then
-        for index, track in ipairs(tracks) do
-            if track.id == current then
-                next_track = tracks[index+1]
-                break
-            end
+local function tracks_menu(parts, right, bottom, mx, my)
+    local width, row_height, rows_per_page = 230, 22, 6
+    local left = right-width
+    local property = track_menu=="sub" and "sid" or "aid"
+    local current = tonumber(mp.get_property(property, "no"))
+    if track_menu=="sub" and not mp.get_property_bool("sub-visibility", true) then current=nil end
+    local tracks = {}
+    if track_menu=="sub" then tracks[1] = { name="Off" } end
+    for _, track in ipairs(mp.get_property_native("track-list", {})) do
+        if track.type==track_menu and type(track.id)=="number" then
+            tracks[#tracks+1]={id=track.id, name=track_name(track,#tracks+1,track_menu)}
         end
     end
-    if next_track then
-        mp.set_property_number("sid", next_track.id)
-        mp.set_property_bool("sub-visibility", true)
-        local label = next_track.lang or next_track.title
-        captions_message = "CC · " .. (label and label ~= "" and label or tostring(next_track.id))
-    else
-        mp.set_property("sid", "no")
-        captions_message = #tracks == 0 and "No subtitle tracks" or "CC off"
+    local pages=math.max(1,math.ceil(#tracks/rows_per_page))
+    track_page=math.min(track_page,pages)
+    local first=(track_page-1)*rows_per_page+1
+    local count=math.max(1,math.min(rows_per_page,#tracks-first+1))
+    local pager=pages>1 and 24 or 0
+    local top=bottom-30-count*row_height-pager
+    parts[#parts+1]=rect(left,top,width,bottom-top,ink,6)
+    parts[#parts+1]=rect(left,top,width,1,gold,85)
+    local function entry(x1,y1,x2,y2,label,selected,action)
+        local hot=mx>=x1 and mx<=x2 and my>=y1 and my<=y2
+        if selected or hot then parts[#parts+1]=rect(x1,y1,x2-x1,y2-y1,gold,selected and 204 or 227) end
+        parts[#parts+1]=text(x1+8,(y1+y2)/2,label,11,selected and gold or white,4)
+        if action then hits[#hits+1]={x1,y1,x2,y2,action} end
     end
-    captions_until = mp.get_time() + 1.5
+    entry(left+4,top+4,left+82,top+25,"Audio",track_menu=="audio",function()track_menu="audio";track_page=1 end)
+    entry(left+84,top+4,right-28,top+25,"Subtitles",track_menu=="sub",function()track_menu="sub";track_page=1 end)
+    entry(right-26,top+4,right-4,top+25,"×",false,function()track_menu=nil end)
+    for row=1,count do
+        local track=tracks[first+row-1]
+        local y=top+28+(row-1)*row_height
+        if track then
+            local selected=track.id==current
+            entry(left+4,y,right-4,y+row_height,track.name,selected,function()
+                if track.id then
+                    mp.set_property_number(property,track.id)
+                    if track_menu=="sub" then mp.set_property_bool("sub-visibility",true) end
+                else
+                    mp.set_property(property,"no")
+                end
+            end)
+        else
+            entry(left+4,y,right-4,y+row_height,"No audio tracks",false)
+        end
+    end
+    if pages>1 then
+        local y=bottom-24
+        entry(left+4,y,left+67,y+21,"‹ Prev",false,track_page>1 and function()track_page=track_page-1 end or nil)
+        parts[#parts+1]=text(left+width/2,y+10,track_page.." / "..pages,10,gold,5)
+        entry(right-69,y,right-4,y+21,"Next ›",false,track_page<pages and function()track_page=track_page+1 end or nil)
+    end
+    hits[#hits+1]={left,top,right,bottom,function()end}
 end
 
 local function volume_bar(parts, x, y, muted, volume)
@@ -142,7 +193,7 @@ local function render()
         intro_start=mp.get_time()
         local was_paused=mp.get_property_bool("pause",false)
         mp.set_property_bool("pause",true)
-        if not was_paused then mp.add_timeout(1.40,function() mp.set_property_bool("pause",false) end) end
+        if not was_paused then mp.add_timeout(intro_hold,function() mp.set_property_bool("pause",false) end) end
     end
     local scale = math.min(width / 960, height / 540)
     local w, h = math.floor(width / scale), math.floor(height / scale)
@@ -153,9 +204,8 @@ local function render()
         prior_x, prior_y = x, y
         last_move = now
     end
-    local visible = mouse.hover and (now - last_move < 2.4 or y >= h - 76) or mp.get_property_bool("pause", false)
+    local visible = track_menu or mouse.hover and (now - last_move < 2.4 or y >= h - 76) or mp.get_property_bool("pause", false)
     local volume_feedback = now < volume_until
-    local caption_feedback = now < captions_until
     local parts = {}
     if (intro or not visible) and logo_geometry then
         mp.commandv("overlay-remove", 1)
@@ -164,23 +214,25 @@ local function render()
     hits = {}
     if intro then
         local elapsed = now - intro_start
-        local fade = math.max(0, math.min(1, (elapsed - 1.40) / .75))
-        if elapsed < 2.15 then
-            local logo_alpha = math.floor(255*fade)
-            parts[#parts+1] = rect(0, 0, w, h, kids_intro and "392448" or "090709", logo_alpha)
-            local step = math.min(1, elapsed/1.05)
-            local travel = 1 - step^3*(10-15*step+6*step^2)
+        local rise = math.min(1, elapsed / (resuming and .12 or .33))
+        local fade = math.max(0, math.min(1, (elapsed-intro_hold)/intro_fade))
+        local blend = rise*rise*(3-2*rise) * (1-fade*fade*(3-2*fade))
+        if elapsed < intro_hold+intro_fade then
+            local logo_alpha = math.floor(255*(1-blend))
+            parts[#parts+1] = rect(0, 0, w, h, kids_intro and "423351" or "090709", logo_alpha)
+            local step = math.min(1, elapsed/(resuming and .33 or .85))
+            local travel = .18 * (1 - step^3*(10-15*step+6*step^2))
             local size = 2.28
             local logo_color = gold
             if kids_intro then
-                size = 2.35 + .24 * math.sin(step * math.pi)
+                size = 2.20 + .15*step
                 logo_color = "A2D9FF"
-                travel = .29 * travel - .045 * math.sin(step * math.pi)
+                travel = .30 * travel
                 local colors = {"B4B5FF", "E7C4AD", "BCC6FB", "A2D9FF"}
-                for i=1,12 do
-                    local angle = i * math.pi / 6 + .35 * step
-                    local radius = (90 + (i % 3)*26) * (.45 + .65*step)
-                    local pulse = 13 + (i % 3)*7 + 4*math.sin(elapsed*6 + i)
+                for i=1,8 do
+                    local angle = i * math.pi / 4
+                    local radius = (90 + (i % 3)*26) * (.85 + .15*step)
+                    local pulse = 15 + (i % 3)*6 + 2*math.sin(step*math.pi)
                     parts[#parts+1] = sparkle(w/2 + math.cos(angle)*radius*1.45,
                         h/2 + math.sin(angle)*radius, pulse, colors[i % 4 + 1], logo_alpha)
                 end
@@ -268,23 +320,20 @@ local function render()
                 mp.set_property_bool("mute", false)
             end}
         end
-        local tracks=subtitle_tracks()
-        local caption_label=#tracks>0 and "Cycle subtitles" or "No subtitle tracks"
         local captions_on=tonumber(mp.get_property("sid","no")) and mp.get_property_bool("sub-visibility",true)
-        if caption_feedback then caption_label=nil end
-        button(right-61,line,"captions",caption_label,function() cycle_subtitles(tracks) end,false,12,captions_on)
-        if caption_feedback then parts[#parts+1]=text(right-8,track-25,captions_message,10,gold,6) end
+        button(right-61,line,"captions",not track_menu and "Audio and subtitles" or nil,function()
+            if track_menu then track_menu=nil else track_menu="sub";track_page=1 end
+        end,false,12,track_menu or captions_on)
+        if track_menu then tracks_menu(parts,right,track-14,x,y) end
         button(right-36,line,"info","File info",function() mp.commandv("script-binding","stats/display-stats-toggle") end)
         button(right-11,line,fullscreen and "shrink" or "expand",fullscreen and "Exit fullscreen" or "Fullscreen",function() mp.commandv("cycle","fullscreen") end)
         button(right-11,20,"close","Return to Home",return_home)
-        if not show_logo(scale,width,height) then
+        if not show_logo(scale) then
             local title=mp.get_property("media-title","CineVault"):gsub("%.[%w]+$","")
             parts[#parts+1]=text(left,20,title,15,gold,4)
         end
     elseif volume_feedback then
         volume_bar(parts,w-108,h-50,mp.get_property_bool("mute",false),mp.get_property_number("volume",100))
-    elseif caption_feedback then
-        parts[#parts+1]=text(w-26,h-69,captions_message,10,gold,6)
     end
     local interactive = false
     for _, hit in ipairs(hits) do
