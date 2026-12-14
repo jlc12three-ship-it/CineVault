@@ -1,13 +1,4 @@
 body.library-page main>header{display:none}
-#vaultRail{justify-content:flex-start;gap:8px;overflow-y:auto;scrollbar-width:none}
-#vaultRail .nav{display:none;margin:0;width:100%;gap:4px;min-height:0;overflow:auto;scrollbar-width:none}
-html.sidebar-hidden #vaultRail .nav{display:grid}
-#vaultRail .nav button,#vaultRail .railAction{display:grid;width:40px;min-height:38px;place-items:center;padding:0;margin-inline:auto;border:1px solid transparent;border-radius:9px;background:transparent;color:#d9bd89;flex:none}
-#vaultRail .nav button:hover,#vaultRail .railAction:hover,#vaultRail .nav button.active{background:#d2b88c20;border-color:#d2b88c55}
-#vaultRail svg{width:22px;height:22px}
-#vaultRail .railActions{display:grid;gap:4px;margin-top:auto}
-#vaultRail .railAction[aria-pressed="true"]{background:#8669ab44;color:#ffe9bc}
-#vaultRail .nav button:focus-visible,#vaultRail .railAction:focus-visible{outline:2px solid #ffe0aa;outline-offset:-2px}
 .libraryHeading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 20px}
 .libraryHeading h1{margin:0;font:clamp(29px,4vw,44px) Georgia,serif}
 .libraryHeading h2{margin:0}
@@ -53,3 +44,21 @@ html.sidebar-hidden #vaultRail .nav{display:grid}
 .posterPalette{display:grid;gap:8px}
 .posterPalette>div{height:80px;border:1px solid #ffffff45;border-radius:9px;background:var(--swatch)}
 .posterPalette strong{color:#f6e7d2}
+.insightsPage{max-width:1420px;margin-inline:auto}
+.insightsPage .libraryHeading h1{font:650 clamp(32px,5vw,60px)/1.03 Georgia,serif;letter-spacing:-.045em}
+.insightsHero{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(150px,.45fr);align-items:center;gap:clamp(16px,4vw,56px);margin-bottom:16px;padding:clamp(20px,4vw,48px);border-radius:18px;border:1px solid #e0b78560;background:radial-gradient(ellipse at 61% 40%,#703c754a,transparent 59%),linear-gradient(110deg,#2d2433,#17161c);color:#f6ecde}
+.insightsLead{font-weight:650;color:#dec8b0}
+.insightsCount{display:block;margin:4px 0;font:650 clamp(50px,10vw,132px)/.89 Georgia,serif;letter-spacing:-.065em;color:#ffe1af;font-variant-numeric:lining-nums tabular-nums}
+.insightsHero p{color:#e4c9b2;margin:14px 0 0}
+.watchRing{width:clamp(118px,18vw,206px);aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:conic-gradient(#efc88c 0 var(--watched),#4e4057 var(--watched) 100%);padding:9px}
+.watchRing>div{display:grid;place-content:center;text-align:center;width:100%;height:100%;border-radius:50%;background:#211a28;color:#ffe3b3}
+.watchRing strong{font:700 clamp(25px,5vw,49px)/1 Georgia,serif}
+.watchRing small{margin-top:4px;color:#e1cfcb}
+.insightsHeroFacts{display:grid;gap:7px}
+.insightsHeroFacts .libraryMetric{background:#211926a8}
+.insightsPage .libraryMetric,.insightsPage .libraryChart{border-radius:15px}
+.insightsPage .libraryChart h2{font:650 clamp(19px,2vw,25px)/1.15 Georgia,serif;letter-spacing:-.02em}
+.insightsPage .viewingGraph{gap:clamp(4px,1.6vw,18px)}
+.insightsPage .viewingGraph span{height:128px;background:repeating-linear-gradient(to top,#ffffff13 0 1px,transparent 1px 25%)}
+.insightsPage .libraryBar{height:7px;background:linear-gradient(90deg,#a97887,#e4b77d) left/var(--amount) 100% no-repeat,#211a29}
+@media(max-width:690px){.insightsHero{grid-template-columns:minmax(0,1fr) auto}.insightsHeroFacts{grid-column:1/-1;grid-template-columns:1fr 1fr}}

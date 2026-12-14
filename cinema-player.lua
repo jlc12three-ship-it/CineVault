@@ -16,8 +16,8 @@ local track_menu, track_page = nil, 1
 local observed_audio = {}
 local kids_intro = os.getenv("CINEVAULT_KIDS") == "1"
 local resuming = os.getenv("CINEVAULT_RESUME") == "1"
-local intro_hold = resuming and .16 or .85
-local intro_fade = resuming and .45 or .75
+local intro_duration = resuming and 3 or 2.55
+local intro_fade = .9
 
 local function show_logo(scale)
     if not logo_path or logo_path == "" then return false end
@@ -193,7 +193,7 @@ local function render()
         intro_start=mp.get_time()
         local was_paused=mp.get_property_bool("pause",false)
         mp.set_property_bool("pause",true)
-        if not was_paused then mp.add_timeout(intro_hold,function() mp.set_property_bool("pause",false) end) end
+        if not was_paused then mp.add_timeout(intro_duration,function() mp.set_property_bool("pause",false) end) end
     end
     local scale = math.min(width / 960, height / 540)
     local w, h = math.floor(width / scale), math.floor(height / scale)
@@ -214,25 +214,25 @@ local function render()
     hits = {}
     if intro then
         local elapsed = now - intro_start
-        local rise = math.min(1, elapsed / (resuming and .12 or .33))
-        local fade = math.max(0, math.min(1, (elapsed-intro_hold)/intro_fade))
+        local rise = math.min(1, elapsed / .6)
+        local fade = math.max(0, math.min(1, (elapsed-(intro_duration-intro_fade))/intro_fade))
         local blend = rise*rise*(3-2*rise) * (1-fade*fade*(3-2*fade))
-        if elapsed < intro_hold+intro_fade then
+        if elapsed < intro_duration then
             local logo_alpha = math.floor(255*(1-blend))
             parts[#parts+1] = rect(0, 0, w, h, kids_intro and "423351" or "090709", logo_alpha)
-            local step = math.min(1, elapsed/(resuming and .33 or .85))
-            local travel = .18 * (1 - step^3*(10-15*step+6*step^2))
+            local step = math.min(1, elapsed/1.4)
+            local travel = .12 * (1 - step^3*(10-15*step+6*step^2))
             local size = 2.28
             local logo_color = gold
             if kids_intro then
-                size = 2.20 + .15*step
+                size = 2.2 + .10*step
                 logo_color = "A2D9FF"
                 travel = .30 * travel
                 local colors = {"B4B5FF", "E7C4AD", "BCC6FB", "A2D9FF"}
-                for i=1,8 do
-                    local angle = i * math.pi / 4
-                    local radius = (90 + (i % 3)*26) * (.85 + .15*step)
-                    local pulse = 15 + (i % 3)*6 + 2*math.sin(step*math.pi)
+                for i=1,12 do
+                    local angle = i * math.pi / 6
+                    local radius = (90 + (i % 3)*26) * (.78 + .22*step)
+                    local pulse = 11 + (i % 3)*6 + 2*math.sin(step*math.pi)
                     parts[#parts+1] = sparkle(w/2 + math.cos(angle)*radius*1.45,
                         h/2 + math.sin(angle)*radius, pulse, colors[i % 4 + 1], logo_alpha)
                 end

@@ -143,22 +143,6 @@ function libraryBars(title,values,maxRows=6,empty='No metadata yet.') {
   return `<section class="libraryChart"><h2>${esc(title)}</h2>${rows.length?`<ul>${rows.map(([label,value]) => `<li><div><span>${esc(label)}</span><b>${value}</b></div><span class="libraryBar" aria-hidden="true" style="--amount:${value/largest*100}%"></span></li>`).join('')}</ul>`:`<p class="muted">${esc(empty)}</p>`}</section>`;
 }
 
-function renderLibraryStats(entries) {
-  const tv = tvSeries();
-  const watched = entries.filter(({i}) => state(i).watched).length;
-  const favourites = entries.filter(({i}) => state(i).fav).length;
-  const matched = entries.filter(({f}) => md(f).id).length;
-  const longest = [...entries].sort((a,b) => libraryRuntime(b.f)-libraryRuntime(a.f)).filter(({f}) => libraryRuntime(f)>0).slice(0,6);
-  $('content').innerHTML = `<div class="libraryHeading"><h1>Stats</h1></div><div class="libraryMetrics">
-    ${libraryMetric('Films',entries.length)}
-    ${libraryMetric('Watched',watched,entries.length?Math.round(watched/entries.length*100)+'% of your films':'')}
-    ${libraryMetric('Favourites',favourites)}
-    ${libraryMetric('TV series',tv.length,libraryCount(tv.reduce((count,show) => count+show.episodes.length,0),'episode'))}
-    </div><div class="libraryCharts">
-    ${libraryBars('Film library',[['Matched',matched],['Awaiting a match',entries.length-matched],['Unwatched',entries.length-watched]])}
-    <section class="libraryChart"><h2>Longest films</h2><ul class="libraryRuntimeList">${longest.map(({f,i}) => `<li><button type="button" onclick="openFilm(${i})">${esc(titleOf(f))}</button><b>${libraryTime(libraryRuntime(f))}</b></li>`).join('')||'<li class="muted">No runtimes available.</li>'}</ul></section></div>`;
-}
-
 function viewingMonths(entries,genre='') {
   const now = new Date();
   const dates = Array.from({length:12},(_,index) => new Date(now.getFullYear(),now.getMonth()-11+index,1));
@@ -218,7 +202,22 @@ function renderLibraryInsights(entries) {
     return names.flatMap((name,index) => names.slice(index+1).map(other => name+' + '+other));
   });
   const watchedGenres = countLibraryValues(entries.filter(({i}) => state(i).watched),({f}) => genresOf(f));
-  $('content').innerHTML = `<div class="libraryHeading"><h1>Insights</h1></div>
+  const watched = entries.filter(({i}) => state(i).watched).length;
+  const favourites = entries.filter(({i}) => state(i).fav).length;
+  const matched = entries.filter(({f}) => md(f).id).length;
+  const percent = entries.length ? Math.round(watched/entries.length*100) : 0;
+  const shows = tvSeries();
+  const episodeCount = shows.reduce((count,show) => count+show.episodes.length,0);
+  const longest = entries.map(({f,i})=>({f,i,runtime:libraryRuntime(f)})).filter(item=>item.runtime>0)
+    .sort((a,b)=>b.runtime-a.runtime).slice(0,6);
+  $('content').innerHTML = `<div class="insightsPage"><div class="libraryHeading"><h1>Vault Insights</h1></div>
+    <section class="insightsHero" aria-label="Library overview">
+      <div><span class="insightsLead">Films in your vault</span><strong class="insightsCount">${entries.length.toLocaleString()}</strong>
+      <p>${matched.toLocaleString()} metadata matches · ${favourites.toLocaleString()} favourites</p></div>
+      <div class="watchRing" style="--watched:${percent}%" aria-label="${percent}% watched"><div><strong>${percent}%</strong><small>Watched</small></div></div>
+      <div class="insightsHeroFacts">${libraryMetric('Films watched',watched.toLocaleString())}
+      ${libraryMetric('TV series',shows.length.toLocaleString(),libraryCount(episodeCount,'episode'))}</div>
+    </section>
     <div class="libraryMetrics">${libraryMetric('Total runtime',libraryTime(total),libraryCount(runtimes.length,'film')+' with runtime')}
     ${libraryMetric('Average film',runtimes.length?libraryTime(total/runtimes.length):'—')}
     ${libraryMetric('Countries represented',countries.length)}${libraryMetric('Genres represented',genres.length)}</div>
@@ -230,7 +229,8 @@ function renderLibraryInsights(entries) {
       ${libraryBars('Production countries',countries)}${libraryBars('Films by release decade',decades)}
       ${libraryBars('Most common directors',directors)}${libraryBars('Most common cast',actors)}
       ${libraryBars('Original languages',languages)}${libraryBars('Most common genre pairings',genrePairs)}
-    </div>`;
+      <section class="libraryChart"><h2>Longest films</h2><ul class="libraryRuntimeList">${longest.map(({f,i,runtime}) => `<li><button type="button" onclick="openFilm(${i})">${esc(titleOf(f))}</button><b>${libraryTime(runtime)}</b></li>`).join('')||'<li class="muted">No runtimes available.</li>'}</ul></section>
+    </div></div>`;
   $('viewingGenre').onchange = event => { $('viewingGraph').innerHTML = viewingGraph(entries,event.target.value); };
   const posters = [...new Set(entries.map(({f}) => art(f)).filter(Boolean))];
   const samples = Array.from({length:Math.min(24,posters.length)},(_,index) => posters[Math.floor(index*posters.length/Math.min(24,posters.length))]);
