@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, createHmac } = require('node:crypto');
+const { createMobileTranscode } = require('./mobile-transcode');
 const { pipeline } = require('node:stream/promises');
 
 const CONTENT_TYPES = {
@@ -24,7 +25,7 @@ function byteRange(header, size) {
   return { start, end };
 }
 
-function createMobileStreaming(resolveFile, directory = __dirname) {
+function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffmpeg') {
   let active;
   let opening;
 
@@ -43,7 +44,8 @@ function createMobileStreaming(resolveFile, directory = __dirname) {
         file: entry.path,
         metadata: {
           id, title: entry.title.slice(0, 250), subtitle: String(entry.subtitle || '').slice(0, 150),
-          kind: entry.kind === 'tv' ? 'tv' : 'movie', poster
+          kind: entry.kind === 'tv' ? 'tv' : 'movie', poster,
+          direct: /\.(mp4|m4v|mov)$/i.test(entry.path)
         }
       });
     }
@@ -68,10 +70,11 @@ function createMobileStreaming(resolveFile, directory = __dirname) {
       fs.readFile(path.join(directory, 'preview', 'CineVault-iPhone.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8')
     ]);
-    const page = html.replace('</body>', '<script src="/mobile-library.js"></script></body>');
+    const page = html.replace('</body>', '<script src="/hls-player.js"></script><script src="/mobile-library.js"></script></body>');
     const key = randomBytes(24).toString('hex');
     const session = randomBytes(24).toString('hex');
-    const state = { key, urls: [], items: new Map() };
+    const transcode = createMobileTranscode(ffmpeg, resolveFile);
+    const state = { key, urls: [], items: new Map(), transcode };
     const hosts = new Set();
 
     async function handle(req, res) {
@@ -84,22 +87,54 @@ function createMobileStreaming(resolveFile, directory = __dirname) {
         return;
       }
       const route = req.url;
+      if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
+        return res.writeHead(403).end();
+      }
       if (req.method === 'POST' && route === '/connect' && req.headers['x-cinevault-key'] === key) {
         res.setHeader('Set-Cookie', `cvMobile=${session}; HttpOnly; SameSite=Strict; Path=/`);
         res.writeHead(204).end();
         return;
       }
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.writeHead(405).end();
+      const read = req.method === 'GET' || req.method === 'HEAD';
+      if (read && route === '/hls-player.js') {
+        const script = await fs.readFile(require.resolve('hls.js/dist/hls.min.js'));
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(script);
         return;
       }
-      if (route === '/' || route === '/mobile-library.js') {
+      if (read && (route === '/' || route === '/mobile-library.js')) {
         res.setHeader('Content-Type', route === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8');
         res.end(route === '/' ? page : client);
         return;
       }
       if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
         res.writeHead(401).end();
+        return;
+      }
+      const conversion = /^\/convert\/([a-f0-9]{64})$/.exec(route);
+      if (req.method === 'POST' && conversion) {
+        const entry = state.items.get(conversion[1]);
+        if (!entry) return res.writeHead(404).end();
+        const token = await transcode.start(entry.file);
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ token }));
+        return;
+      }
+      const hls = /^\/hls\/([a-f0-9-]{36})\/(index\.m3u8|part-\d+\.ts|status)$/.exec(route);
+      if (req.method === 'DELETE' && hls?.[2] === 'status') {
+        await transcode.stop(hls[1]);
+        return res.writeHead(204).end();
+      }
+      if (!read) return res.writeHead(405).end();
+      if (hls) {
+        const [, token, name] = hls;
+        const asset = await transcode.asset(token, name === 'status' ? 'index.m3u8' : name);
+        if (!asset) return res.writeHead(404).end();
+        if (asset.error) return res.writeHead(422, { 'Content-Type': 'text/plain; charset=utf-8' }).end(asset.error);
+        if (name === 'status') return res.writeHead(asset.pending ? 202 : 204).end();
+        if (asset.pending) return res.writeHead(404).end();
+        res.writeHead(200, {
+          'Content-Type': name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t',
+          'Content-Length': asset.data.length
+        }).end(asset.data);
         return;
       }
       if (route === '/catalogue') {
@@ -159,17 +194,19 @@ function createMobileStreaming(resolveFile, directory = __dirname) {
 
   async function stop() {
     if (opening) await opening.catch(() => {});
-    const server = active?.server;
+    const state = active;
+    const server = state?.server;
     active = undefined;
     if (server) {
       const closed = new Promise(resolve => server.close(resolve));
       server.closeAllConnections();
       await closed;
+      await state.transcode.stop();
     }
     return status();
   }
 
-  return { start, status, stop };
+  return { start, status, stop, isRunning: () => Boolean(active || opening) };
 }
 
 module.exports = { createMobileStreaming };

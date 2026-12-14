@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.79",
+  "version": "0.24.80",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -32,6 +32,7 @@
       "build/logo.svg",
       "updates.js",
       "mobile-streaming.js",
+      "mobile-transcode.js",
       "preview/CineVault-iPhone.html",
       "preview/mobile-library.js"
     ],
@@ -68,7 +69,9 @@
     "compression": "normal"
   },
   "dependencies": {
-    "electron-updater": "6.6.2"
+    "electron-updater": "6.6.2",
+    "hls.js": "^1.7.5",
+    "qrcode": "^1.5.4"
   },
   "description": "CineVault local film library",
   "author": "CineVault",

@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>CineVault · iPhone Preview</title>
+<title>CineVault Mobile</title>
 <style>
 *{box-sizing:border-box}
 :root{--bg:#100f13;--panel:#1c191f;--line:#514234;--gold:#f5ce8b;--ink:#fff4df;--muted:#c7bba9}
@@ -180,17 +180,18 @@ function openFile(file){
   openMedia(id,file.name.replace(/\.[^.]+$/,'')||file.name,videoUrl);
 }
 
-function openMedia(id,name,source){
+function openMedia(id,name,source,options={}){
   if(player.open)return;
   const previous=recent.find(item=>item.id===id);
   active={id,name};
+  video.onerror=options.onError||(()=>showPlayerStatus('This video could not be played. Try an H.264/AAC MP4.'));
   $('title').textContent=name;
   $('playerStatus').hidden=true;
   video.onloadedmetadata=()=>{
     if(previous?.position>0 && previous.position<video.duration-1) video.currentTime=previous.position;
     remember(video.currentTime,Number.isFinite(video.duration)?video.duration:0);
   };
-  video.src=source;
+  if(source)video.src=source;
   player.showModal();
 }
 
@@ -217,10 +218,10 @@ $('fullPlayer').onclick=async()=>{
     $('playerStatus').hidden=false;
   }
 };
-video.addEventListener('error',()=>{
-  $('playerStatus').textContent='This video could not be played. Try an H.264/AAC MP4.';
-  $('playerStatus').hidden=false;
-});
+function showPlayerStatus(message){
+  $('playerStatus').textContent=message;
+  $('playerStatus').hidden=!message;
+}
 function savePosition(){
   if(video.readyState>0)remember(video.currentTime,Number.isFinite(video.duration)?video.duration:0);
 }
@@ -230,6 +231,7 @@ player.addEventListener('close',()=>{
   savePosition();
   active=undefined;
   video.onloadedmetadata=null;
+  video.onerror=null;
   video.pause();
   video.removeAttribute('src');
   video.load();

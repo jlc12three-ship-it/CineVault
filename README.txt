@@ -35,3 +35,20 @@ Bundled software
 Ollama v0.40.21: https://github.com/ollama/ollama/tree/v0.40.21
 MPV Windows build: https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210
 Electron: https://github.com/electron/electron/tree/v39.0.0
+
+Watching on iPhone or Android over Wi-Fi
+---------------------------------------
+On your PC, open Settings > Mobile Streaming and choose Start streaming.
+Scan the QR code in Settings with your phone's camera and tap the link to pair
+automatically. Use Safari on iPhone or Chrome on Android while the phone and PC
+are on the same home network. If Windows asks about firewall access, allow
+Private networks.
+Keep CineVault open and the PC awake while watching.
+
+CineVault plays compatible files directly and prepares an H.264/AAC stream for
+other videos. Conversion runs on the PC for one title at a time. Your phone can
+seek through the portion already prepared. The first mobile conversion update
+requires the full Windows installer to add the FFmpeg runtime.
+
+Windows runtime build: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+FFmpeg upstream source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz

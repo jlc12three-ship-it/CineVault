@@ -267,7 +267,9 @@ async function libraryFilmPath(requestedPath) {
   return file;
 }
 
-const mobileStreaming = require('./mobile-streaming').createMobileStreaming(libraryFilmPath);
+const mobileStreaming = require('./mobile-streaming').createMobileStreaming(
+  libraryFilmPath, __dirname, path.join(runtime, 'ffmpeg', 'ffmpeg.exe')
+);
 
 function verifyMobileSender(event) {
   if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) {
@@ -275,15 +277,23 @@ function verifyMobileSender(event) {
   }
 }
 
+async function mobileStatusWithQr(status) {
+  const qrCode = require('qrcode');
+  const qrCodes = await Promise.all(status.urls.map(url =>
+    qrCode.toDataURL(url, { width: 240, margin: 4 })));
+  return { ...status, qrCodes };
+}
+
 ipcMain.handle('mobile-stream-status', event => {
   verifyMobileSender(event);
-  return mobileStreaming.status();
+  return mobileStatusWithQr(mobileStreaming.status());
 });
-ipcMain.handle('mobile-stream-start', (event, entries) => {
+ipcMain.handle('mobile-stream-start', async (event, entries) => {
   verifyMobileSender(event);
   if (!Array.isArray(entries)) throw Error('Could not read the CineVault library.');
-  return mobileStreaming.start(entries.filter(entry =>
+  const status = await mobileStreaming.start(entries.filter(entry =>
     typeof entry?.path === 'string' && filmExtension.test(entry.path) && rootForFile(entry.path)));
+  return mobileStatusWithQr(status);
 });
 ipcMain.handle('mobile-stream-stop', event => {
   verifyMobileSender(event);
@@ -748,7 +758,12 @@ else {
     dialog.showErrorBox('CineVault could not start', error.message);
     app.quit();
   });
-  app.on('before-quit', () => { ollama?.kill(); void mobileStreaming.stop(); });
+  app.on('before-quit', event => {
+    ollama?.kill();
+    if (!mobileStreaming.isRunning()) return;
+    event.preventDefault();
+    void mobileStreaming.stop().catch(() => {}).finally(() => app.quit());
+  });
   app.on('window-all-closed', () => app.quit());
 }
 

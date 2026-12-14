@@ -16,6 +16,76 @@
   const more = $('catalogueMore');
   const key = location.hash.slice(1);
 
+  let playback;
+  function release(session) {
+    session.hls?.destroy();
+    if (session.token) {
+      void fetch('/hls/' + session.token + '/status', { method: 'DELETE', keepalive: true }).catch(() => {});
+    }
+  }
+  player.addEventListener('close', () => {
+    if (!playback) return;
+    const session = playback;
+    playback = undefined;
+    session.abort.abort();
+    release(session);
+  });
+
+  function play(item) {
+    if (player.open) return;
+    const session = { abort: new AbortController() };
+    playback = session;
+    const { signal } = session.abort;
+    function current() { return player.open && playback === session && !signal.aborted; }
+
+    async function convert() {
+      if (!current()) return;
+      const streamError = () => showPlayerStatus('The stream stopped. Close the player and open this title again.');
+      video.onerror = streamError;
+      showPlayerStatus('Preparing this video on your PC…');
+      video.removeAttribute('src');
+      video.load();
+      try {
+        const response = await fetch('/convert/' + item.id, { method: 'POST' });
+        if (!response.ok) throw Error('The PC could not open this video. Check that its drive is connected.');
+        ({ token: session.token } = await response.json());
+        if (!current()) return release(session);
+        const url = '/hls/' + session.token + '/';
+        const deadline = Date.now() + 120_000;
+        while (current() && Date.now() < deadline) {
+          const status = await fetch(url + 'status', { signal });
+          if (status.status === 204) {
+            const manifest = url + 'index.m3u8';
+            if (video.canPlayType('application/vnd.apple.mpegurl')) {
+              video.src = manifest;
+            } else if (window.Hls?.isSupported()) {
+              const hls = session.hls = new window.Hls({ enableWorker: false });
+              hls.on(window.Hls.Events.ERROR, (_event, details) => {
+                if (details.fatal && current()) streamError();
+              });
+              hls.loadSource(manifest);
+              hls.attachMedia(video);
+            } else {
+              throw Error('Open the pairing link in Safari on iPhone or Chrome on Android to play this video.');
+            }
+            showPlayerStatus('');
+            return;
+          }
+          if (status.status === 422) throw Error(await status.text());
+          if (!status.ok) throw Error('The PC ended this stream. Open the title again to retry.');
+          await new Promise(resolve => setTimeout(resolve, 750));
+        }
+        if (current()) throw Error('The PC took too long to prepare this video. Open the title again to retry.');
+      } catch (error) {
+        if (current()) showPlayerStatus(error instanceof TypeError ? 'Connection to the CineVault PC was lost.' : error.message);
+      }
+    }
+
+    openMedia(item.id, [item.title, item.subtitle].filter(Boolean).join(' · '),
+      item.direct ? '/stream/' + item.id : null, { onError: convert });
+    if (!item.direct) void convert();
+  }
+
   try {
     if (key) {
       const response = await fetch('/connect', { method: 'POST', headers: { 'X-CineVault-Key': key } });
@@ -28,8 +98,7 @@
     const items = await response.json();
     items.sort((a, b) => a.title.localeCompare(b.title));
     for (const item of items) {
-      mediaSources.set(item.id, () => openMedia(item.id,
-        [item.title, item.subtitle].filter(Boolean).join(' · '), '/stream/' + item.id));
+      mediaSources.set(item.id, () => play(item));
     }
     let limit = 48;
     function renderCatalogue() {

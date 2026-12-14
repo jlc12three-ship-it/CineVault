@@ -98,6 +98,7 @@ html.desktop-shell body{padding-top:44px}html.desktop-shell aside{top:44px;paddi
 .settingsActions { display:flex; flex-wrap:wrap; gap:6px; }
 .settingsActions button { padding:7px 10px; font-size:13px; }
 .settingsActions button[aria-pressed="true"] { border-color:#d2b88c; }
+.mobilePairingCode { display:block; width:220px; max-width:100%; height:auto; margin:12px 0; border-radius:8px; image-rendering:pixelated; }
 .settingsFolder { overflow-wrap:anywhere; }
 .missingFilmList { max-height:36vh; overflow:auto; }
 @media(max-width:850px) { .settingsGrid { grid-template-columns:1fr; } }
@@ -699,9 +700,11 @@ function showMobileStreaming(status){
   const settings=$('mobileStreamingStatus');
   if(!settings)return;
   settings.innerHTML=status.urls.length
-    ? '<p>'+status.count+' titles shared until streaming stops or CineVault closes.</p>'+status.urls.map((url,index)=>
+    ? '<p>On the same Wi-Fi, scan with your iPhone or Android camera and tap the link to connect.</p>'+
+      '<p class="muted">'+status.count+' titles shared while streaming is on.</p>'+status.urls.map((url,index)=>
+      '<img class="mobilePairingCode" width="220" height="220" alt="Scan to connect to CineVault at '+esc(new URL(url).hostname)+'" src="'+esc(status.qrCodes[index])+'">'+
       '<label>Private phone link <input readonly value="'+esc(url)+'" onclick="this.select()"><button onclick="copyMobileStreaming('+index+')">Copy</button></label>').join('')
-    : '<p class="muted">Start streaming, then open the private link in Safari on the same Wi-Fi.</p>';
+    : '<p class="muted">Start streaming to get a QR code for your iPhone or Android phone.</p>';
   $('startMobileStreaming').textContent=status.urls.length?'Refresh library':'Start streaming';
   $('stopMobileStreaming').hidden=!status.urls.length;
 }
