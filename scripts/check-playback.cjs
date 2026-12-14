@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { hasReachedMovieCredits } = require('../playback-progress');
 
 (async () => {
   const html = fs.readFileSync('index.html', 'utf8');
@@ -31,6 +32,13 @@ const vm = require('node:vm');
   assert.match(content.innerHTML, /Test Film/);
   assert.match(content.innerHTML, /Watch film/);
 
+  assert.equal(hasReachedMovieCredits(5699, 6000), false);
+  assert.equal(hasReachedMovieCredits(5700, 6000), true);
+  assert.equal(hasReachedMovieCredits(6000, 6000), true);
+  assert.equal(hasReachedMovieCredits(14, 200), false);
+  assert.equal(hasReachedMovieCredits(5700, null), false);
+  assert.equal(hasReachedMovieCredits(Infinity, 6000), false);
+
   const reconcile = html.match(/^function reconcileCompletedMovies\(\)\s*\{[\s\S]*?^\}/m)?.[0];
   assert.ok(reconcile, 'Saved playback reconciliation was not found');
   const films = [{path:'credits'}, {path:'before'}, {path:'episode', libraryKind:'tv'}, {path:'unknown'}];
@@ -39,7 +47,7 @@ const vm = require('node:vm');
   }]));
   let writes = 0;
   vm.runInNewContext(reconcile + '\nreconcileCompletedMovies(); reconcileCompletedMovies();', {
-    films, saved:savedProgress, tvEpisode:film => film.libraryKind==='tv',
+    films, saved:savedProgress, hasReachedMovieCredits, tvEpisode:film => film.libraryKind==='tv',
     localStorage:{setItem:() => { writes++; }}
   });
   assert.equal(savedProgress.credits.watched, true);

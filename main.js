@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const net = require('node:net');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
+const { hasReachedMovieCredits } = require('./playback-progress');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
 const model = 'qwen2.5:7b';
@@ -398,7 +399,7 @@ function observePlayback(proc, pipe, webContents, filmPath, markBeforeCredits) {
           if (event.name === 'time-pos') position = event.data;
           if (event.name === 'duration') duration = event.data;
           if (!ended && !reachedCredits) {
-            if (markBeforeCredits && position >= 15 && duration > 0 && duration - position <= 300) {
+            if (markBeforeCredits && hasReachedMovieCredits(position, duration)) {
               reachedCredits = true;
               report(true);
             } else if (Date.now() - lastSent >= 8000) report();

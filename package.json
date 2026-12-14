@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.74",
+  "version": "0.24.75",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -20,6 +20,7 @@
     },
     "files": [
       "main.js",
+      "playback-progress.js",
       "cinema-player.lua",
       "preload.js",
       "index.html",
