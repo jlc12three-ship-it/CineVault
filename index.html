@@ -41,8 +41,12 @@ body.home .tvShelf .rail{block-size:185px}
 .tvEpisode small{margin-left:auto;color:var(--theme-accent,#d2b88c)}
 .libraryLocation{margin:10px 0;display:grid;gap:6px}.libraryLocationPath{display:flex;align-items:center;justify-content:space-between;gap:6px}.libraryLocationPath span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.libraryLocation button{justify-self:start;font-size:12px}
 
-.hero>.kidsModeButton{position:absolute;z-index:6;right:20px;bottom:22px;padding:9px 15px;border:1px solid #d2b88c80;border-radius:999px;background:#141119e8;color:#f4e8d7}
-.kidsModeButton[aria-pressed=true]{background:#dec39b;color:#201818}
+.kidsModeButton{display:inline-flex;align-items:center;gap:12px;padding:11px 20px 11px 11px;min-height:62px;border:1px solid #d2b88c92;border-radius:18px;background:#1b1723ed;color:#f6dfb4;font-size:16px;font-weight:700;box-shadow:0 6px 26px #0008}
+.kidsModeButton .kidsModeIcon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;background:#d2b88c26}
+.kidsModeButton svg{width:28px;height:28px}
+.kidsModeButton[aria-pressed=true]{background:#efd1a0;color:#241a20}
+.kidsModeButton[aria-pressed=true] .kidsModeIcon{background:#241a201a}
+.kidsModeButton:focus-visible{outline:2px solid #ffe5a2;outline-offset:3px}
 .hero.kidsEmpty{min-height:210px;padding:30px}
 .filmEdit[hidden],#kidsExit[hidden]{display:none}
 
@@ -265,10 +269,10 @@ body.home .shelf .rail .tile:hover .poster img { transform:none; }
 .continueActions button{font-size:11px;padding:4px 6px}
 body.home #continueWatching .rail{block-size:calc(var(--card-height) + 125px)}
 </style><style>
-body.home .hero>.kidsModeButton{bottom:112px;right:clamp(12px,2.2vw,30px);z-index:25;padding:10px 16px;font-weight:650;letter-spacing:.01em;background:#17131de8;border-color:#ddbc825e;box-shadow:0 4px 18px #0007;pointer-events:auto}
-body.home .hero>.kidsModeButton[aria-pressed=true]{background:#efd1a0;color:#1b1520}
-body.home .hero>.kidsModeButton:hover,body.home .hero>.kidsModeButton:focus-visible{border-color:#f4d59b}
-body.home .hero.kidsEmpty>.kidsModeButton{bottom:32px}
+body.home .hero>.kidsModeButton{position:absolute;z-index:30;top:clamp(12px,2.2vw,30px);right:clamp(12px,2.2vw,30px);pointer-events:auto}
+body.home .hero>.kidsModeButton:hover{border-color:#f4d59b}
+body.home .hero.kidsEmpty{padding-top:95px}
+@media(max-width:560px){.kidsModeButton{padding:8px 12px 8px 8px;gap:8px;min-height:52px;font-size:14px}.kidsModeButton .kidsModeIcon{width:34px;height:34px}}
 body.home .homeRoulette{width:100%;max-width:none;min-height:100px;display:grid;grid-template-columns:auto 1fr auto;padding:20px clamp(17px,4vw,52px);background:radial-gradient(ellipse at 16% 80%,#66404d88,transparent 56%),linear-gradient(110deg,#302031,#17121d);border-color:#d5ac6f80}
 #cinemaLaunch .projectorFrame{color:#d2b88c;width:clamp(170px,29vw,420px);position:relative;animation:projectorCatch .48s ease-out both}
 .projectorFrame svg{display:block;width:100%;filter:drop-shadow(0 0 25px #d2b88c55)}
@@ -436,7 +440,7 @@ function visibleInKidsMode(film){
   return ratings.length>0&&ratings.every(rating=>['G','PG','PG-13'].includes(rating));
 }
 function kidsControl(){
-  return `<button class="kidsModeButton" type="button" aria-pressed="${kidsMode}" onclick="toggleKidsMode()">${kidsMode?'Kids Mode on · Exit':'Kids Mode'}</button>`;
+  return `<button class="kidsModeButton" type="button" aria-pressed="${kidsMode}" onclick="toggleKidsMode()"><span class="kidsModeIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0"/><circle cx="9" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r=".8" fill="currentColor" stroke="none"/></svg></span><span>${kidsMode?'Exit Kids Mode':'Kids Mode'}</span></button>`;
 }
 function toggleKidsMode(){
   kidsMode=!kidsMode;
