@@ -530,6 +530,54 @@ async function loadPlayerLogo(logoPath) {
   }
 }
 
+const posterColourCache = new Map();
+
+async function samplePosterColour(posterPath) {
+  if (posterColourCache.has(posterPath)) return posterColourCache.get(posterPath);
+  try {
+    const response = await electronNet.fetch('https://image.tmdb.org/t/p/w92' + posterPath, {
+      redirect: 'error', signal: AbortSignal.timeout(3500)
+    });
+    if (!response.ok || !response.body) return null;
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of response.body) {
+      length += chunk.length;
+      if (length > 256 * 1024) return null;
+      chunks.push(chunk);
+    }
+    const image = nativeImage.createFromBuffer(Buffer.concat(chunks));
+    if (image.isEmpty()) return null;
+    const pixels = image.resize({ width: 12, height: 12 }).toBitmap();
+    const sums = [0, 0, 0];
+    let alpha = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      sums[0] += pixels[offset + 2];
+      sums[1] += pixels[offset + 1];
+      sums[2] += pixels[offset];
+      alpha += pixels[offset + 3];
+    }
+    if (!alpha) return null;
+    const colour = sums.map(total => Math.min(255, Math.round(total * 255 / alpha)));
+    if (posterColourCache.size >= 96) posterColourCache.delete(posterColourCache.keys().next().value);
+    posterColourCache.set(posterPath, colour);
+    return colour;
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.handle('poster-colours', async (event, paths) => {
+  if (event.sender !== window?.webContents || !Array.isArray(paths)) return [];
+  const posters = [...new Set(paths.slice(0, 24))].filter(value =>
+    typeof value === 'string' && /^\/[a-zA-Z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(value));
+  const colours = [];
+  for (let index = 0; index < posters.length; index += 6) {
+    colours.push(...(await Promise.all(posters.slice(index,index+6).map(samplePosterColour))).filter(Boolean));
+  }
+  return colours;
+});
+
 ipcMain.handle('warm-playback-logo', async (event, logoPath) => {
   if (event.sender !== window?.webContents) return;
   await getPlayerLogo(logoPath);

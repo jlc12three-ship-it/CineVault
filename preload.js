@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('desktop', {
   probeFilm: file => ipcRenderer.invoke('probe-film', file),
   play: (file, resumeAt, presentation) => ipcRenderer.invoke('play', file, resumeAt, presentation),
   warmPlaybackLogo: logo => ipcRenderer.invoke('warm-playback-logo', logo),
+  posterColours: paths => ipcRenderer.invoke('poster-colours', paths),
   playbackPreview: file => ipcRenderer.invoke('playback-preview', file),
   onPlaybackPreview: callback => ipcRenderer.on('playback-preview-saved', (_event, file) => callback(file)),
   onPlaybackReturnHome: callback => ipcRenderer.on('playback-return-home', () => callback()),
