@@ -25,7 +25,7 @@ const vm = require('node:vm');
     observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
-    movieBackdrop: () => '/backdrop.jpg', art: () => '', shuffle: items => items, image: path => path,
+    hasWideFilmArtwork: () => true, movieBackdrop: () => '/backdrop.jpg', art: () => '', shuffle: items => items, image: path => path,
     logo: film => film.title, arrangeHomeShelves: () => [], shelf: () => ''
   });
   assert.match(content.innerHTML, /Test Film/);
