@@ -306,7 +306,12 @@ body.home .tvShelf .rail .tvWide{flex:0 0 clamp(260px,28vw,405px);aspect-ratio:1
 .tvMatchResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0;max-height:48vh;overflow:auto}
 .tvMatchResults button{display:grid;align-content:start;gap:6px;white-space:normal}
 .tvMatchResults img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:5px}
-</style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
+</style><style>
+#appReel:not([hidden]){display:grid;position:fixed;inset:0;z-index:99999;place-items:center;background:#090709;color:#d2b88c;overflow:hidden;animation:appReelFade 2.15s linear both}
+#appReel svg{width:min(50vh,40vw,420px);animation:appReelSlide 1.05s cubic-bezier(.42,0,.58,1) both}
+@keyframes appReelSlide{from{transform:translateY(82vh)}to{transform:translateY(0)}}
+@keyframes appReelFade{0%,65.12%{opacity:1;pointer-events:auto}100%{opacity:0;pointer-events:none}}
+</style></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){const entry={...state(i),[k]:v};if(k==='watched'&&v){entry.watchlistAt=null;entry.upNext=false;}saved[films[i].path]=entry;try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
   return (movie.id&&savedArt?.movieId===movie.id&&savedArt[kind])||movie[kind]||'';
@@ -425,11 +430,15 @@ function visibleInKidsMode(film){
   if(film.libraryKind==='misc'||tvEpisode(film))return false;
   const movie=md(film);
   if(movie.adult===true)return false;
-  const au=classification(film).toUpperCase().trim();
-  if(au&&au!=='M')return ['G','PG'].includes(au);
-  const releases=(movie.release_dates?.results||[]).find(item=>item.iso_3166_1==='US')?.release_dates||[];
-  const ratings=releases.map(item=>String(item.certification||'').toUpperCase().trim()).filter(Boolean);
-  return ratings.length>0&&ratings.every(rating=>['G','PG','PG-13'].includes(rating));
+  const genres=genresOf(film);
+  if(!genres.some(genre=>['Family','Animation'].includes(genre))||
+    genres.some(genre=>['War','Horror','Thriller','Crime'].includes(genre)))return false;
+  const releases=movie.release_dates?.results||[];
+  const ratings=country=>releases.filter(item=>item.iso_3166_1===country)
+    .flatMap(item=>item.release_dates||[]).map(item=>String(item.certification||'').toUpperCase().trim()).filter(Boolean);
+  const australian=ratings('AU');
+  const known=australian.length?australian:ratings('US');
+  return known.length>0&&known.every(rating=>['G','PG'].includes(rating));
 }
 function kidsControl(){
   return `<button class="kidsModeButton" type="button" aria-pressed="${kidsMode}" onclick="toggleKidsMode()"><span class="kidsModeIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0"/><circle cx="9" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r=".8" fill="currentColor" stroke="none"/></svg></span><span>${kidsMode?'Exit Kids Mode':'Kids Mode'}</span></button>`;
@@ -1458,7 +1467,7 @@ function render(){
   if(page==='Collections'){legacyRender();c.insertAdjacentHTML('beforeend',Object.entries(custom).map(([name,paths])=>`<h2>${esc(name)}</h2>${tiles(all.filter(x=>paths.includes(x.f.path)))}`).join(''));return
   }
   const pool=all.filter(x=>filmArtwork(x.f,'backdrop_path')),x=shuffle(pool,1)[0]||all[0];if(!x){
-    if(kidsMode){renderNavigation();c.innerHTML='<div class="hero kidsEmpty"><h2>No eligible films</h2><p>Kids Mode shows films with a suitable age rating.</p>'+kidsControl()+'</div>';return;}
+    if(kidsMode){renderNavigation();c.innerHTML='<div class="hero kidsEmpty"><h2>No eligible films</h2><p>Kids Mode shows G and PG family films and animation.</p>'+kidsControl()+'</div>';return;}
     if(!films.some(tvEpisode)){legacyRender();c.insertAdjacentHTML('beforeend',kidsControl());return;}
     renderNavigation();
     c.innerHTML=kidsControl()+'<div id="homeTV"></div>';
@@ -2290,7 +2299,17 @@ body[data-theme] .tile:hover .poster { outline-color:var(--theme-accent); }
 document.addEventListener('close',event=>{
   if(event.target.id!=='driveChangesDialog'&&driveChanges&&!$('driveChangesDialog').open)setTimeout(()=>showDriveChanges(true),0);
 },true);
-if (window.desktop) startDesktop();
+if (window.desktop) {
+  const startupReel=$('appReel');
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    startupReel.hidden=false;
+    startupReel.addEventListener('animationend',event=>{
+      if(event.target===startupReel)startupReel.hidden=true;
+    });
+    setTimeout(()=>{startupReel.hidden=true;},2400);
+  }
+  startDesktop();
+}
 else (async()=>{try{let list=await dbGet('films');if(Array.isArray(list))films.splice(0,films.length,...list);rootHandle=await dbGet('root');render();if(window.desktop&&localStorage.getItem('cvNativeRoot')){await scanDrive();return;}if(rootHandle){if(await rootHandle.queryPermission({mode:'read'})==='granted')await scanDrive();else {go('Settings');driveStatus('Click Scan for changes to reconnect folder permission.')}}}catch(e){render()}})();
 </script><script>
 (() => {
