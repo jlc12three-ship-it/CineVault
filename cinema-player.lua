@@ -6,6 +6,40 @@ local ready, input_enabled = false, false
 local hits, last_frame = {}, ""
 local gold, white, ink = "8CB8D2", "EEEFF7", "1B1516"
 
+local logo_path = os.getenv("CINEVAULT_LOGO")
+local logo_width = tonumber(os.getenv("CINEVAULT_LOGO_WIDTH"))
+local logo_height = tonumber(os.getenv("CINEVAULT_LOGO_HEIGHT"))
+local capture_path = os.getenv("CINEVAULT_CAPTURE")
+local logo_geometry
+
+local function show_logo(scale, width, height)
+    if not logo_path or not logo_width or not logo_height then return false end
+    local factor = math.min(182 * scale / logo_width, 43 * scale / logo_height)
+    local dw = math.max(1, math.floor(logo_width * factor))
+    local dh = math.max(1, math.floor(logo_height * factor))
+    local x = width - math.floor(55 * scale) - dw
+    local y = math.floor(13 * scale)
+    local geometry = table.concat({x, y, dw, dh}, ":")
+    if logo_geometry == geometry then return true end
+    if mp.commandv("overlay-add", 1, x, y, logo_path, 0, "bgra",
+        logo_width, logo_height, logo_width * 4, dw, dh) then
+        logo_geometry = geometry
+        return true
+    end
+    return false
+end
+
+local function save_frame()
+    if not capture_path or capture_path == "" or intro or pending_intro or
+        mp.get_property_number("time-pos", 0) < 15 or not mp.get_property_native("video-params") then return end
+    mp.commandv("screenshot-to-file", capture_path, "video")
+end
+
+local function return_home()
+    save_frame()
+    mp.commandv("quit", 7)
+end
+
 local function rect(x, y, w, h, color, alpha)
     return string.format([=[{\an7\pos(%d,%d)\p1\bord0\shad0\1c&H%s&\alpha&H%02X&}m 0 0 l %d 0 %d %d 0 %d{\p0}]=],
         math.floor(x), math.floor(y), color, alpha or 0, math.floor(w), math.floor(w), math.floor(h), math.floor(h))
@@ -24,6 +58,7 @@ local icons = {
     forward = "m 21 3 l 17 5 b 11 1 2 4 2 12 b 2 18 9 23 15 21 b 18 20 21 17 21 13 l 19 13 b 19 16 17 18 15 19 b 10 21 5 17 5 12 b 5 7 12 3 17 7 l 14 10 21 10",
     volume = "m 3 9 l 7 9 13 4 13 20 7 15 3 15 m 15 7 b 20 9 20 15 15 17 l 15 15 b 18 14 18 10 15 9 m 17 3 b 25 7 25 17 17 21 l 17 19 b 22 16 22 8 17 5",
     mute = "m 3 9 l 7 9 13 4 13 20 7 15 3 15 m 16 8 l 18 8 20 10 22 8 24 8 24 10 22 12 24 14 24 16 22 16 20 14 18 16 16 16 16 14 18 12 16 10",
+    captions = "m 3 4 l 21 4 21 20 3 20 m 5 6 l 5 18 19 18 19 6 m 7 10 l 11 10 11 12 7 12 m 13 10 l 17 10 17 12 13 12 m 7 14 l 15 14 15 16 7 16",
     info = "m 11 4 l 14 4 14 7 11 7 m 11 10 l 14 10 14 20 11 20",
     expand = "m 3 3 l 10 3 10 6 6 6 6 10 3 10 m 14 3 l 21 3 21 10 18 10 18 6 14 6 m 3 14 l 6 14 6 18 10 18 10 21 3 21 m 18 14 l 21 14 21 21 14 21 14 18 18 18",
     shrink = "m 7 3 l 10 3 10 10 3 10 3 7 7 7 m 14 3 l 17 3 17 7 21 7 21 10 14 10 m 3 14 l 10 14 10 21 7 21 7 17 3 17 m 14 14 l 21 14 21 17 17 17 17 21 14 21",
@@ -68,6 +103,10 @@ local function render()
     end
     local visible = mouse.hover and (now - last_move < 2.4 or y >= h - 76) or mp.get_property_bool("pause", false)
     local parts = {}
+    if (intro or not visible) and logo_geometry then
+        mp.commandv("overlay-remove", 1)
+        logo_geometry = nil
+    end
     hits = {}
     if intro then
         local elapsed = now - intro_start
@@ -100,16 +139,31 @@ local function render()
         for i=0,15 do
             parts[#parts+1]=rect(0,h-80+i*5,w,5,ink,249-i*12)
         end
-        local stroke=hovering_track and 4 or 2
+        local stroke=hovering_track and 3 or 2
         parts[#parts+1]=rect(left,track-math.floor(stroke/2),right-left,stroke,white,170)
         if progress>1 then parts[#parts+1]=rect(left,track-math.floor(stroke/2),progress,stroke,gold) end
+        if duration>0 then
+            local previous_marker=left
+            for _,chapter in ipairs(mp.get_property_native("chapter-list", {})) do
+                if type(chapter.time)=="number" and chapter.time>0 and chapter.time<duration then
+                    local marker=left+(right-left)*chapter.time/duration
+                    if marker-previous_marker>=5 then
+                        parts[#parts+1]=rect(marker,track-7,1,6,gold,marker<=left+progress and 45 or 120)
+                        previous_marker=marker
+                    end
+                end
+            end
+        end
         parts[#parts+1]=badge(left+progress,track,hovering_track and 4 or 3,gold)
         if duration>0 then
             hits[#hits+1]={left,track-10,right,track+10,function(mouse_x)
                 mp.commandv("seek",tostring((mouse_x-left)/(right-left)*100),"absolute-percent+keyframes")
             end}
             if hovering_track then
-                parts[#parts+1]=text(math.min(right-23,math.max(left+23,x)),track-16,clock((x-left)/(right-left)*duration),11,white,5)
+                local label=clock((x-left)/(right-left)*duration)
+                local center=math.min(right-30,math.max(left+30,x))
+                parts[#parts+1]=rect(center-29,track-34,58,19,ink,18)
+                parts[#parts+1]=text(center,track-24,label,11,gold,5)
             end
         end
         local function button(cx,cy,name,label,action,primary)
@@ -131,11 +185,15 @@ local function render()
         button(left+37,line,"back","Back 10 seconds",function() mp.commandv("seek","-10","relative+keyframes") end)
         button(left+62,line,"forward","Forward 10 seconds",function() mp.commandv("seek","10","relative+keyframes") end)
         parts[#parts+1]=text(left+81,line,clock(position).." / "..clock(duration),11,white,4)
-        button(right-61,line,muted and "mute" or "volume",muted and "Unmute" or "Mute",function() mp.commandv("cycle","mute") end)
+        button(right-86,line,muted and "mute" or "volume",muted and "Unmute" or "Mute",function() mp.commandv("cycle","mute") end)
+        button(right-61,line,"captions","Toggle subtitles",function() mp.commandv("cycle","sub-visibility") end)
         button(right-36,line,"info","File info",function() mp.commandv("script-binding","stats/display-stats-toggle") end)
         button(right-11,line,fullscreen and "shrink" or "expand",fullscreen and "Exit fullscreen" or "Fullscreen",function() mp.commandv("cycle","fullscreen") end)
-        button(right-11,19,"close","Close player",function() mp.commandv("quit") end)
-        parts[#parts+1]=text(left,19,mp.get_property("media-title","CineVault"),12,white,4)
+        button(right-11,20,"close","Return to Home",return_home)
+        if not show_logo(scale,width,height) then
+            local title=mp.get_property("media-title","CineVault"):gsub("%.[%w]+$","")
+            parts[#parts+1]=text(right-33,20,title,14,gold,6)
+        end
     end
     local interactive = false
     for _, hit in ipairs(hits) do
@@ -166,5 +224,12 @@ mp.register_event("file-loaded",function()
     ready=true
     pending_intro=mp.get_property("options/vo","")~="null"
     render()
+end)
+mp.add_forced_key_binding("ESC", "cinevault-return-home", return_home)
+mp.add_forced_key_binding("MBTN_LEFT_DBL", "cinevault-double-click-home", function()
+    if not input_enabled then return_home() end
+end)
+mp.observe_property("pause", "bool", function(_, paused)
+    if ready and paused then save_frame() end
 end)
 mp.add_periodic_timer(.033,render)

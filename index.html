@@ -201,8 +201,15 @@ body.home .hero { margin-bottom:-87px; }
 .trailerStage .trailerFrame { display:block; height:100%; border-radius:8px; }
 .trailerStage .trailerFrame[hidden] { display:none; }
 @media(max-width:700px){#modal .galleryFilm .detail{grid-template-columns:1fr}#modal .galleryFilm .marqueeCopy{padding-right:0}}
-#modal[open] { animation:filmFadeIn .23s ease-out; transform:none; }
-#modal[open].closing { animation:filmFadeOut .23s ease-in forwards; transform:none; }
+#modal[open] { animation:cinemaDetailsIn .55s cubic-bezier(.2,.72,.22,1) both; }
+#modal[open].closing { animation:cinemaDetailsOut .42s cubic-bezier(.45,0,.7,.38) both; }
+#modal[open]::backdrop{animation:cinemaBackdropIn .55s ease both}
+#modal[open].closing::backdrop{animation:cinemaBackdropOut .42s ease both}
+@keyframes cinemaDetailsIn{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes cinemaDetailsOut{from{opacity:1;transform:none}to{opacity:0;transform:translateY(12px) scale(.985)}}
+@keyframes cinemaBackdropIn{from{opacity:0}to{opacity:1}}
+@keyframes cinemaBackdropOut{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){#modal[open]::backdrop,#modal[open].closing::backdrop{animation:none}}
 #modal:has(.galleryFilm),#modal:has(.trailerHeading) { border:2px solid #b99558a8; }
 .filmTraceRing { position:absolute; inset:0; width:100%; height:100%; z-index:5; pointer-events:none; opacity:0; }
 .filmTraceRing rect { x:1px; y:1px; width:calc(100% - 2px); height:calc(100% - 2px); rx:15px; fill:none; stroke:#f7cf85; stroke-width:2px; stroke-linecap:round; stroke-dasharray:16 84; }
@@ -351,8 +358,10 @@ body.home #continueWatching{margin-bottom:28px}
 body.home #continueWatching .rail{height:auto;min-height:0;padding:3px 0 6px}
 body.home #continueWatching .continueCard{position:relative;flex:0 0 clamp(185px,19vw,315px);min-width:0}
 .continueCard .continuePoster{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:2.55;border:1px solid #d2b88c40;border-radius:9px;padding:0;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#3d3342,#211d25)}
-.continuePoster img{position:absolute;width:100%;height:100%;object-fit:cover}
-.continuePoster.portraitFallback img{object-fit:contain}
+.continuePoster .continueStill{position:absolute;width:100%;height:100%;object-fit:cover}
+.continuePoster .continueLogo{position:absolute;z-index:1;inset:auto auto 9% 4%;width:45%;height:44%;object-fit:contain;object-position:bottom left;filter:drop-shadow(0 2px 5px #000)}
+.continuePoster:is(:hover,:focus-visible) .continueLogo{opacity:.3}
+.continuePoster.portraitFallback .continueStill{object-fit:contain}
 .continuePlay{display:grid;place-items:center;width:42px;height:42px;z-index:1;opacity:0;transform:scale(.86);transition:opacity .2s,transform .2s;border:1px solid #e4c68c;border-radius:50%;color:#f6d99d;background:#16131ae8}
 .continuePlay svg{width:23px;height:23px}
 .continuePoster:is(:hover,:focus-visible) .continuePlay{opacity:1;transform:none}
@@ -947,6 +956,7 @@ function continueWatchingCard({f,i,episode}){
   const match=episode&&storedTVArtwork(episode.key);
   const backdrop=episode?image(match?.backdrop_path,'w780'):movieBackdrop(f,'w780');
   const portrait=episode?image(match?.poster_path):image(art(f));
+  const titleArtwork=image(episode?match?.logo_path:filmArtwork(f,'logo_path'),'w300');
   const name=episode?episode.show:titleOf(f);
   const title=esc(name);
   const episodeLabel=episode?.episode?` · S${String(episode.season).padStart(2,'0')}E${String(episode.episode).padStart(2,'0')}`:'';
@@ -955,7 +965,8 @@ function continueWatchingCard({f,i,episode}){
     : `<small>${Math.floor(position/60)} min watched</small>`;
   return `<article class="tile continueCard">
     <button type="button" class="continuePoster ${backdrop?'':'portraitFallback'}" onclick="watchFilm(${i})" aria-label="Resume ${title}${esc(episodeLabel)}">
-      ${backdrop||portrait?`<img src="${backdrop||portrait}" alt="" loading="lazy" decoding="async">`:''}
+      <img class="continueStill" data-preview-index="${i}" ${backdrop||portrait?`src="${backdrop||portrait}"`:'hidden'} alt="" loading="lazy" decoding="async">
+      ${titleArtwork?`<img class="continueLogo" src="${titleArtwork}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}
       <span class="continuePlay" aria-hidden="true">${rouletteIcon('play')}</span>
     </button>
     <button type="button" class="continueRemove" onclick="removePlaybackProgress(${i})" aria-label="Remove ${title}${esc(episodeLabel)} from Continue Watching">×</button>
@@ -1003,7 +1014,27 @@ function refreshContinueWatching(){
   shelf.hidden=!entries.length;
   const rail=shelf.querySelector('.rail');
   if(rail)rail.scrollLeft=previousOffset;
+  refreshPlaybackPreviews();
 }
+function refreshPlaybackPreviews(onlyFile){
+  if(!window.desktop?.playbackPreview)return;
+  for(const picture of document.querySelectorAll('#continueWatching [data-preview-index]')){
+    const film=films[Number(picture.dataset.previewIndex)];
+    if(!film||(onlyFile&&film.path!==onlyFile))continue;
+    void window.desktop.playbackPreview(film.path).then(frame=>{
+      if(!frame||!picture.isConnected)return;
+      picture.parentElement.classList.remove('portraitFallback');
+      picture.src=frame;
+      picture.hidden=false;
+    }).catch(()=>{});
+  }
+}
+window.desktop?.onPlaybackPreview?.(refreshPlaybackPreviews);
+window.desktop?.onPlaybackReturnHome?.(()=>{
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  navigateLibrary('Home');
+  window.scrollTo(0,0);
+});
 function removePlaybackProgress(i){
   set(i,'progress',null);
   refreshContinueWatching();
@@ -1063,7 +1094,12 @@ async function launchCinema(film,position){
   if(cinemaLaunchPending)return {alreadyLaunching:true};
   cinemaLaunchPending=true;
   try{
-    return await window.desktop.play(film.path,position);
+    const episode=tvEpisode(film);
+    const series=episode&&storedTVArtwork(episode.key);
+    return await window.desktop.play(film.path,position,{
+      title:episode?episode.show:titleOf(film),
+      logo:episode?series?.logo_path:filmArtwork(film,'logo_path')
+    });
   }finally{
     cinemaLaunchPending=false;
   }
@@ -1781,7 +1817,7 @@ function closeFilm(){
   modal.classList.add('closing');
   const finish=()=>{modal.close();modal.classList.remove('closing');};
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)finish();
-  else setTimeout(finish,230);
+  else setTimeout(finish,420);
 }
 const movieBackdropCache=new Map();
 function movieBackdrop(f,size='w1280'){return image(filmArtwork(f,'backdrop_path'),size);}

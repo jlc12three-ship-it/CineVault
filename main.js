@@ -1,9 +1,9 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const net = require('node:net');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
@@ -471,7 +471,46 @@ function playerPresentationOptions(scriptPath) {
   ];
 }
 
-ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
+function playbackPreviewPath(file) {
+  const hash = createHash('sha256').update(file.toLowerCase()).digest('hex');
+  return path.join(app.getPath('userData'), 'playback-previews', hash + '.jpg');
+}
+
+ipcMain.handle('playback-preview', async (_event, file) => {
+  if (typeof file !== 'string' || !rootForFile(file)) return null;
+  const preview = nativeImage.createFromPath(playbackPreviewPath(file));
+  return preview.isEmpty() ? null : 'data:image/jpeg;base64,' + preview.toJPEG(80).toString('base64');
+});
+
+async function preparePlayerLogo(logoPath, folder) {
+  if (typeof logoPath !== 'string' || !/^\/[a-zA-Z0-9_.-]+\.png$/i.test(logoPath)) return {};
+  try {
+    const response = await fetch('https://image.tmdb.org/t/p/w500' + logoPath, {
+      redirect: 'error', signal: AbortSignal.timeout(900)
+    });
+    if (!response.ok || !response.body) return {};
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of response.body) {
+      length += chunk.length;
+      if (length > 2 * 1024 * 1024) return {};
+      chunks.push(chunk);
+    }
+    const image = nativeImage.createFromBuffer(Buffer.concat(chunks));
+    if (image.isEmpty()) return {};
+    const size = image.getSize();
+    const ratio = Math.min(1, 480 / size.width, 160 / size.height);
+    const logo = image.resize({ width: Math.max(1, Math.round(size.width * ratio)) });
+    const { width, height } = logo.getSize();
+    const bitmapPath = path.join(folder, 'title.bgra');
+    await fs.writeFile(bitmapPath, logo.toBitmap({ scaleFactor: 1 }));
+    return { CINEVAULT_LOGO: bitmapPath, CINEVAULT_LOGO_WIDTH: String(width), CINEVAULT_LOGO_HEIGHT: String(height) };
+  } catch {
+    return {};
+  }
+}
+
+ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   const root = typeof requestedPath === 'string' && rootForFile(requestedPath);
   if (!root) return { status: 'folder' };
   let file;
@@ -488,10 +527,37 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
   const pipe = '\\\\.\\pipe\\cinevault-' + randomUUID();
   const resume = Number.isFinite(resumeAt) && resumeAt >= 15 ? ['--start=' + Math.floor(resumeAt)] : [];
   const scriptPath = await prepareCinemaScript();
+  const workspace = scriptPath ? await fs.mkdtemp(path.join(app.getPath('temp'), 'cinevault-play-')).catch(() => null) : null;
+  const capture = workspace ? path.join(workspace, 'preview.jpg') : '';
+  const artwork = workspace ? await preparePlayerLogo(presentation?.logo, workspace) : {};
+  const title = typeof presentation?.title === 'string' ? presentation.title.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 160) : '';
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe,
-    ...playerPresentationOptions(scriptPath), ...resume, '--', file
-  ], { stdio: 'ignore', windowsHide: true });
+    ...playerPresentationOptions(scriptPath), ...resume,
+    ...(title ? ['--force-media-title=' + title] : []),
+    '--screenshot-format=jpg', '--', file
+  ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, ...artwork, CINEVAULT_CAPTURE: capture } });
+  proc.once('error', () => {
+    if (workspace) void fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
+  });
+  proc.once('exit', async code => {
+    if (workspace) {
+      try {
+        const still = nativeImage.createFromPath(capture);
+        if (!still.isEmpty()) {
+          const destination = playbackPreviewPath(requestedPath);
+          await fs.mkdir(path.dirname(destination), { recursive: true });
+          await fs.writeFile(destination, still.resize({ width: 640 }).toJPEG(84));
+          if (!event.sender.isDestroyed()) event.sender.send('playback-preview-saved', requestedPath);
+        }
+      } catch { /* Artwork is optional. */ }
+      await fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
+    }
+    if (code === 7 && !event.sender.isDestroyed()) {
+      event.sender.send('playback-return-home');
+      if (event.sender === window?.webContents) window.focus();
+    }
+  });
   if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath);
   const failed = await new Promise(resolve => {
     const timer = setTimeout(() => finish(false), 1200);
@@ -500,7 +566,7 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt) => {
       proc.removeListener('exit', onExit);
       resolve(result);
     }
-    function onExit(code) { finish(code !== 0); }
+    function onExit(code) { finish(code !== 0 && code !== 7); }
     proc.once('exit', onExit);
     proc.once('error', () => finish(true));
   });
