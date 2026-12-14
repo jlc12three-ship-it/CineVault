@@ -16,8 +16,8 @@ local track_menu, track_page = nil, 1
 local observed_audio = {}
 local kids_intro = os.getenv("CINEVAULT_KIDS") == "1"
 local resuming = os.getenv("CINEVAULT_RESUME") == "1"
-local intro_duration = resuming and 3 or 2.55
-local intro_fade = .9
+local intro_duration = resuming and 3.9 or 3.65
+local intro_fade = 1.25
 
 local function show_logo(scale)
     if not logo_path or logo_path == "" then return false end
@@ -214,14 +214,14 @@ local function render()
     hits = {}
     if intro then
         local elapsed = now - intro_start
-        local rise = math.min(1, elapsed / .6)
+        local rise = math.min(1, elapsed / .95)
         local fade = math.max(0, math.min(1, (elapsed-(intro_duration-intro_fade))/intro_fade))
         local blend = rise*rise*(3-2*rise) * (1-fade*fade*(3-2*fade))
         if elapsed < intro_duration then
             local logo_alpha = math.floor(255*(1-blend))
             parts[#parts+1] = rect(0, 0, w, h, kids_intro and "423351" or "090709", logo_alpha)
-            local step = math.min(1, elapsed/1.4)
-            local travel = .12 * (1 - step^3*(10-15*step+6*step^2))
+            local step = math.min(1, elapsed/1.85)
+            local travel = .095 * (1 - step^3*(10-15*step+6*step^2))
             local size = 2.28
             local logo_color = gold
             if kids_intro then

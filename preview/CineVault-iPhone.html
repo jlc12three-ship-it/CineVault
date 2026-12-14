@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>CineVault · iPhone Preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;background:radial-gradient(ellipse at 50% 5%,#30251d,#111015 65%);color:#f7eedc;font:1rem/1.5 system-ui,sans-serif}
+body.kids-vault{background:radial-gradient(ellipse at 50% 5%,#544263,#19172b 70%)}
+main{width:min(100% - 36px,520px);margin:auto;padding:max(32px,env(safe-area-inset-top)) 0 32px}
+.brand{display:flex;align-items:center;gap:12px;font:1.35rem Georgia,serif}
+.brand img{width:36px;height:36px}
+h1{font:clamp(2.3rem,9vw,4rem)/1.02 Georgia,serif;margin:36px 0 14px}
+p{color:#ded1ba;margin:8px 0 22px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+button{min-height:46px;padding:9px 15px;background:#26212b;color:inherit;border:1px solid #766347;border-radius:10px;font:600 .95rem system-ui;cursor:pointer}
+.primary{background:#efd198;color:#201710}
+#player{width:min(100% - 24px,720px);max-height:92svh;padding:16px;background:#111015;color:inherit;border:1px solid #766347;border-radius:16px}
+#player::backdrop{background:#08060cdd}
+#player header{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+#title{overflow-wrap:anywhere}
+video{display:block;width:100%;max-height:66svh;background:black;border-radius:8px}
+#playerStatus{margin:8px 0 0}
+#modePass{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#111015;color:#f0d6a1;overflow:hidden}
+#modePass[open]{display:grid;place-items:center}
+#modePass::backdrop{background:transparent}
+#modePass[data-mode="kids"]{background:radial-gradient(ellipse at 50% 44%,#493747,#18172b 68%);color:#ffe4be}
+.modePassCard{position:relative;display:grid;justify-items:center;gap:22.4px;width:min(420px,78vw);padding:50.4px 36.4px;font:600 1.96rem/1.2 system-ui,sans-serif;text-align:center}
+.modePassLogoWindow{--pass-logo:min(470.4px,68vmin);position:relative;width:var(--pass-logo);height:var(--pass-logo);overflow:clip;overflow-clip-margin:12px;z-index:1}
+.modePassReel{position:absolute;inset:0 0 auto;display:grid;transform:translateY(-33.333%)}
+.modePassReel img{display:block;width:var(--pass-logo);height:var(--pass-logo);object-fit:contain}
+#modePass[data-mode="kids"] .modePassReel img:first-child{visibility:hidden}
+.modePassCard #modePassLabel{position:relative;z-index:1}
+.modePassSparkles{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(985.6px,94vw,145vh);height:auto;fill:#ffdaa1;pointer-events:none}
+#modePass:not([data-mode="kids"]) .modePassSparkles{display:none}
+</style></head><body><main>
+<div class="brand"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI1NiIgdmlld0JveD0iMCAwIDEyMCAxMjAiPjxyZWN0IHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjMiLz48cGF0aCBkPSJNMzYgMzUgTDYwIDg1IEw4NCAzNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cmVjdCB4PSIxNyIgeT0iMjQiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9IjE3IiB5PSI0NSIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iMTciIHk9IjY2IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSIxNyIgeT0iODciIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSIyNCIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iOTQiIHk9IjQ1IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSI5NCIgeT0iNjYiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSI4NyIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PC9zdmc+" alt="">CineVault</div>
+<h1>Your cinema, on iPhone.</h1>
+<p>Try both Vault modes and play a video from Files. Choose an H.264 MP4 with AAC audio for the best chance of playback.</p>
+<div class="actions">
+<button id="openVideo" class="primary" type="button">Open a video</button>
+<button id="modeToggle" type="button" aria-pressed="false">Kids Mode</button>
+</div>
+<input id="videoFile" type="file" accept="video/*" hidden>
+</main>
+<dialog id="modePass" aria-labelledby="modePassLabel"><div class="modePassCard"><svg class="modePassSparkles" viewBox="0 0 350 230" preserveAspectRatio="none" aria-hidden="true"><path d="M29 35l5 12 12 5-12 5-5 12-5-12-12-5 12-5zm287 131 4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><circle cx="298" cy="34" r="4"/><circle cx="52" cy="197" r="3"/><path d="M85 33l3 8 8 3-8 3-3 8-3-8-8-3 8-3zm171 144 4 8 8 4-8 3-4 9-3-9-9-3 9-4zm61-105 3 7 7 3-7 3-3 7-3-7-7-3 7-3zM30 128l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><circle cx="118" cy="198" r="3"/><circle cx="236" cy="23" r="4"/></svg><div class="modePassLogoWindow" aria-hidden="true"><div class="modePassReel"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI1NiIgdmlld0JveD0iMCAwIDEyMCAxMjAiPjxyZWN0IHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjMiLz48cGF0aCBkPSJNMzYgMzUgTDYwIDg1IEw4NCAzNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cmVjdCB4PSIxNyIgeT0iMjQiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9IjE3IiB5PSI0NSIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iMTciIHk9IjY2IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSIxNyIgeT0iODciIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSIyNCIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iOTQiIHk9IjQ1IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSI5NCIgeT0iNjYiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSI4NyIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PC9zdmc+" alt=""><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI1NiIgdmlld0JveD0iMCAwIDEyMCAxMjAiPjxyZWN0IHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjMiLz48cGF0aCBkPSJNMzYgMzUgTDYwIDg1IEw4NCAzNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cmVjdCB4PSIxNyIgeT0iMjQiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9IjE3IiB5PSI0NSIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iMTciIHk9IjY2IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSIxNyIgeT0iODciIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSIyNCIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iOTQiIHk9IjQ1IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSI5NCIgeT0iNjYiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSI4NyIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PC9zdmc+" alt=""><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI1NiIgdmlld0JveD0iMCAwIDEyMCAxMjAiPjxyZWN0IHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjMiLz48cGF0aCBkPSJNMzYgMzUgTDYwIDg1IEw4NCAzNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDJCODhDIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cmVjdCB4PSIxNyIgeT0iMjQiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9IjE3IiB5PSI0NSIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iMTciIHk9IjY2IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSIxNyIgeT0iODciIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSIyNCIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PHJlY3QgeD0iOTQiIHk9IjQ1IiB3aWR0aD0iOSIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiNEMkI4OEMiLz48cmVjdCB4PSI5NCIgeT0iNjYiIHdpZHRoPSI5IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI0QyQjg4QyIvPjxyZWN0IHg9Ijk0IiB5PSI4NyIgd2lkdGg9IjkiIGhlaWdodD0iMTAiIHJ4PSIyIiBmaWxsPSIjRDJCODhDIi8+PC9zdmc+" alt=""></div></div><span id="modePassLabel"></span></div></dialog>
+<dialog id="player" aria-labelledby="title">
+<header><button id="closePlayer" type="button">Back</button><strong id="title"></strong></header>
+<video controls playsinline></video><p id="playerStatus" role="status" hidden></p>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+let kidsMode=false;
+async function toggleKidsMode(){
+  const pass=$('modePass');
+  if(pass.open)return;
+  const next=!kidsMode;
+  function switchLibrary(){
+    kidsMode=next;
+    document.body.classList.toggle('kids-vault',kidsMode);
+    $('modeToggle').textContent=kidsMode?'Exit Kids Mode':'Kids Mode';
+    $('modeToggle').setAttribute('aria-pressed',String(kidsMode));
+  }
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!pass.animate){
+    switchLibrary();
+  }else{
+    pass.dataset.mode=next?'kids':'regular';
+    $('modePassLabel').textContent=next?'Kids Vault':'CineVault';
+    pass.showModal();
+    const reel=pass.querySelector('.modePassReel');
+    const sparks=pass.querySelector('.modePassSparkles');
+    try{
+      if(next){
+        reel.animate([{transform:'translateY(-32%) scale(.94)',opacity:0},{transform:'translateY(-33.333%) scale(1)',opacity:1}],
+          {duration:1600,easing:'cubic-bezier(.25,.1,.25,1)'});
+        sparks.animate([{opacity:0},{opacity:.88,offset:.7},{opacity:1}],{duration:1750,easing:'ease-in-out'});
+      }else{
+        reel.animate([{transform:'translateY(-100%)'},{transform:'translateY(-33.333%)'}],
+          {duration:1450,easing:'cubic-bezier(.3,.05,.2,1)'});
+      }
+      await pass.animate([{opacity:0},{opacity:1}],{duration:next?950:850,easing:'ease-in-out',fill:'both'}).finished;
+      switchLibrary();
+      await new Promise(resolve=>setTimeout(resolve,next?1050:900));
+      await pass.animate([{opacity:1},{opacity:0}],{duration:next?1100:1000,easing:'ease-in-out',fill:'both'}).finished;
+    }finally{
+      for(const animation of pass.getAnimations())animation.cancel();
+      pass.close();
+    }
+  }
+  $('modeToggle').focus({preventScroll:true});
+}
+$('modePass').addEventListener('cancel',event=>event.preventDefault());
+
+$('modeToggle').addEventListener('click',toggleKidsMode);
+const player=$('player');
+const video=player.querySelector('video');
+let videoUrl;
+$('openVideo').addEventListener('click',()=>$('videoFile').click());
+$('closePlayer').addEventListener('click',()=>player.close());
+$('videoFile').addEventListener('change',event=>{
+  const file=event.target.files[0];
+  if(!file)return;
+  event.target.value='';
+  videoUrl=URL.createObjectURL(file);
+  $('title').textContent=file.name;
+  $('playerStatus').hidden=true;
+  video.src=videoUrl;
+  player.showModal();
+});
+video.addEventListener('error',()=>{
+  $('playerStatus').textContent='This video could not be played. Try an H.264/AAC MP4.';
+  $('playerStatus').hidden=false;
+});
+player.addEventListener('close',()=>{
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  if(videoUrl)URL.revokeObjectURL(videoUrl);
+  videoUrl=undefined;
+});
+</script></body></html>
