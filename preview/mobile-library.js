@@ -37,12 +37,16 @@
   const search = $('search');
   const grid = $('catalogue-grid');
   const featured = $('featured');
+  const heroStage = $('hero-stage');
+  const heroControls = $('hero-controls');
   const pair = $('pair');
   let catalogue = [];
   let view = 'home';
   let limit = 36;
   let featureIndex = 0;
   let features = [];
+  let heroPaused = false;
+  let lastFeatureChange = 0;
   let shows = new Map();
   let layoutPreference = '';
   let progressRecords = {};
@@ -332,21 +336,52 @@
     header.className = 'shelf-heading';
     const heading = document.createElement('h2');
     heading.textContent = title;
-    header.append(heading);
+    const actions = document.createElement('div');
+    header.append(heading, actions);
     if (browse) {
       const all = document.createElement('button');
       all.className = 'shelf-more';
       all.textContent = 'View all ›';
       all.setAttribute('aria-label', 'View all ' + title);
       all.onclick = browse;
-      header.append(all);
+      actions.append(all);
     }
     const row = document.createElement('div');
     row.className = 'grid';
     row.append(...items.slice(0, 16).map(item => card(item, landscape, resume)));
+    const controls = document.createElement('div');
+    controls.className = 'rail-controls';
+    controls.hidden = true;
+    const previous = document.createElement('button');
+    const next = document.createElement('button');
+    previous.textContent = '‹';
+    next.textContent = '›';
+    previous.setAttribute('aria-label', 'Previous titles in ' + title);
+    next.setAttribute('aria-label', 'More titles in ' + title);
+    controls.append(previous, next);
+    actions.append(controls);
+    const updateControls = () => {
+      const end = row.scrollWidth - row.clientWidth;
+      controls.hidden = end <= 3;
+      previous.setAttribute('aria-disabled', String(row.scrollLeft <= 3));
+      next.setAttribute('aria-disabled', String(row.scrollLeft >= end - 3));
+    };
+    const scroll = direction => {
+      const distance = direction * row.clientWidth * .8;
+      if (row.scrollBy) row.scrollBy({ left: distance, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+      else row.scrollLeft += distance;
+    };
+    previous.onclick = () => scroll(-1);
+    next.onclick = () => scroll(1);
+    row.addEventListener('scroll', updateControls, { passive: true });
+    section.addEventListener('measurecarousel', updateControls);
     section.append(header, row);
     target.append(section);
+    requestAnimationFrame(updateControls);
   }
+  const measureCarousels = () => document.querySelectorAll('.shelf').forEach(section =>
+    section.dispatchEvent(new Event('measurecarousel')));
+  window.addEventListener('resize', measureCarousels);
 
   function renderContinueShelf() {
     const target = $('continue-shelf');
@@ -361,7 +396,7 @@
     }
   }
 
-  function renderFeature() {
+  function renderFeature(direction = 1) {
     const item = features[featureIndex];
     if (!item) return;
     const content = document.createElement('div');
@@ -388,14 +423,65 @@
     info.onclick = () => showTitle(item);
     actions.append(watch, info);
     content.append(title, label, actions);
-    featured.replaceChildren();
+    const frame = document.createElement('div');
+    frame.className = 'hero-frame current';
+    if (direction < 0) frame.dataset.direction = 'previous';
     if (item.backdrop || item.poster) {
       const image = artwork(item.backdrop || item.poster, 'hero-art', 'w1280');
       image.onerror = () => image.remove();
-      featured.append(image);
+      frame.append(image);
     }
-    featured.append(content);
+    frame.append(content);
+    const outgoing = heroStage.querySelector('.current');
+    heroStage.replaceChildren();
+    if (outgoing && !reducedMotion.matches) {
+      outgoing.className = 'hero-frame outgoing';
+      outgoing.setAttribute('aria-hidden', 'true');
+      outgoing.setAttribute('inert', '');
+      outgoing.querySelectorAll('button').forEach(button => { button.tabIndex = -1; button.disabled = true; });
+      heroStage.append(outgoing);
+      setTimeout(() => outgoing.remove(), 800);
+    }
+    heroStage.append(frame);
+    heroControls.hidden = features.length < 2;
+    $('hero-position').textContent = (featureIndex + 1) + ' / ' + features.length;
+    lastFeatureChange = Date.now();
+    if (features.length > 1) {
+      const next = features[(featureIndex + 1) % features.length];
+      if (next.backdrop || next.poster) artwork(next.backdrop || next.poster, 'hero-art', 'w1280');
+    }
   }
+
+  function moveFeature(direction) {
+    if (features.length < 2) return;
+    const actionFocused = heroStage.contains(document.activeElement);
+    featureIndex = (featureIndex + direction + features.length) % features.length;
+    renderFeature(direction);
+    if (actionFocused) $('hero-next').focus({ preventScroll: true });
+  }
+  $('hero-previous').onclick = () => moveFeature(-1);
+  $('hero-next').onclick = () => moveFeature(1);
+  $('hero-pause').onclick = () => {
+    heroPaused = !heroPaused;
+    featured.classList.toggle('is-paused', heroPaused);
+    $('hero-pause').textContent = heroPaused ? '▶︎' : 'Ⅱ';
+    $('hero-pause').setAttribute('aria-label', heroPaused ? 'Play featured films' : 'Pause featured films');
+    lastFeatureChange = Date.now();
+  };
+  let swipeStart;
+  heroStage.addEventListener('touchstart', event => {
+    const touch = event.touches[0];
+    swipeStart = event.touches.length === 1 ? [touch.clientX, touch.clientY] : null;
+  }, { passive: true });
+  heroStage.addEventListener('touchend', event => {
+    if (!swipeStart) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - swipeStart[0];
+    const dy = touch.clientY - swipeStart[1];
+    swipeStart = null;
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) moveFeature(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  heroStage.addEventListener('touchcancel', () => { swipeStart = null; });
 
   function render() {
     const home = view === 'home';
@@ -411,7 +497,7 @@
     const filters = $('genre-filters');
     filters.hidden = view !== 'movie' || !allGenres.length;
     if (home) {
-      if (!featured.childElementCount) renderFeature();
+      if (!heroStage.childElementCount) renderFeature();
       if (!shelves.childElementCount) {
         const movies = catalogue.filter(item => item.kind === 'movie');
         const ranked = movies.filter(item => item.rating).sort((a, b) => b.rating - a.rating);
@@ -423,6 +509,7 @@
           false, shelves, false, () => changeView('movie', label, true));
       }
       $('catalogue-message').textContent = catalogue.length ? '' : 'Your PC library is empty.';
+      requestAnimationFrame(measureCarousels);
       return;
     }
 
@@ -469,12 +556,11 @@
   };
 
   setInterval(() => {
-    if (view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches ||
-        featured.contains(document.activeElement) || details.open || player.open ||
+    if (view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches || heroPaused ||
+        Date.now() - lastFeatureChange < 8500 || featured.contains(document.activeElement) || details.open || player.open ||
         featured.getBoundingClientRect().bottom < 150) return;
-    featureIndex = (featureIndex + 1) % features.length;
-    renderFeature();
-  }, 8500);
+    moveFeature(1);
+  }, 750);
 
   const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const remoteKeys = { 13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight',
@@ -535,7 +621,7 @@
       return;
     }
     if (tv && !modal && insideNav && key === 'ArrowRight') {
-      const target = view === 'home' && !featured.hidden ? featured.querySelector('button') :
+      const target = view === 'home' && !featured.hidden ? heroStage.querySelector('.current button') :
         view === 'search' ? search : view === 'movie' && !$('genre-filters').hidden
           ? $('genre-filters').querySelector('[aria-pressed="true"]') : grid.querySelector('button');
       if (target) remoteFocus(target);
