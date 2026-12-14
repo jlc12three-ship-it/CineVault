@@ -114,8 +114,8 @@ aside .nav button.active::before { content:''; position:absolute; left:0; width:
 aside .bottom { padding:10px 0 0; border-top:1px solid #b89a5b28; }
 body.home .hero { margin-bottom:-87px; }
 .heroCopy { bottom:23%; }
-.heroCopy h1 { font-size:clamp(36px,4.8vw,77px); }
-.heroCopy .titleLogo { width:auto; max-width:min(100%,504px); max-height:192px; }
+.heroCopy h1 { font-size:clamp(46.8px,6.24vw,100.1px); }
+.heroCopy .titleLogo { width:auto; max-width:min(100%,655.2px); max-height:249.6px; }
 .heroActions { margin-top:40px; }
 .shelfHead h2 { margin:0 0 13px; }
 .shelfHead button { display:flex; align-items:center; gap:11px; background:transparent; border:0; padding:0 0 0 10px; border-left:2px solid #d2b88c; border-radius:0; color:inherit; font:inherit; }
@@ -255,8 +255,9 @@ body.home .shelf .rail .tile:hover .poster { transform:none; }
 body.home .shelf .rail .tile:hover .poster img { transform:none; }
 
 </style><style>
-body.home .hero>.kidsModeButton{position:absolute;z-index:30;top:clamp(12px,2.2vw,30px);right:clamp(12px,2.2vw,30px);pointer-events:auto}
-body.home .hero>.kidsModeButton:hover{border-color:#f4d59b}
+body.home .kidsModeButton{position:fixed;z-index:36;top:clamp(12px,2.2vw,30px);right:clamp(12px,2.2vw,30px);pointer-events:auto}
+html.desktop-shell body.home .kidsModeButton{top:calc(44px + clamp(12px,2.2vw,30px))}
+body.home .kidsModeButton:hover{border-color:#f4d59b}
 body.home .hero.kidsEmpty{padding-top:95px}
 @media(max-width:560px){.kidsModeButton{padding:8px 12px 8px 8px;gap:8px;min-height:52px;font-size:14px}.kidsModeButton .kidsModeIcon{width:34px;height:34px}}
 #appPrompt:has(.rouletteRoom){transition:width .62s cubic-bezier(.17,.82,.24,1)}
@@ -316,7 +317,8 @@ aside{width:var(--sidebar-width);overflow-y:auto}
 main{margin-left:var(--sidebar-width)}
 aside .brand img{display:block;width:50.4px;height:50.4px;margin:0 auto 8px}
 @media(max-width:700px){aside .brand img{width:27.3px;height:27.3px}}
-#sidebarToggle{position:fixed;z-index:35;left:clamp(16px,2vw,30px);bottom:clamp(16px,2vw,30px);display:grid;place-items:center;width:56px;height:56px;padding:0;border:1px solid #e1bf88a8;border-radius:14px;background:#211b27;color:#ffe0aa;box-shadow:0 4px 18px #08060ab3}
+#sidebarToggle{position:fixed;z-index:35;left:0;bottom:14px;display:grid;place-items:center;width:48px;height:52px;padding:0;border:1px solid #e1bf8873;border-left:0;border-radius:0 10px 10px 0;background:#211b27;color:#ffe0aa}
+html:not(.sidebar-hidden) #sidebarToggle{left:clamp(6px,1.1vw,16px);bottom:12px;border:1px solid #e1bf8848;border-radius:8px;background:#ffffff08}
 #sidebarToggle svg{width:26px;height:26px}
 #sidebarToggle:is(:hover,:focus-visible){background:#403044;border-color:#ffe0aa}
 #sidebarToggle:focus-visible{outline:2px solid #ffe0aa;outline-offset:3px}
@@ -946,6 +948,18 @@ async function commitDriveChanges(changes,candidates){
 }
 async function scanDrive(){if(window.desktop)return scanDesktopLibrary();try{if(!rootHandle)throw Error('Choose your Films folder first.');if(running)throw Error('Stop metadata matching before scanning files.');pending=null;if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission not granted. No changes made.');let found=[],handles=new Map();async function walk(h,parts=[]){for await(let [name,item] of h.entries()){if(item.kind==='directory')await walk(item,[...parts,name]);else if(/\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i.test(name)){let path=[rootHandle.name==='Films'?'D:':'Local:',rootHandle.name,...parts,name].join('\\');found.push({path,title:name.replace(/\.[^.]+$/,''),format:name.split('.').pop().toUpperCase()});handles.set(path,item)}}}await walk(rootHandle);fileHandles=handles;let old=new Set(films.map(f=>f.path)),now=new Set(found.map(f=>f.path));pending={found,add:found.filter(f=>!old.has(f.path)),remove:films.filter(f=>!now.has(f.path))};if(!pending.add.length&&!pending.remove.length){driveStatus('No changes found.');if(token)scanMeta();return}if(localStorage.getItem('cvAutoSync')==='yes'&&found.length){await applyChanges();return}if(page!=='Settings')go('Settings');$('changes').innerHTML=`<h3>${pending.add.length} additions · ${pending.remove.length} missing files</h3><p>Review before applying. Missing files are removed from the catalogue only.</p><details><summary>Added files</summary>${pending.add.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><details><summary>Missing files</summary>${pending.remove.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><button onclick="applyChanges()">Apply catalogue changes</button> <button onclick="pending=null;$('changes').innerHTML=''">Cancel</button>`}catch(e){driveStatus(e.message);notify(e.message)}}
 async function applyChanges(){if(!pending)return;films.splice(0,films.length,...pending.found);pending=null;await dbPut('films',films);render();driveStatus('Catalogue updated.');if(token)scanMeta()}
+function reconcileCompletedMovies(){
+  let changed=false;
+  for(const film of films){
+    const entry=saved[film.path],progress=entry?.progress;
+    if(!progress||film.libraryKind==='misc'||tvEpisode(film))continue;
+    const {position,duration}=progress;
+    if(!Number.isFinite(position)||position<15||!Number.isFinite(duration)||duration<=0||duration-position>300)continue;
+    saved[film.path]={...entry,watched:true,progress:null,watchlistAt:null,upNext:false};
+    changed=true;
+  }
+  if(changed)try{localStorage.setItem('cv35',JSON.stringify(saved));}catch{}
+}
 function resumePosition(film){
   const position=saved[film.path]?.progress?.position;
   return window.desktop?.onPlaybackProgress&&Number.isFinite(position)&&position>=15?position:0;
@@ -1054,8 +1068,10 @@ window.desktop?.onPlaybackProgress?.(progress=>{
     updateStateUI(i);
     refreshWatchlist();
   }
-  if(final){
+  if(complete||final){
     refreshContinueWatching();
+  }
+  if(final){
     if(tvEpisode(films[i])){
       if(page==='TV Shows')renderTV();
       else renderHomeTV();
@@ -1098,7 +1114,9 @@ async function launchCinema(film,position){
     const series=episode&&storedTVArtwork(episode.key);
     return await window.desktop.play(film.path,position,{
       title:episode?episode.show:titleOf(film),
-      logo:episode?series?.logo_path:filmArtwork(film,'logo_path')
+      logo:episode?series?.logo_path:filmArtwork(film,'logo_path'),
+      kids:kidsMode,
+      movie:!episode&&film.libraryKind!=='misc'
     });
   }finally{
     cinemaLaunchPending=false;
@@ -1405,6 +1423,7 @@ function arrangeHomeShelves(all){
   return categories.flatMap(category=>{
     const wide=widescreenShelf(category);
     const entries=all.filter(({f,i})=>category.test(f,i)&&(wide?hasWideFilmArtwork(f):Boolean(art(f))));
+    if(entries.length<=8)return [];
     const ranked=entries.sort((a,b)=>Number(shown.has(a.f.path))-Number(shown.has(b.f.path))||
       (md(b.f).vote_average||0)-(md(a.f).vote_average||0)||titleOf(a.f).localeCompare(titleOf(b.f)));
     const visible=ranked.slice(0,24);
@@ -1656,7 +1675,7 @@ function tvCard(series,wide=false,episode=null){
     <small title="${esc(genres)}">${esc(genres||'Genre unavailable')}</small><small>${esc(facts)}</small></span></button>`;
 }
 function tvShelf(title,entries,wide){
-  if(!entries.length)return '';
+  if(entries.length<=8)return '';
   return `<section class="shelf tvShelf ${wide?'tvLandscapeShelf':'tvPortraitShelf'}"><div class="shelfHead"><h2>${title}</h2></div><div class="rail">${entries.map(({show,episode})=>tvCard(show,wide,episode)).join('')}</div></section>`;
 }
 function renderHomeTV(){
@@ -1732,6 +1751,7 @@ function observeFilmResults(grid,sentinel,results){
   nextPage.observe(sentinel);
 }
 function render(){
+  reconcileCompletedMovies();
   clearTimeout(searchRenderTimer);
   clearInterval(heroTimer);
   observer?.disconnect();
@@ -1778,7 +1798,7 @@ function render(){
   }
   const pool=all.filter(({f})=>hasWideFilmArtwork(f)),feature=shuffle(pool,1)[0];
   if(!all.length&&!films.some(tvEpisode)){
-    if(kidsMode){renderNavigation();c.innerHTML='<div class="hero kidsEmpty"><h2>No eligible films</h2><p>Kids Mode shows G and PG family films and animation.</p>'+kidsControl()+'</div>';return;}
+    if(kidsMode){renderNavigation();c.innerHTML=kidsControl()+'<div class="hero kidsEmpty"><h2>No eligible films</h2><p>Kids Mode shows G and PG family films and animation.</p></div>';return;}
     if(!films.length){legacyRender();c.insertAdjacentHTML('beforeend',kidsControl());return;}
   }
   renderNavigation();
@@ -1786,14 +1806,14 @@ function render(){
   const categories=arrangeHomeShelves(all);
   const firstShelves=categories.slice(0,2).map(shelf).join('');
   const otherShelves=categories.slice(2).map((category,index)=>shelf(category,index+2)).join('');
-  c.innerHTML=`${feature?`<div class="hero"><div class="heroLayer visible">${heroHTML(feature)}</div>${kidsControl()}</div>`:kidsControl()}<div class="shelves"><section class="shelf" id="continueWatching" hidden></section><section class="shelf" id="watchlistShelf" hidden></section>${firstShelves}<div id="homeTV"></div><div id="homeTVCollections"></div>${otherShelves}</div>`;
+  c.innerHTML=`${kidsControl()}${feature?`<div class="hero"><div class="heroLayer visible">${heroHTML(feature)}</div></div>`:''}<div class="shelves"><section class="shelf" id="continueWatching" hidden></section><section class="shelf" id="watchlistShelf" hidden></section>${firstShelves}<div id="homeTV"></div><div id="homeTVCollections"></div>${otherShelves}</div>`;
   refreshContinueWatching();
   refreshWatchlist();
   renderHomeTV();
   if(feature)heroTimer=setInterval(rotateHero,8000);
 }
 function addCollection(i){showPrompt('Add to collection','Choose an existing collection or create a new one.',Object.keys(custom),name=>{name=name.trim();if(!name)return;if(!Object.hasOwn(custom,name))Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});if(!custom[name].includes(films[i].path))custom[name].push(films[i].path);localStorage.setItem('cvCollections',JSON.stringify(custom));updateStateUI(i);});}
-function openFilm(i){if(!visibleInKidsMode(films[i]))return;selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=movieBackdrop(f),posterFallback=image(art(f),'w342');const layers=[backdrop,posterFallback].filter(Boolean).map(url=>"url('"+url+"')").join(',');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${layers?` style="background-image:${layers}"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button id="collectionAction" aria-label="Add to collection" aria-pressed="${Object.values(custom).some(paths=>paths.includes(f.path))}" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ ${resumePosition(f)?'Resume · '+Math.floor(resumePosition(f)/60)+' min':'Watch movie'}</button> ${kidsMode?'':`<button onclick="watchTrailer(${i})">▷ Watch trailer</button>`}${resumePosition(f)?`<button onclick="watchFilm(${i},true)">Start over</button><button onclick="removePlaybackProgress(${i})">Remove from Continue Watching</button>`:''}</div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit" ${kidsMode?'hidden':''}><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button data-poster-picker="${i}" onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter"><span id="filmOriginFlags" class="filmOriginFlags">${filmOriginFlags(m)}</span>${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
+function openFilm(i){if(!visibleInKidsMode(films[i]))return;selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=movieBackdrop(f),posterFallback=image(art(f),'w342');const layers=[backdrop,posterFallback].filter(Boolean).map(url=>"url('"+url+"')").join(',');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${layers?` style="background-image:${layers}"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button id="collectionAction" aria-label="Add to collection" aria-pressed="${Object.values(custom).some(paths=>paths.includes(f.path))}" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ ${resumePosition(f)?'Resume · '+Math.floor(resumePosition(f)/60)+' min':'Watch movie'}</button> ${kidsMode?'':`<button onclick="watchTrailer(${i})">▷ Watch trailer</button>`}</div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit" ${kidsMode?'hidden':''}><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button data-poster-picker="${i}" onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter"><span id="filmOriginFlags" class="filmOriginFlags">${filmOriginFlags(m)}</span>${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
   const modal=$('modal');
   modal.showModal();
   traceFilmBorder(false);

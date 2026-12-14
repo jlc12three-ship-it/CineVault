@@ -11,13 +11,14 @@ local logo_width = tonumber(os.getenv("CINEVAULT_LOGO_WIDTH"))
 local logo_height = tonumber(os.getenv("CINEVAULT_LOGO_HEIGHT"))
 local capture_path = os.getenv("CINEVAULT_CAPTURE")
 local logo_geometry
+local kids_intro = os.getenv("CINEVAULT_KIDS") == "1"
 
 local function show_logo(scale, width, height)
     if not logo_path or not logo_width or not logo_height then return false end
-    local factor = math.min(182 * scale / logo_width, 43 * scale / logo_height)
+    local factor = math.min(216 * scale / logo_width, 57 * scale / logo_height)
     local dw = math.max(1, math.floor(logo_width * factor))
     local dh = math.max(1, math.floor(logo_height * factor))
-    local x = width - math.floor(55 * scale) - dw
+    local x = math.floor(22 * scale)
     local y = math.floor(13 * scale)
     local geometry = table.concat({x, y, dw, dh}, ":")
     if logo_geometry == geometry then return true end
@@ -74,6 +75,11 @@ local function badge(x,y,r,color,alpha)
         math.floor(x-r),math.floor(y-r),color,alpha or 0,r,r+k,2*r,r-k,2*r,r,2*r,r+k,r+k,2*r,r,2*r,r-k,2*r,r+k,r,r-k,r-k,r)
 end
 
+local function sparkle(x, y, size, color, alpha)
+    return string.format([=[{\an7\pos(%d,%d)\fscx%d\fscy%d\p1\bord0\shad0\1c&H%s&\alpha&H%02X&}m 12 0 l 15 9 24 12 15 15 12 24 9 15 0 12 9 9{\p0}]=],
+        math.floor(x-size/2), math.floor(y-size/2), math.floor(size*100/24), math.floor(size*100/24), color, alpha)
+end
+
 local function clock(seconds)
     local time = math.max(0, math.floor(seconds or 0))
     local hours = math.floor(time / 3600)
@@ -112,18 +118,32 @@ local function render()
         local elapsed = now - intro_start
         local fade = math.max(0, math.min(1, (elapsed - 1.40) / .75))
         if elapsed < 2.15 then
-            parts[#parts+1] = rect(0, 0, w, h, "090709", math.floor(255*fade))
+            local logo_alpha = math.floor(255*fade)
+            parts[#parts+1] = rect(0, 0, w, h, kids_intro and "392448" or "090709", logo_alpha)
             local step = math.min(1, elapsed/1.05)
             local travel = 1 - step^3*(10-15*step+6*step^2)
             local size = 2.28
+            local logo_color = gold
+            if kids_intro then
+                size = 2.35 + .24 * math.sin(step * math.pi)
+                logo_color = "A2D9FF"
+                travel = .29 * travel - .045 * math.sin(step * math.pi)
+                local colors = {"B4B5FF", "E7C4AD", "BCC6FB", "A2D9FF"}
+                for i=1,12 do
+                    local angle = i * math.pi / 6 + .35 * step
+                    local radius = (90 + (i % 3)*26) * (.45 + .65*step)
+                    local pulse = 13 + (i % 3)*7 + 4*math.sin(elapsed*6 + i)
+                    parts[#parts+1] = sparkle(w/2 + math.cos(angle)*radius*1.45,
+                        h/2 + math.sin(angle)*radius, pulse, colors[i % 4 + 1], logo_alpha)
+                end
+            end
             local px = math.floor(w/2-60*size)
             local py = math.floor(h/2-60*size + .82*h*travel)
-            local logo_alpha = math.floor(255*fade)
             parts[#parts+1] = string.format([=[{\an7\pos(%d,%d)\fscx%d\fscy%d\bord0\shad0\1c&H%s&\alpha&H%02X&\p1}m 27 29 l 39 29 60 77 81 29 93 29 65 94 55 94{\p0}]=],
-                px, py, math.floor(size*100), math.floor(size*100), gold, logo_alpha)
+                px, py, math.floor(size*100), math.floor(size*100), logo_color, logo_alpha)
             for i=0,3 do
-                parts[#parts+1]=rect(px+7*size,py+(24+i*21)*size,8*size,9*size,gold,logo_alpha)
-                parts[#parts+1]=rect(px+105*size,py+(24+i*21)*size,8*size,9*size,gold,logo_alpha)
+                parts[#parts+1]=rect(px+7*size,py+(24+i*21)*size,8*size,9*size,logo_color,logo_alpha)
+                parts[#parts+1]=rect(px+105*size,py+(24+i*21)*size,8*size,9*size,logo_color,logo_alpha)
             end
         else
             intro = false
@@ -192,7 +212,7 @@ local function render()
         button(right-11,20,"close","Return to Home",return_home)
         if not show_logo(scale,width,height) then
             local title=mp.get_property("media-title","CineVault"):gsub("%.[%w]+$","")
-            parts[#parts+1]=text(right-33,20,title,14,gold,6)
+            parts[#parts+1]=text(left,20,title,15,gold,4)
         end
     end
     local interactive = false

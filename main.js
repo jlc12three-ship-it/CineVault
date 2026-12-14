@@ -369,8 +369,8 @@ ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
 
 const playbackSessions = new Map();
 
-function observePlayback(proc, pipe, webContents, filmPath) {
-  let socket, retry, stopped = false, attempts = 0, position, duration, lastSent = 0, ended = false;
+function observePlayback(proc, pipe, webContents, filmPath, markBeforeCredits) {
+  let socket, retry, stopped = false, attempts = 0, position, duration, lastSent = 0, ended = false, reachedCredits = false;
   const report = (complete = false, final = false) => {
     if (playbackSessions.get(filmPath) !== proc || webContents.isDestroyed()) return;
     if (!complete && !Number.isFinite(position)) return;
@@ -397,7 +397,12 @@ function observePlayback(proc, pipe, webContents, filmPath) {
         if (event.event === 'property-change' && Number.isFinite(event.data)) {
           if (event.name === 'time-pos') position = event.data;
           if (event.name === 'duration') duration = event.data;
-          if (!ended && Date.now() - lastSent >= 8000) report();
+          if (!ended && !reachedCredits) {
+            if (markBeforeCredits && position >= 15 && duration > 0 && duration - position <= 300) {
+              reachedCredits = true;
+              report(true);
+            } else if (Date.now() - lastSent >= 8000) report();
+          }
         } else if (event.event === 'end-file' && event.reason === 'eof') {
           ended = true;
           report(true, true);
@@ -413,7 +418,7 @@ function observePlayback(proc, pipe, webContents, filmPath) {
     stopped = true;
     clearTimeout(retry);
     socket?.destroy();
-    if (!ended) report(false, true);
+    if (!ended) report(reachedCredits, true);
     if (playbackSessions.get(filmPath) === proc) playbackSessions.delete(filmPath);
   }
   playbackSessions.set(filmPath, proc);
@@ -536,7 +541,7 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
     ...playerPresentationOptions(scriptPath), ...resume,
     ...(title ? ['--force-media-title=' + title] : []),
     '--screenshot-format=jpg', '--', file
-  ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, ...artwork, CINEVAULT_CAPTURE: capture } });
+  ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, ...artwork, CINEVAULT_CAPTURE: capture, CINEVAULT_KIDS: presentation?.kids === true ? "1" : "0" } });
   proc.once('error', () => {
     if (workspace) void fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
   });
@@ -558,7 +563,7 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
       if (event.sender === window?.webContents) window.focus();
     }
   });
-  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath);
+  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath, presentation?.movie === true && root.kind !== "tv" && root.kind !== "misc");
   const failed = await new Promise(resolve => {
     const timer = setTimeout(() => finish(false), 1200);
     function finish(result) {

@@ -22,7 +22,7 @@ const vm = require('node:vm');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
     kidsMode:false, kidsControl: () => '', visibleInKidsMode: () => true, visibleFilmArtwork: () => true, page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroTimer: null,
-    observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
+    observer: null, searchRenderTimer: null, reconcileCompletedMovies() {}, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
     hasWideFilmArtwork: () => true, movieBackdrop: () => '/backdrop.jpg', art: () => '', shuffle: items => items, image: path => path,
@@ -30,6 +30,22 @@ const vm = require('node:vm');
   });
   assert.match(content.innerHTML, /Test Film/);
   assert.match(content.innerHTML, /Watch film/);
+
+  const reconcile = html.match(/^function reconcileCompletedMovies\(\)\s*\{[\s\S]*?^\}/m)?.[0];
+  assert.ok(reconcile, 'Saved playback reconciliation was not found');
+  const films = [{path:'credits'}, {path:'before'}, {path:'episode', libraryKind:'tv'}, {path:'unknown'}];
+  const savedProgress = Object.fromEntries(films.map(film => [film.path, {
+    progress: {position:film.path==='before'?5699:5700,duration:film.path==='unknown'?null:6000}
+  }]));
+  let writes = 0;
+  vm.runInNewContext(reconcile + '\nreconcileCompletedMovies(); reconcileCompletedMovies();', {
+    films, saved:savedProgress, tvEpisode:film => film.libraryKind==='tv',
+    localStorage:{setItem:() => { writes++; }}
+  });
+  assert.equal(savedProgress.credits.watched, true);
+  assert.equal(savedProgress.credits.progress, null);
+  for (const name of ['before','episode','unknown']) assert.ok(savedProgress[name].progress);
+  assert.equal(writes, 1);
 
   const main = fs.readFileSync('main.js', 'utf8');
   const presentationSource = main.match(/^function playerPresentationOptions\(scriptPath\) \{[\s\S]*?^\}/m)?.[0];
