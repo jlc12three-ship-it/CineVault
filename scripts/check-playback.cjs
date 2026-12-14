@@ -15,16 +15,17 @@ const vm = require('node:vm');
   assert.equal(artwork({ path: 'custom', metadata: { id: 12 } }, 'backdrop_path'), '/selected.jpg');
   assert.equal(artwork({ path: 'custom', metadata: { id: 13, backdrop_path: '/new.jpg' } }, 'backdrop_path'), '/new.jpg');
 
-  const hero = html.match(/^function heroHTML\(x\).*$/m)?.[0];
+  const hero = html.match(/^function heroHTML\(x\)\{[\s\S]*?^\}/m)?.[0];
   const renderHome = html.match(/^function render\(\)\{[\s\S]*?^\}/m)?.[0];
+  assert.ok(hero, 'Home hero renderer was not found');
   assert.ok(renderHome, 'Home renderer was not found');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
-    kidsMode:false, kidsControl: () => '', visibleInKidsMode: () => true, page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroDirection: false, heroTimer: null,
+    kidsMode:false, kidsControl: () => '', visibleInKidsMode: () => true, visibleFilmArtwork: () => true, page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroTimer: null,
     observer: null, searchRenderTimer: null, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
-    filmArtwork: () => '/backdrop.jpg', shuffle: items => items, image: path => path,
+    movieBackdrop: () => '/backdrop.jpg', art: () => '', shuffle: items => items, image: path => path,
     logo: film => film.title, arrangeHomeShelves: () => [], shelf: () => ''
   });
   assert.match(content.innerHTML, /Test Film/);
