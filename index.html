@@ -297,6 +297,19 @@ body.home .homeRoulette{width:100%;max-width:none;min-height:100px;display:grid;
 .landscapePoster .wideFilmTitle .titleLogo{max-width:100%;max-height:100%;flex:0 1 auto}
 .landscapePoster.landscapeFallback .wideStill{filter:brightness(.45) blur(3px);object-position:center 34%}
 .landscapePoster::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,#08070a7a,transparent 42%)}
+</style><style>
+.tvGrid{grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:20px}
+.tvGrid .tvCard,.tvShelf .tvCard{position:relative;isolation:isolate;overflow:hidden;min-height:0;padding:13px;justify-content:flex-end}
+.tvGrid .tvCard{aspect-ratio:2/3}
+.tvCard img{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover}
+.tvHasArt::after{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#09070bf5 0%,#100d1490 26%,transparent 65%);pointer-events:none}
+.tvHasArt .tvCardMark{visibility:hidden}.tvCard strong{text-shadow:0 1px 9px #000}
+body.home .tvShelf .rail{block-size:calc(clamp(260px,28vw,405px) * .5625 + 22px)}
+body.home .tvShelf .rail .tvWide{flex:0 0 clamp(260px,28vw,405px);aspect-ratio:16/9}
+#appPrompt:has(.tvArtworkPicker){width:min(760px,94vw)}
+.tvMatchResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0;max-height:48vh;overflow:auto}
+.tvMatchResults button{display:grid;align-content:start;gap:6px;white-space:normal}
+.tvMatchResults img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:5px}
 </style></head><body><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside><div class="brand" style="text-align:center"><svg width="56" height="56" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="12" fill="none" stroke="#D2B88C" stroke-width="3"/><path d="M36 35 L60 85 L84 35" fill="none" stroke="#D2B88C" stroke-width="8" stroke-linejoin="round"/><rect x="17" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="17" y="87" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="24" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="45" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="66" width="9" height="10" rx="2" fill="#D2B88C"/><rect x="94" y="87" width="9" height="10" rx="2" fill="#D2B88C"/></svg><br>CINEVAULT</div><nav class="nav" id="nav"></nav><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="appPrompt"></dialog><dialog id="cinemaLaunch" aria-label="Opening film"><div class="projectorFrame" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){const entry={...state(i),[k]:v};if(k==='watched'&&v){entry.watchlistAt=null;entry.upNext=false;}saved[films[i].path]=entry;try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=saved[f.path]?.artwork;
@@ -1253,35 +1266,138 @@ function openTV(index){
   go('TV Shows');
   window.scrollTo(0,0);
 }
-function tvCard(series){
-  const seasons=new Set(series.episodes.map(episode=>episode.season)).size;
-  return `<button class="tile tvCard" type="button" onclick="openTV(${series.index})"><span class="tvCardMark" aria-hidden="true">▣</span><strong>${esc(series.title)}</strong><small>${seasons} ${seasons===1?'season':'seasons'} · ${series.episodes.length} episodes</small></button>`;
+
+let tvArtwork={};
+try{tvArtwork=JSON.parse(localStorage.getItem('cvTVArtwork')||'{}')||{};}catch{}
+let tvArtworkWorker=false,tvRefresh=0;
+const pendingTVArtwork=new Map();
+function tvLookupTitle(value){
+  const year=value.match(/(?:\s|\()((?:18|19|20)\d\d)\)?$/);
+  return {title:year?value.slice(0,year.index).trim():value,year:year?.[1]||''};
+}
+function exactTVArtwork(show,results){
+  const {title,year}=tvLookupTitle(show.title);
+  const key=value=>String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const normalized=key(title);
+  const candidates=results.filter(item=>!item.adult&&item.id&&
+    [item.name,item.original_name].some(name=>key(name)===normalized)&&
+    (!year||String(item.first_air_date||'').startsWith(year)));
+  return candidates.length===1?candidates[0]:null;
+}
+function storedTVArtwork(key){
+  return Object.hasOwn(tvArtwork,key)?tvArtwork[key]:null;
+}
+function saveTVArtwork(key,item){
+  const value=item?{id:item.id,poster_path:item.poster_path,backdrop_path:item.backdrop_path,
+    name:item.name,first_air_date:item.first_air_date,overview:item.overview}:{checked:Date.now()};
+  const updated={...tvArtwork,[key]:value};
+  localStorage.setItem('cvTVArtwork',JSON.stringify(updated));
+  tvArtwork=updated;
+}
+function scheduleTVArtwork(series){
+  if(!token||kidsMode)return;
+  for(const show of series){
+    const record=storedTVArtwork(show.key);
+    if(!record?.id&&!(Date.now()-record?.checked<7*86400000)&&!pendingTVArtwork.has(show.key)){
+      pendingTVArtwork.set(show.key,show);
+    }
+  }
+  if(tvArtworkWorker||!pendingTVArtwork.size)return;
+  tvArtworkWorker=true;
+  void (async()=>{
+    try{
+      for(const [key,show] of pendingTVArtwork){
+        if(kidsMode||!token)break;
+        const {title,year}=tvLookupTitle(show.title);
+        const response=await api('search/tv',{query:title,include_adult:'false',...(year?{first_air_date_year:year}:{})});
+        if(!storedTVArtwork(key)?.id){
+          const found=exactTVArtwork(show,response.results||[]);
+          saveTVArtwork(key,found);
+          if(found){
+            clearTimeout(tvRefresh);
+            tvRefresh=setTimeout(()=>{
+              if(page==='TV Shows'&&!selectedTVSeries)renderTV();
+              else if(page==='Home')renderHomeTV();
+            },200);
+          }
+        }
+        pendingTVArtwork.delete(key);
+        await new Promise(resolve=>setTimeout(resolve,220));
+      }
+    }catch{
+      // Keep the local TV library usable if artwork lookups are unavailable.
+    }finally{pendingTVArtwork.clear();tvArtworkWorker=false;}
+  })();
+}
+function matchTVArtwork(index){
+  if(kidsMode)return;
+  if(!token){notify('Set up your TMDB connection in Settings before matching TV artwork.');return;}
+  const show=tvSeries().find(series=>series.index===index);
+  if(!show)return;
+  const dialog=$('appPrompt');
+  if(dialog.open)dialog.close();
+  dialog.innerHTML=`<section class="tvArtworkPicker"><h2>Match TV artwork</h2><form class="metadata-controls"><input type="search" aria-label="Series name" value="${esc(tvLookupTitle(show.title).title)}" required><button type="submit">Search</button></form><div class="tvMatchResults" aria-live="polite"></div><button type="button" data-close>Close</button></section>`;
+  const root=dialog.firstElementChild,form=root.querySelector('form'),results=root.querySelector('.tvMatchResults');
+  let request=0;
+  root.querySelector('[data-close]').onclick=()=>dialog.close();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const query=form.querySelector('input').value.trim(),current=++request;
+    if(!query)return;
+    results.textContent='Searching…';
+    try{
+      const response=await api('search/tv',{query,include_adult:'false'});
+      if(request!==current||!root.isConnected||!dialog.open)return;
+      const candidates=(response.results||[]).filter(item=>!item.adult&&item.id).slice(0,12);
+      results.innerHTML=candidates.map((item,i)=>`<button type="button" data-result="${i}">${image(item.poster_path)?`<img src="${image(item.poster_path,'w185')}" alt="">`:''}<span>${esc(item.name)} <small>${esc((item.first_air_date||'').slice(0,4))}</small></span></button>`).join('')||'<p>No shows found.</p>';
+      for(const button of results.querySelectorAll('button'))button.onclick=()=>{
+        try{saveTVArtwork(show.key,candidates[Number(button.dataset.result)]);}
+        catch{results.textContent='Could not save TV artwork.';return;}
+        dialog.close();renderTV();
+      };
+    }catch(error){if(request===current&&root.isConnected)results.textContent=error.message;}
+  };
+  dialog.showModal();
+  form.requestSubmit();
+}
+function tvCard(series,wide=false,episode=null){
+  const seasons=new Set(series.episodes.map(item=>item.season)).size;
+  const match=storedTVArtwork(series.key);
+  const artwork=wide?image(match?.backdrop_path,'w780')||image(match?.poster_path):image(match?.poster_path);
+  const action=episode?'watchFilm('+episode.i+')':'openTV('+series.index+')';
+  const label=episode?episode.label+' · Resume':seasons+' '+(seasons===1?'season':'seasons')+' · '+series.episodes.length+' episodes';
+  return `<button class="tile tvCard${wide?' tvWide':''}${artwork?' tvHasArt':''}" type="button" onclick="${action}">
+    ${artwork?`<img src="${artwork}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('tvHasArt');this.remove()">`:''}
+    <span class="tvCardMark" aria-hidden="true">${episode?'▶':'▣'}</span><strong>${esc(series.title)}</strong><small>${esc(label)}</small></button>`;
 }
 function renderHomeTV(){
   const target=$('homeTV');
   if(!target)return;
   const series=tvSeries();
+  scheduleTVArtwork(series);
   if(!series.length){target.replaceChildren();return;}
   const inProgress=series.flatMap(show=>show.episodes.filter(ep=>resumePosition(films[ep.i])))
     .sort((a,b)=>state(b.i).progress.updatedAt-state(a.i).progress.updatedAt).slice(0,12);
   const heading=title=>`<div class="shelfHead"><h2>${title}</h2><button type="button" onclick="openTV()">Browse TV</button></div>`;
-  const continuation=inProgress.length?`<section class="shelf tvShelf">${heading('Continue Watching TV')}<div class="rail">${inProgress.map(ep=>`<button class="tile tvCard" type="button" onclick="watchFilm(${ep.i})"><span class="tvCardMark" aria-hidden="true">▶</span><strong>${esc(ep.show)}</strong><small>${ep.label} · Resume</small></button>`).join('')}</div></section>`:'';
-  target.innerHTML=continuation+`<section class="shelf tvShelf">${heading('TV Shows')}<div class="rail">${series.slice(0,24).map(tvCard).join('')}</div></section>`;
+  const seriesByKey=new Map(series.map(item=>[item.key,item]));
+  const continuation=inProgress.length?`<section class="shelf tvShelf">${heading('Continue Watching TV')}<div class="rail">${inProgress.map(ep=>tvCard(seriesByKey.get(ep.key),true,ep)).join('')}</div></section>`:'';
+  target.innerHTML=continuation+`<section class="shelf tvShelf">${heading('TV Shows')}<div class="rail">${series.slice(0,24).map(item=>tvCard(item,true)).join('')}</div></section>`;
 }
 function renderTV(){
   const query=$('tvSearch').value.trim();
   const groups=tvSeries(query);
+  if(!query)scheduleTVArtwork(groups);
   const current=query?null:groups.find(series=>series.key===selectedTVSeries);
   $('count').textContent=groups.length+' '+(groups.length===1?'show':'shows');
   const target=$('content');
   if(!current&&!query){
     target.innerHTML='<h2>TV Shows</h2>'+(
-      groups.length?'<div class="grid tvGrid">'+groups.map(tvCard).join('')+'</div>':
+      groups.length?'<div class="grid tvGrid">'+groups.map(item=>tvCard(item)).join('')+'</div>':
       '<p class="muted">Scan a folder containing episodes named like Show.S01E02.mkv or Show.1x02.mp4.</p>');
     return;
   }
   if(!groups.length){target.innerHTML='<h2>TV search</h2><p class="muted">No shows or episodes match.</p>';return;}
-  target.innerHTML=(current?`<button type="button" onclick="openTV()">← All shows</button><h2>${esc(current.title)}</h2>`:'<h2>TV search</h2>')+
+  target.innerHTML=(current?`<button type="button" onclick="openTV()">← All shows</button><h2>${esc(current.title)}</h2><button type="button" onclick="matchTVArtwork(${current.index})">${storedTVArtwork(current.key)?.id?'Change artwork match':'Match artwork'}</button>`:'<h2>TV search</h2>')+
     (current?[current]:groups).map(show=>{
       const seasons=new Map();
       for(const ep of show.episodes.sort((a,b)=>a.season-b.season||a.episode-b.episode)){
