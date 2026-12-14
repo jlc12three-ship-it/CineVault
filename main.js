@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, net: electronNet, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net: electronNet, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
@@ -266,6 +266,34 @@ async function libraryFilmPath(requestedPath) {
   }
   return file;
 }
+
+const mobileStreaming = require('./mobile-streaming').createMobileStreaming(libraryFilmPath);
+
+function verifyMobileSender(event) {
+  if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) {
+    throw Error('Mobile streaming controls are available in CineVault Settings.');
+  }
+}
+
+ipcMain.handle('mobile-stream-status', event => {
+  verifyMobileSender(event);
+  return mobileStreaming.status();
+});
+ipcMain.handle('mobile-stream-start', (event, entries) => {
+  verifyMobileSender(event);
+  if (!Array.isArray(entries)) throw Error('Could not read the CineVault library.');
+  return mobileStreaming.start(entries.filter(entry =>
+    typeof entry?.path === 'string' && filmExtension.test(entry.path) && rootForFile(entry.path)));
+});
+ipcMain.handle('mobile-stream-stop', event => {
+  verifyMobileSender(event);
+  return mobileStreaming.stop();
+});
+ipcMain.handle('mobile-stream-copy', (event, index) => {
+  verifyMobileSender(event);
+  const url = mobileStreaming.status().urls[index];
+  if (url) clipboard.writeText(url);
+});
 
 async function readMovieEvidence(file) {
   const handle = await fs.open(file, 'r');
@@ -720,7 +748,7 @@ else {
     dialog.showErrorBox('CineVault could not start', error.message);
     app.quit();
   });
-  app.on('before-quit', () => ollama?.kill());
+  app.on('before-quit', () => { ollama?.kill(); void mobileStreaming.stop(); });
   app.on('window-all-closed', () => app.quit());
 }
 

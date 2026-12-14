@@ -22,7 +22,15 @@ h1,h2,p{margin:0}h1{max-width:8ch;font:clamp(2.8rem,12vw,4.8rem)/.93 Georgia,ser
 .hero p{margin:14px 0 18px;color:var(--muted)}.primary{background:var(--gold);border-color:transparent;color:#24160f}
 .shelf{margin-top:26px}.section-head{margin-bottom:12px}
 .empty{padding:15px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:.9rem}
-#recent{display:grid;gap:9px}.card{width:100%;min-width:0;gap:12px;text-align:left;padding:12px}
+#recent{display:grid;gap:9px}
+#mobileCatalogue input,#mobileCatalogue select{width:100%;min-width:0;min-height:44px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit}
+.catalogue-filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0}
+.catalogue-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:12px}
+.catalogue-card{display:flex;flex-direction:column;align-items:stretch;gap:7px;text-align:left;padding:0 0 8px;overflow:hidden;min-width:0}
+.catalogue-card img,.catalogue-art{display:grid;place-items:center;width:100%;aspect-ratio:2/3;object-fit:cover;background:linear-gradient(150deg,var(--line),var(--bg));color:var(--gold);font-size:2rem}
+.catalogue-card strong,.catalogue-card small{display:block;margin:0 8px;overflow-wrap:anywhere}
+.catalogue-card small{color:var(--muted)}
+#catalogueMore{margin-top:12px}.card{width:100%;min-width:0;gap:12px;text-align:left;padding:12px}
 .card-mark{flex:none;display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:var(--bg);color:var(--gold)}.card-copy{flex:1;min-width:0;display:grid;gap:3px}
 .card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card small{color:var(--muted)}
 progress{width:100%;height:4px;accent-color:var(--gold)}
@@ -117,7 +125,7 @@ const player=$('player');
 const video=player.querySelector('video');
 const fileInput=$('videoFile');
 const historyKey='cinevault-mobile-recent-v1';
-const files=new Map();
+const mediaSources=new Map();
 let active;
 let videoUrl;
 let recentOnly=false;
@@ -149,11 +157,11 @@ function renderRecent(){
     card.className='card';
     card.innerHTML='<span class="card-mark" aria-hidden="true">▶</span><span class="card-copy"><span class="card-name"></span><small></small><progress max="1" aria-label="Playback progress"></progress></span>';
     card.querySelector('.card-name').textContent=item.name;
-    card.querySelector('small').textContent=files.has(item.id)?'Play video':'Pick the same file to reopen';
+    card.querySelector('small').textContent=mediaSources.has(item.id)?'Play video':'Pick the same file to reopen';
     const progress=card.querySelector('progress');
     progress.hidden=!(item.duration>0);
     progress.value=item.duration>0?item.position/item.duration:0;
-    card.onclick=()=>files.has(item.id)?openFile(files.get(item.id)):fileInput.click();
+    card.onclick=()=>mediaSources.has(item.id)?mediaSources.get(item.id)():fileInput.click();
     list.append(card);
   }
 }
@@ -167,17 +175,22 @@ function remember(position,duration){
 function openFile(file){
   if(player.open)return;
   const id=JSON.stringify([file.name,file.size,file.lastModified]);
-  const previous=recent.find(item=>item.id===id);
-  active={id,name:file.name.replace(/\.[^.]+$/,'')||file.name};
-  files.set(id,file);
-  $('title').textContent=active.name;
-  $('playerStatus').hidden=true;
+  mediaSources.set(id,()=>openFile(file));
   videoUrl=URL.createObjectURL(file);
+  openMedia(id,file.name.replace(/\.[^.]+$/,'')||file.name,videoUrl);
+}
+
+function openMedia(id,name,source){
+  if(player.open)return;
+  const previous=recent.find(item=>item.id===id);
+  active={id,name};
+  $('title').textContent=name;
+  $('playerStatus').hidden=true;
   video.onloadedmetadata=()=>{
     if(previous?.position>0 && previous.position<video.duration-1) video.currentTime=previous.position;
     remember(video.currentTime,Number.isFinite(video.duration)?video.duration:0);
   };
-  video.src=videoUrl;
+  video.src=source;
   player.showModal();
 }
 

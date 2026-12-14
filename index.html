@@ -682,6 +682,40 @@ function compareFilms(a,b){let m=md(a),n=md(b),k={ratingHigh:'vote_average',rati
 function db(){return new Promise((res,rej)=>{let r=indexedDB.open('CineVaultLibrary',1);r.onupgradeneeded=()=>r.result.createObjectStore('settings');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function dbGet(k){let d=await db();return new Promise((res,rej)=>{let r=d.transaction('settings').objectStore('settings').get(k);r.onsuccess=()=>{res(r.result);d.close()};r.onerror=()=>{rej(r.error);d.close()}})}
 async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=d.transaction('settings','readwrite');t.objectStore('settings').put(v,k);t.oncomplete=()=>{d.close();res()};t.onerror=()=>{d.close();rej(t.error)}})}
+function mobileCatalogEntries(){
+  return films.filter(film=>film.libraryKind!=='misc').map(film=>{
+    const episode=tvEpisode(film);
+    const season=episode?.episode?'S'+String(episode.season).padStart(2,'0')+'E'+String(episode.episode).padStart(2,'0'):'';
+    return {
+      path:film.path,
+      title:episode?.show||md(film).title||film.title,
+      subtitle:episode?[season,episode.title].filter(Boolean).join(' · ')||film.title:String(md(film).release_date||'').slice(0,4),
+      kind:episode||film.libraryKind==='tv'?'tv':'movie',
+      poster:episode?storedTVArtwork(episode.key)?.poster_path:art(film)
+    };
+  });
+}
+function showMobileStreaming(status){
+  const settings=$('mobileStreamingStatus');
+  if(!settings)return;
+  settings.innerHTML=status.urls.length
+    ? '<p>'+status.count+' titles shared until streaming stops or CineVault closes.</p>'+status.urls.map((url,index)=>
+      '<label>Private phone link <input readonly value="'+esc(url)+'" onclick="this.select()"><button onclick="copyMobileStreaming('+index+')">Copy</button></label>').join('')
+    : '<p class="muted">Start streaming, then open the private link in Safari on the same Wi-Fi.</p>';
+  $('startMobileStreaming').textContent=status.urls.length?'Refresh library':'Start streaming';
+  $('stopMobileStreaming').hidden=!status.urls.length;
+}
+async function changeMobileStreaming(action){
+  try{
+    const status=action==='start'?await window.desktop.startMobileStreaming(mobileCatalogEntries())
+      :action==='stop'?await window.desktop.stopMobileStreaming():await window.desktop.mobileStatus();
+    showMobileStreaming(status);
+  }catch(error){notify(error.message);}
+}
+async function copyMobileStreaming(index){
+  await window.desktop.copyMobileLink(index);
+  $('mobileStreamingFeedback').textContent='Phone link copied.';
+}
 let desktopSettingsTab='overview';
 let matchProgress={done:0,total:0};
 function openDesktopSettings(tab){desktopSettingsTab=tab;render();}
@@ -695,11 +729,13 @@ function refreshMatchProgress(){
 }
 function desktopSettings(){
   const overview=desktopSettingsTab==='overview';
+  if(overview&&window.desktop.mobileStatus) queueMicrotask(()=>changeMobileStreaming('status'));
   return `<div class="settingsHeader"><h2>Settings</h2><div class="settingsActions" aria-label="Settings sections"><button aria-pressed="${overview}" onclick="openDesktopSettings('overview')">Overview</button><button aria-pressed="${!overview}" onclick="openDesktopSettings('advanced')">Advanced</button></div></div>
   <div class="settingsGrid">${overview?`
     <section class="panel settingsCard"><h3>Library folders</h3>${libraryLocationSettings()}<progress id="driveProgress" aria-label="Checking film folder" hidden></progress><p id="driveStatus" class="muted" role="status"></p><div class="settingsActions"><button onclick="scanDrive()">Scan all folders</button><button id="reviewMissing" hidden onclick="showDriveChanges()">Review drive changes</button></div></section>
     <section class="panel settingsCard"><h3>Film and TV matching</h3><progress id="matchProgress" aria-label="Film matching progress" max="1" value="0"></progress><p class="muted"><span id="matchReviewCount"></span> · <span id="tvMatchReviewCount"></span><span id="metaStatus" role="status">${scanStatus?' · '+esc(scanStatus):''}</span></p><div class="settingsActions"><button onclick="go('Match review')">Review matches</button><button onclick="retryQueue()">Retry film matches</button><button onclick="retryTVMatches()">Retry TV matches</button><button onclick="stop=true">Stop matching</button></div></section>
     <section class="panel settingsCard"><h3>Appearance &amp; updates</h3>${artworkPreference()}<label>Theme <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label><div class="settingsActions"><button onclick="showDesktopUpdate({phase:'open'})">Check for updates</button></div></section>
+    <section class="panel settingsCard"><h3>Mobile Streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
     ${intelPanel()}
   `:`
     <section class="panel settingsCard"><h3>Metadata connection</h3><label>TMDB API key or read token <input id="tmdbToken" type="password" autocomplete="off"></label><div class="settingsActions"><button onclick="setToken()">Save connection</button><button onclick="testToken()">Test connection</button><button onclick="hydrate()">Refresh metadata</button></div><p id="metaStatus" class="muted" role="status">${esc(scanStatus)}</p></section>
