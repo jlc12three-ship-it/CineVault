@@ -24,11 +24,13 @@ function applyDesktopTheme(theme) {
   localStorage.setItem('cvTheme', theme);
 }
 
-function showDesktopUpdate({ phase, current, version, percent, detail, size, canConnect }) {
+function showDesktopUpdate({ phase, current, version, percent, detail, size, canConnect, fullInstall }) {
   if (phase === 'available' && !$('updateDialog').open) $('updateDialog').showModal();
   const messages = {
     checking: 'Checking for a new version…',
-    available: `CineVault ${version} is available. You’re running ${current}.${size ? ' Download size: ' + (size / 1048576).toFixed(1) + ' MB.' : ''}`,
+    available: (fullInstall ? `CineVault ${version} needs the full Windows installer.` :
+      `CineVault ${version} is available. You’re running ${current}.`) +
+      (size ? ' Download size: ' + (size / 1048576).toFixed(1) + ' MB.' : ''),
     connect: detail || 'Connect GitHub once to receive CineVault updates.',
     full: `CineVault ${version} needs a new Windows installer. Open GitHub Releases to get it.`,
     installing: 'Installing the update and restarting CineVault…',
@@ -43,8 +45,8 @@ function showDesktopUpdate({ phase, current, version, percent, detail, size, can
     return;
   }
   const actions = {
-    available: ['Download update', window.desktop.downloadUpdate],
-    ready: ['Restart and install', window.desktop.installUpdate],
+    available: [fullInstall ? 'Download installer' : 'Download update', window.desktop.downloadUpdate],
+    ready: [fullInstall ? 'Open installer' : 'Restart and install', window.desktop.installUpdate],
     current: ['Check again', window.desktop.checkUpdate],
     error: ['Try again', window.desktop.checkUpdate]
   };

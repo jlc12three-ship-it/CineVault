@@ -2,20 +2,23 @@ const { app, ipcMain, Menu, MenuItem, safeStorage, shell } = require('electron')
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { createWriteStream } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const repository = 'https://api.github.com/repos/jlc12three-ship-it/CineVault';
 const patchLimit = 100 * 1024 * 1024;
 
-async function request(url, token, accept = 'application/vnd.github+json') {
+async function request(url, token, accept = 'application/vnd.github+json', timeout = 120000) {
   const response = await fetch(url, {
     headers: { Accept: accept, ...(token ? { Authorization: 'Bearer ' + token } : {}), 'User-Agent': 'CineVault' },
-    redirect: 'manual', signal: AbortSignal.timeout(120000)
+    redirect: 'manual', signal: AbortSignal.timeout(timeout)
   });
   if ([301, 302, 303, 307, 308].includes(response.status) && accept === 'application/octet-stream') {
     const download = new URL(response.headers.get('location'));
     if (download.protocol !== 'https:') throw Error('Invalid release download URL.');
-    const asset = await fetch(download, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+    const asset = await fetch(download, { redirect: 'error', signal: AbortSignal.timeout(timeout) });
     if (asset.ok) return asset;
     throw Error('GitHub could not serve this download.');
   }
@@ -28,15 +31,15 @@ function getAsset(release, name) {
   return release.assets.find(asset => asset.name === name && Number.isSafeInteger(asset.id));
 }
 
-async function downloadAsset(asset, token) {
+async function downloadAsset(asset, token, timeout = 120000) {
   if (!token) {
     const url = new URL(asset.browser_download_url);
     if (url.origin !== 'https://github.com' || !url.pathname.startsWith('/jlc12three-ship-it/CineVault/releases/download/')) throw Error('Invalid release asset URL.');
-    const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
     if (!response.ok) throw Error('Release download failed: ' + response.status);
     return response;
   }
-  return request(repository + '/releases/assets/' + asset.id, token, 'application/octet-stream');
+  return request(repository + '/releases/assets/' + asset.id, token, 'application/octet-stream', timeout);
 }
 
 function versionParts(version) {
@@ -58,6 +61,19 @@ function registerUpdates(window) {
   const errorFile = path.join(directory, 'install-error.txt');
   let status = { phase: 'idle' };
   let releasePatch;
+
+  function offerInstaller(release, version) {
+    const name = 'CineVault-Setup-' + version + '.exe';
+    const asset = getAsset(release, name);
+    if (!asset || !Number.isSafeInteger(asset.size) || asset.size < 1 ||
+        !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) {
+      return show('full', { version });
+    }
+    releasePatch = { version, asset, fullInstall: true, manifest: {
+      name, size: asset.size, sha256: asset.digest.slice(7)
+    } };
+    show('available', { version, size: asset.size, fullInstall: true });
+  }
 
   function show(phase, details = {}) {
     status = { phase, current, ...details };
@@ -88,13 +104,20 @@ function registerUpdates(window) {
       const response = await request(repository + '/releases/latest', key);
       const release = await response.json();
       const version = release.tag_name.replace(/^v/, '');
-      if (!isNewer(version, current)) return show('current');
+      const needsRuntime = await fs.access(path.join(process.resourcesPath, 'runtime', 'ffmpeg', 'ffmpeg.exe'))
+        .then(() => false, () => true);
+      if (!isNewer(version, current)) {
+        if (version === current && needsRuntime) return offerInstaller(release, version);
+        return show('current');
+      }
 
       const manifestAsset = getAsset(release, 'cinevault-app-update.json');
-      if (!manifestAsset || manifestAsset.size > 4096) return show('full', { version });
+      if (needsRuntime || !manifestAsset || manifestAsset.size > 4096) return offerInstaller(release, version);
       const manifest = await (await downloadAsset(manifestAsset, key)).json();
       const runtime = JSON.parse(await fs.readFile(path.join(process.resourcesPath, 'update-runtime.json'), 'utf8'));
-      if (manifest.compatibility !== runtime.compatibility) return show('full', { version });
+      if ((manifest.runtimeCompatibility || manifest.compatibility) !== runtime.compatibility) {
+        return offerInstaller(release, version);
+      }
       const name = 'CineVault-App-' + version + '.asar';
       const asset = getAsset(release, name);
       if (!asset || manifest.version !== version || manifest.name !== name ||
@@ -133,35 +156,51 @@ function registerUpdates(window) {
   });
   ipcMain.handle('update-download', async () => {
     if (status.phase !== 'available') return;
-    const { version, manifest, asset } = releasePatch;
+    const { version, manifest, asset, fullInstall } = releasePatch;
+    const destination = path.join(directory, manifest.name);
+    const temporary = destination + '.part';
     show('downloading', { version, percent: 0 });
     try {
-      const response = await downloadAsset(asset, await token());
-      const chunks = [];
+      const response = await downloadAsset(asset, await token(), fullInstall ? 30 * 60 * 1000 : undefined);
+      await fs.mkdir(directory, { recursive: true });
       let bytes = 0;
       const hash = crypto.createHash('sha256');
-      for await (const chunk of response.body) {
-        bytes += chunk.length;
-        if (bytes > manifest.size) throw Error('The download exceeded its expected size.');
-        hash.update(chunk);
-        chunks.push(chunk);
-        show('downloading', { version, percent: 100 * bytes / manifest.size });
-      }
+      let percent = 0;
+      await pipeline(response.body, new Transform({
+        transform(chunk, _encoding, callback) {
+          bytes += chunk.length;
+          if (bytes > manifest.size) return callback(Error('The download exceeded its expected size.'));
+          hash.update(chunk);
+          const progress = Math.floor(100 * bytes / manifest.size);
+          if (progress > percent) {
+            percent = progress;
+            show('downloading', { version, percent });
+          }
+          callback(null, chunk);
+        }
+      }), createWriteStream(temporary));
       if (bytes !== manifest.size || hash.digest('hex') !== manifest.sha256) {
         throw Error('The download failed its integrity check.');
       }
-      await fs.mkdir(directory, { recursive: true });
-      await fs.writeFile(path.join(directory, manifest.name), Buffer.concat(chunks));
-      show('ready', { version });
+      await fs.rename(temporary, destination);
+      show('ready', { version, fullInstall });
     } catch (error) {
+      await fs.rm(temporary, { force: true }).catch(() => {});
       show('error', { detail: error.message });
     }
   });
   ipcMain.handle('update-install', async () => {
     if (status.phase !== 'ready') return;
-    const { version, manifest } = releasePatch;
+    const { version, manifest, fullInstall } = releasePatch;
     show('installing', { version });
     try {
+      if (fullInstall) {
+        const installer = path.join(directory, manifest.name);
+        const launchError = await shell.openPath(installer);
+        if (launchError) throw Error(launchError);
+        app.quit();
+        return;
+      }
       const script = path.join(process.resourcesPath, 'install-update.ps1');
       const startupLog = path.join(directory, 'install-log.txt');
       const previousSize = await fs.stat(startupLog).then(stat => stat.size, error => {

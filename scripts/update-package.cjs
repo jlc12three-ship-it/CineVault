@@ -15,9 +15,13 @@ if (process.argv.includes('--prepare')) {
   const dist = path.join(root, 'dist');
   const name = 'CineVault-App-' + pkg.version + '.asar';
   const data = fs.readFileSync(path.join(dist, 'win-unpacked', 'resources', 'app.asar'));
+  // v0.24.79 can install this bridge before downloading the bundled FFmpeg runtime.
+  const patchCompatibility = pkg.version === '0.24.81'
+    ? '143bc8db23b949eb8c1f3663a870941fd98e4f01f3d782fd12925cac8ac4beaa'
+    : compatibility;
   fs.writeFileSync(path.join(dist, name), data);
   fs.writeFileSync(path.join(dist, 'cinevault-app-update.json'), JSON.stringify({
-    version: pkg.version, compatibility, name, size: data.length,
+    version: pkg.version, compatibility: patchCompatibility, runtimeCompatibility: compatibility, name, size: data.length,
     sha256: crypto.createHash('sha256').update(data).digest('hex')
   }));
 }
