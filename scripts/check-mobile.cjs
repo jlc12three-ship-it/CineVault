@@ -12,6 +12,8 @@ async function check() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-mobile-test-'));
   const mp4 = path.join(directory, 'Direct.mp4');
   const mkv = path.join(directory, 'Convert.mkv');
+  const remux = path.join(directory, 'Remux.mkv');
+  const audio = path.join(directory, 'Audio.mkv');
   const key = 'ef'.repeat(24);
   const server = createMobileStreaming(async file => file, undefined, ffmpeg, { loadKey: async () => key });
   try {
@@ -21,13 +23,20 @@ async function check() {
       '-c:v', 'libx264', '-c:a', 'aac', mp4,
       '-map', '0:v', '-map', '1:a', '-t', '5', '-c:v', 'mpeg4', '-c:a', 'ac3', mkv
     ]);
+    execFileSync(ffmpeg, [
+      '-v', 'error', '-i', mp4,
+      '-map', '0:v', '-map', '0:a', '-c', 'copy', remux,
+      '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-c:a', 'ac3', audio
+    ]);
     mock.method(os, 'networkInterfaces', () => ({
       test: [{ family: 'IPv4', internal: false, address: '192.168.1.2' }]
     }));
     const entries = [
       { path: mp4, title: 'Direct', backdrop: '/still.jpg', logo: '/title.png', genres: ['Action'], rating: 7.2 },
       { path: mkv, title: 'Convert', kind: 'tv', showKey: 'converted-show', season: 2, episode: 3,
-        backdrop: 'https://elsewhere.invalid/still.jpg' }
+        backdrop: 'https://elsewhere.invalid/still.jpg' },
+      { path: remux, title: 'Remux' },
+      { path: audio, title: 'Audio' }
     ];
     const { urls, code } = await server.start(entries);
     const link = new URL(urls[0]);
@@ -61,7 +70,8 @@ async function check() {
     assert.equal(connect.status, 204);
     const cookie = connect.headers.get('set-cookie').split(';')[0];
     const headers = { Cookie: cookie };
-    const [direct, convert] = await (await fetch(origin + '/catalogue', { headers })).json();
+    const catalogue = await (await fetch(origin + '/catalogue', { headers })).json();
+    const [direct, convert, remuxItem, audioItem] = catalogue;
     assert.equal(direct.direct, true);
     assert.equal(direct.backdrop, '/still.jpg');
     assert.equal(direct.logo, '/title.png');
@@ -71,40 +81,51 @@ async function check() {
     assert.equal(convert.season, 2);
     assert.equal(convert.episode, 3);
     assert.equal(convert.direct, false);
+    const prepare = (item, preference = 'direct') => fetch(origin + '/convert/' + item.id, {
+      method: 'POST', headers: { ...headers, 'X-CineVault-Playback': preference }
+    });
+    assert.deepEqual(await (await prepare(direct)).json(), { mode: 'direct' });
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);
     assert.equal((await clip.arrayBuffer()).byteLength, 2);
-    const response = await fetch(origin + '/convert/' + convert.id, { method: 'POST', headers });
-    assert.equal(response.status, 200);
-    const { token } = await response.json();
-    const track = origin + '/hls/' + token + '/';
-    let status;
-    for (let i = 0; i < 100; i++) {
-      status = await fetch(track + 'status', { headers });
-      if (status.status !== 202) break;
-      await pause(100);
+    async function checkHls(item, expectedMode, preference) {
+      const response = await prepare(item, preference);
+      assert.equal(response.status, 200);
+      const { token, mode } = await response.json();
+      assert.equal(mode, expectedMode);
+      const track = origin + '/hls/' + token + '/';
+      let status;
+      for (let i = 0; i < 100; i++) {
+        status = await fetch(track + 'status', { headers });
+        if (status.status !== 202) break;
+        await pause(100);
+      }
+      assert.equal(status.status, 204, await status.text());
+      const manifest = await fetch(track + 'index.m3u8', { headers });
+      assert.equal(manifest.headers.get('content-type'), 'application/vnd.apple.mpegurl');
+      const playlist = await manifest.text();
+      assert.match(playlist, /^#EXTM3U/);
+      const part = playlist.match(/^part-\d+\.ts$/m)[0];
+      assert.equal((await fetch(track + part)).status, 401);
+      const segment = await fetch(track + part, { headers });
+      assert.equal(segment.headers.get('content-type'), 'video/mp2t');
+      const output = path.join(directory, 'test.ts');
+      await fs.writeFile(output, Buffer.from(await segment.arrayBuffer()));
+      execFileSync(ffmpeg, ['-v', 'error', '-xerror', '-i', output, '-f', 'null', '-']);
+      assert.equal((await fetch(track + 'status', { method: 'DELETE', headers })).status, 204);
+      assert.equal((await fetch(track + 'index.m3u8', { headers })).status, 404);
     }
-    assert.equal(status.status, 204, await status.text());
-    const manifest = await fetch(track + 'index.m3u8', { headers });
-    assert.equal(manifest.headers.get('content-type'), 'application/vnd.apple.mpegurl');
-    const playlist = await manifest.text();
-    assert.match(playlist, /^#EXTM3U/);
-    const part = playlist.match(/^part-\d+\.ts$/m)[0];
-    assert.equal((await fetch(track + part)).status, 401);
-    const segment = await fetch(track + part, { headers });
-    assert.equal(segment.headers.get('content-type'), 'video/mp2t');
-    const output = path.join(directory, 'test.ts');
-    await fs.writeFile(output, Buffer.from(await segment.arrayBuffer()));
-    execFileSync(ffmpeg, ['-v', 'error', '-xerror', '-i', output, '-f', 'null', '-']);
-    assert.equal((await fetch(track + 'status', { method: 'DELETE', headers })).status, 204);
-    assert.equal((await fetch(track + 'index.m3u8', { headers })).status, 404);
+    await checkHls(remuxItem, 'remux');
+    await checkHls(audioItem, 'audio');
+    await checkHls(convert, 'transcode');
+    await checkHls(remuxItem, 'transcode', 'compatibility');
     await server.stop();
     const restarted = createMobileStreaming(async file => file, undefined, ffmpeg, {
       port: Number(link.port), loadKey: async () => key
     });
     try {
       await restarted.start(entries);
-      assert.deepEqual(await (await fetch(origin + '/catalogue', { headers })).json(), [direct, convert]);
+      assert.deepEqual(await (await fetch(origin + '/catalogue', { headers })).json(), catalogue);
     } finally { await restarted.stop(); }
   } finally {
     mock.restoreAll();

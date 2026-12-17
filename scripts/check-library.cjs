@@ -19,7 +19,11 @@ async function run() {
   if (mode === 'perf') {
     assert.ok(result.frames >= 20, 'Too few frames to establish a baseline');
     assert.ok(result.results >= 60, 'Search did not exercise a large result set');
-    assert.ok(result.pages > 60, 'Scrolling did not load a second page');
+    assert.ok(result.pages > 60 && result.reachedDeepRow, 'Scrolling did not reach deep results');
+    assert.ok(result.mountedMax < 300, 'The result list mounted too many cards');
+    assert.ok(result.returnedToFilm, 'Closing film details did not restore focus and scroll');
+    assert.ok(result.retainedFocus, 'Scrolling detached a focused film');
+    assert.ok(result.arrowNavigation, 'Keyboard navigation did not move to the next film');
     assert.ok(result.scanFinished, 'Simulated folder scan did not finish');
     console.log('Large-library baseline (milliseconds)', result);
   } else if (mode === 'verify') {
@@ -64,11 +68,13 @@ async function exercise(mode) {
   go('Films');
   const scan = scanDesktopLibrary(true);
   const frameTimes = [];
+  const seen = new Set();
+  let mountedMax = 0;
   let last = await new Promise(requestAnimationFrame);
   for (let i = 0; i < 80; i++) {
     if (i < 45) {
-      const sentinel = $('sentinel');
-      window.scrollTo(0, i === 10 ? sentinel.offsetTop : window.scrollY + 32);
+      const grid = document.querySelector('.virtualFilmGrid');
+      window.scrollTo(0, i === 10 ? grid.offsetTop + grid.offsetHeight * 0.55 : window.scrollY + 32);
     } else if (i % 8 === 5) {
       const search = $('search');
       search.value = 'fixture'.slice(0, 3 + Math.floor((i - 45) / 8));
@@ -77,18 +83,49 @@ async function exercise(mode) {
     const now = await new Promise(requestAnimationFrame);
     frameTimes.push(now - last);
     last = now;
-    if (i === 40) window.pageCountDuringTest = document.querySelectorAll('.grid .tile').length;
+    const mounted = document.querySelectorAll('.virtualFilmGrid .tile');
+    mountedMax = Math.max(mountedMax, mounted.length);
+    for (const tile of mounted) seen.add(Number(tile.dataset.gridPosition));
   }
   await new Promise(resolve => setTimeout(resolve, 200));
   finishScan(films.slice());
   await scan;
+  const results = Number(document.querySelector('.virtualFilmGrid').dataset.resultCount);
+  go('Films');
+  window.scrollTo(0, document.querySelector('.virtualFilmGrid').offsetHeight * 0.6);
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  const tile = [...document.querySelectorAll('.virtualFilmGrid .tile')].find(node => {
+    const bounds = node.getBoundingClientRect();
+    return bounds.top >= 100 && bounds.bottom <= innerHeight;
+  });
+  tile.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  const retainedFocus = tile.isConnected && document.activeElement === tile;
+  tile.scrollIntoView({ block: 'center' });
+  const beforeDetails = window.scrollY;
+  openFilm(Number(tile.dataset.film));
+  window.scrollTo(0, 0);
+  $('modal').close();
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  const returnedToFilm = document.activeElement === tile && Math.abs(window.scrollY - beforeDetails) <= 2;
+  tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  const arrowNavigation = Number(document.activeElement.dataset.gridPosition) === Number(tile.dataset.gridPosition) + 1;
   frameTimes.sort((a, b) => a - b);
   return {
     frames: frameTimes.length,
     p95: Math.round(frameTimes[Math.floor(frameTimes.length * 0.95)]),
     slowFrames: frameTimes.filter(time => time > 34).length,
-    results: document.querySelectorAll('.grid .tile').length,
-    pages: window.pageCountDuringTest,
+    results,
+    pages: seen.size,
+    mountedMax,
+    reachedDeepRow: [...seen].some(position => position > 1500),
+    retainedFocus,
+    returnedToFilm,
+    arrowNavigation,
     scanFinished: !desktopScanActive
   };
 }

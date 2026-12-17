@@ -6,6 +6,7 @@
   const wide = window.matchMedia('(min-width: 800px) and (orientation: landscape)');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const modalFocus = new WeakMap();
+  const catalogueReturn = new WeakMap();
   for (const dialog of [details, player]) {
     if (typeof dialog.showModal !== 'function') {
       dialog.dataset.fallback = '';
@@ -21,13 +22,26 @@
     dialog.addEventListener('close', () => {
       if (!details.open && !player.open) {
         $('library').removeAttribute('inert');
-        modalFocus.get(dialog)?.focus({ preventScroll: true });
+        const anchor = catalogueReturn.get(dialog);
+        if (anchor && !grid.hidden && resultItems[anchor.position]?.id === anchor.id) {
+          const top = grid.getBoundingClientRect().top + window.scrollY;
+          window.scrollTo(0, top + Math.floor(anchor.position / resultColumns) * resultRowHeight - anchor.offset);
+          updateCatalogueWindow(anchor.position)?.focus({ preventScroll: true });
+        } else modalFocus.get(dialog)?.focus({ preventScroll: true });
       }
     });
   }
 
-  function openDialog(dialog, focus) {
-    modalFocus.set(dialog, document.activeElement);
+  function openDialog(dialog, focus, origin = document.activeElement) {
+    modalFocus.set(dialog, origin);
+    catalogueReturn.delete(dialog);
+    if (grid.contains(origin) && origin.dataset.gridPosition !== undefined) {
+      catalogueReturn.set(dialog, {
+        id: origin.dataset.titleId,
+        position: Number(origin.dataset.gridPosition),
+        offset: origin.offsetTop + grid.getBoundingClientRect().top
+      });
+    }
     dialog.showModal();
     $('library').setAttribute('inert', '');
     focus.focus();
@@ -37,6 +51,14 @@
   const buttons = [...document.querySelectorAll('[data-view]')];
   const search = $('search');
   const grid = $('catalogue-grid');
+  let resultItems = [];
+  let resultColumns = 1;
+  let resultRowHeight = 0;
+  let catalogueLayoutWidth;
+  let catalogueRowGap = 0;
+  let catalogueFrame;
+  let lastCatalogueRows = '';
+  const mountedCatalogue = new Map();
   const featured = $('featured');
   const heroStage = $('hero-stage');
   const heroControls = $('hero-controls');
@@ -61,6 +83,8 @@
   let layoutPreference = '';
   let progressRecords = {};
   let savedTitles = {};
+  let viewingSync;
+  let refreshSaveButton;
   let genre = '';
   let allGenres = [];
   try {
@@ -74,7 +98,9 @@
     const tv = layoutPreference ? layoutPreference === 'tv' : tvDevice || wide.matches;
     document.body.classList.toggle('tv-layout', tv);
     layoutSwitch.textContent = tv ? 'Mobile layout' : 'TV mode';
+    catalogueLayoutWidth = undefined;
     scheduleCarouselMeasurement();
+    scheduleCatalogueWindow();
   }
   layoutSwitch.onclick = () => {
     layoutPreference = document.body.classList.contains('tv-layout') ? 'mobile' : 'tv';
@@ -110,14 +136,21 @@
     });
     return hlsLoader;
   }
-  function setProgress(session, finished = false) {
+  function setProgress(session, finished = false, replace = false) {
     const { id } = session.item;
     const position = Math.floor(video.currentTime);
+    if (!finished && (session.resume || !Number.isFinite(position) || position < 15)) return;
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const value = finished ? null : { position, duration };
     if (finished) delete progressRecords[id];
-    else if (session.resume || !Number.isFinite(position) || position < 15) return;
-    else progressRecords[id] = { position, duration: Number.isFinite(video.duration) ? video.duration : 0, updated: Date.now() };
+    else progressRecords[id] = { ...value, updated: Date.now() };
     progressRecords = Object.fromEntries(Object.entries(progressRecords).sort((a, b) => b[1].updated - a[1].updated).slice(0, 80));
     try { localStorage.setItem('cv-stream-progress', JSON.stringify(progressRecords)); } catch {}
+    if (session.lastPosition !== (finished ? null : position)) {
+      session.lastPosition = finished ? null : position;
+      void viewingSync?.publish('progress', id, value, { ...session.sync, replace });
+    }
+    session.lastSaved = Date.now();
   }
   function restoreProgress() {
     const session = playback;
@@ -136,6 +169,9 @@
     video.addEventListener(name, restoreProgress);
   }
   video.addEventListener('pause', () => { if (playback && !video.ended) setProgress(playback); });
+  video.addEventListener('timeupdate', () => {
+    if (playback && !video.paused && !video.ended && Date.now() - playback.lastSaved >= 10000) setProgress(playback);
+  });
   video.addEventListener('ended', () => { if (playback) setProgress(playback, true); });
   window.addEventListener('pagehide', () => {
     if (!playback) return;
@@ -143,10 +179,14 @@
     release(playback);
   });
   function release(session) {
-    session.hls?.destroy();
-    if (session.token) {
-      void fetch('/hls/' + session.token + '/status', { method: 'DELETE', keepalive: true }).catch(() => {});
-    }
+    const { hls, token } = session;
+    session.hls = null;
+    session.token = null;
+    hls?.destroy();
+    stopStream(token);
+  }
+  function stopStream(token) {
+    if (token) void fetch('/hls/' + token + '/status', { method: 'DELETE', keepalive: true }).catch(() => {});
   }
   player.addEventListener('close', () => {
     if (!playback) return;
@@ -164,27 +204,62 @@
 
   function play(item, resume = true) {
     if (player.open) return;
-    const session = { item, abort: new AbortController(), resume: resume ? progressRecords[item.id]?.position || 0 : 0 };
+    const session = {
+      item, abort: new AbortController(), attempt: 0,
+      resume: resume ? progressRecords[item.id]?.position || 0 : 0,
+      lastSaved: Date.now(),
+      sync: viewingSync ? { action: viewingActionId(), baseRevision: viewingSync.revision('progress', item.id) } : undefined
+    };
+    if (!resume) setProgress(session, true, true);
     playback = session;
     const { signal } = session.abort;
     function current() { return player.open && playback === session && !signal.aborted; }
 
-    async function convert() {
+    async function prepare(preference) {
       if (!current()) return;
-      const streamError = () => showPlayerStatus('The stream stopped. Close the player and open this title again.');
-      video.onerror = streamError;
-      showPlayerStatus('Preparing this video on your PC…');
+      const attempt = ++session.attempt;
+      const isActive = () => current() && session.attempt === attempt;
+      let fastStream = false;
+      function streamError(message = 'The stream stopped. Close the player and open this title again.') {
+        if (!isActive()) return;
+        if (fastStream) {
+          session.resume = session.resume || (video.currentTime >= 1 ? video.currentTime : 0);
+          void prepare('compatibility');
+        } else {
+          showPlayerStatus(message);
+        }
+      }
+      video.onerror = null;
+      release(session);
+      showPlayerStatus(preference === 'compatibility' ? 'Preparing a compatible stream…' : 'Preparing this video on your PC…');
       video.removeAttribute('src');
       video.load();
       try {
-        const response = await fetch('/convert/' + item.id, { method: 'POST' });
+        const response = await fetch('/convert/' + item.id, {
+          method: 'POST', headers: { 'X-CineVault-Playback': preference }
+        });
         if (!response.ok) throw Error('The PC could not open this video. Check that its drive is connected.');
-        ({ token: session.token } = await response.json());
-        if (!current()) return release(session);
-        const url = '/hls/' + session.token + '/';
-        const deadline = Date.now() + 120_000;
-        while (current() && Date.now() < deadline) {
+        const { token, mode } = await response.json();
+        if (!isActive()) return stopStream(token);
+        if (mode === 'direct') {
+          video.onerror = () => {
+            if (!isActive()) return;
+            session.resume = session.resume || (video.currentTime >= 1 ? video.currentTime : 0);
+            void prepare('hls');
+          };
+          showPlayerStatus('');
+          video.src = '/stream/' + item.id;
+          void Promise.resolve(video.play()).catch(() => {});
+          return;
+        }
+        session.token = token;
+        fastStream = mode === 'remux' || mode === 'audio';
+        video.onerror = () => streamError();
+        const url = '/hls/' + token + '/';
+        const deadline = Date.now() + (fastStream ? 15_000 : 120_000);
+        while (isActive() && Date.now() < deadline) {
           const status = await fetch(url + 'status', { signal });
+          if (!isActive()) return;
           if (status.status === 204) {
             const manifest = url + 'index.m3u8';
             if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -192,14 +267,14 @@
               void Promise.resolve(video.play()).catch(() => {});
             } else {
               const Hls = await loadHls();
-              if (!current()) return;
+              if (!isActive()) return;
               if (!Hls?.isSupported()) throw Error('This device could not play the converted stream.');
               const hls = session.hls = new Hls({ enableWorker: false, startPosition: 0 });
               hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                if (current()) void Promise.resolve(video.play()).catch(() => {});
+                if (isActive()) void Promise.resolve(video.play()).catch(() => {});
               });
               hls.on(Hls.Events.ERROR, (_event, details) => {
-                if (details.fatal && current()) streamError();
+                if (details.fatal) streamError();
               });
               hls.loadSource(manifest);
               hls.attachMedia(video);
@@ -207,26 +282,20 @@
             if (!session.resume) showPlayerStatus('');
             return;
           }
-          if (status.status === 422) throw Error(await status.text());
+          if (status.status === 422) return streamError(await status.text());
           if (!status.ok) throw Error('The PC ended this stream. Open the title again to retry.');
           await new Promise(resolve => setTimeout(resolve, 750));
         }
-        if (current()) throw Error('The PC took too long to prepare this video. Open the title again to retry.');
+        streamError('The PC took too long to prepare this video. Open the title again to retry.');
       } catch (error) {
-        if (current()) showPlayerStatus(error instanceof TypeError ? 'Connection to the CineVault PC was lost.' : error.message);
+        if (isActive()) showPlayerStatus(error instanceof TypeError ? 'Connection to the CineVault PC was lost.' : error.message);
       }
     }
 
     $('player-title').textContent = [item.title, item.subtitle].filter(Boolean).join(' · ');
     showPlayerStatus('');
     openDialog(player, $('toggle-play'));
-    if (item.direct) {
-      video.onerror = convert;
-      video.src = '/stream/' + item.id;
-      void Promise.resolve(video.play()).catch(() => {});
-    } else {
-      void convert();
-    }
+    void prepare('direct');
   }
 
   $('close-player').onclick = () => player.close();
@@ -266,7 +335,7 @@
     return [item.subtitle, item.rating ? '★ ' + item.rating.toFixed(1) : '', ...(item.genres || [])].filter(Boolean).join(' · ');
   }
 
-  function showTitle(item, episodes = []) {
+  function showTitle(item, episodes = [], origin) {
     const layer = $('detail-art');
     layer.replaceChildren();
     if (item.backdrop) {
@@ -285,10 +354,12 @@
       save.setAttribute('aria-pressed', String(Boolean(savedTitles[listKey])));
     }
     updateSaveButton();
+    refreshSaveButton = updateSaveButton;
     save.onclick = () => {
       if (savedTitles[listKey]) delete savedTitles[listKey];
       else savedTitles[listKey] = Date.now();
       try { localStorage.setItem('cv-stream-list', JSON.stringify(savedTitles)); } catch {}
+      if (viewingSync) void viewingSync.publish('list', listKey, Boolean(savedTitles[listKey]), { action: viewingActionId(), replace: true });
       updateSaveButton();
     };
     function launch(episode, resume) {
@@ -322,7 +393,7 @@
       button.onclick = () => launch(episode, true);
       list.append(button);
     }
-    openDialog(details, list.querySelector('button') || watch);
+    openDialog(details, list.querySelector('button') || watch, origin);
   }
 
   function card(item, landscape = false, resume = false) {
@@ -355,7 +426,7 @@
       bar.setAttribute('aria-label', 'Playback progress');
       node.append(bar);
     }
-    node.onclick = () => resume ? play(item) : showTitle(item, item.episodes);
+    node.onclick = () => resume ? play(item) : showTitle(item, item.episodes, node);
     return node;
   }
 
@@ -539,6 +610,89 @@
   }, { passive: true });
   heroStage.addEventListener('touchcancel', () => { swipeStart = null; });
 
+  function updateCatalogueWindow(reveal) {
+    if (grid.hidden) return;
+    const bounds = grid.getBoundingClientRect();
+    if (catalogueLayoutWidth !== bounds.width) {
+      catalogueLayoutWidth = bounds.width;
+      lastCatalogueRows = '';
+      const styles = getComputedStyle(grid);
+      const tracks = styles.gridTemplateColumns.match(/[\d.]+px/g) || [];
+      resultColumns = Math.max(1, tracks.length);
+      catalogueRowGap = parseFloat(styles.rowGap) || 0;
+      const posterHeight = Math.ceil(Math.max(0, (parseFloat(tracks[0]) || bounds.width) - 2) * 1.5);
+      const captionHeight = document.body.classList.contains('tv-layout') ? 94 : 74;
+      resultRowHeight = posterHeight + captionHeight + catalogueRowGap;
+      grid.style.setProperty('--catalogue-poster-height', posterHeight + 'px');
+      grid.style.setProperty('--catalogue-card-height', (posterHeight + captionHeight) + 'px');
+    }
+    const count = Math.min(limit, resultItems.length);
+    const totalRows = Math.ceil(count / resultColumns);
+    const viewportRow = Math.max(0, Math.min(totalRows - 1, Math.floor(-bounds.top / resultRowHeight)));
+    const overscan = Math.ceil(window.innerHeight / resultRowHeight);
+    const rows = new Set();
+    for (let row = Math.max(0, viewportRow - overscan); row < Math.min(totalRows, viewportRow + overscan * 2 + 2); row++) {
+      rows.add(row);
+    }
+    const focused = grid.contains(document.activeElement) ? Number(document.activeElement.dataset.gridPosition) : undefined;
+    const dialog = player.open ? player : details.open ? details : null;
+    const opener = dialog ? catalogueReturn.get(dialog)?.position : undefined;
+    for (const position of [focused, opener, reveal]) {
+      if (Number.isInteger(position) && position >= 0 && position < count) rows.add(Math.floor(position / resultColumns));
+    }
+    const order = [...rows].sort((a, b) => a - b);
+    const signature = [count, ...order].join(',');
+    if (signature === lastCatalogueRows) return mountedCatalogue.get(reveal);
+    lastCatalogueRows = signature;
+    const wanted = new Map();
+    let nextRow = 0;
+    function addSpace(end) {
+      if (end <= nextRow) return;
+      const key = 'space-' + nextRow;
+      const spacer = mountedCatalogue.get(key) || document.createElement('div');
+      spacer.className = 'catalogue-spacer';
+      spacer.setAttribute('aria-hidden', 'true');
+      spacer.style.height = ((end - nextRow) * resultRowHeight - catalogueRowGap) + 'px';
+      wanted.set(key, spacer);
+    }
+    for (const row of order) {
+      addSpace(row);
+      for (let position = row * resultColumns; position < Math.min((row + 1) * resultColumns, count); position++) {
+        const node = mountedCatalogue.get(position) || card(resultItems[position]);
+        node.dataset.gridPosition = position;
+        wanted.set(position, node);
+      }
+      nextRow = row + 1;
+    }
+    addSpace(totalRows);
+    for (const [key, node] of mountedCatalogue) if (!wanted.has(key)) node.remove();
+    let cursor = grid.firstElementChild;
+    for (const node of wanted.values()) {
+      if (node === cursor) cursor = cursor.nextElementSibling;
+      else grid.insertBefore(node, cursor);
+    }
+    mountedCatalogue.clear();
+    for (const [key, node] of wanted) mountedCatalogue.set(key, node);
+    return mountedCatalogue.get(reveal);
+  }
+
+  function scheduleCatalogueWindow() {
+    if (grid.hidden || catalogueFrame !== undefined) return;
+    catalogueFrame = requestAnimationFrame(() => {
+      catalogueFrame = undefined;
+      updateCatalogueWindow();
+    });
+  }
+  window.addEventListener('scroll', scheduleCatalogueWindow, { passive: true });
+  window.addEventListener('resize', scheduleCatalogueWindow);
+  grid.addEventListener('keydown', event => {
+    if (event.key !== 'Tab' || event.target.dataset.gridPosition === undefined) return;
+    const next = Number(event.target.dataset.gridPosition) + (event.shiftKey ? -1 : 1);
+    if (next < 0 || next >= Math.min(limit, resultItems.length) || mountedCatalogue.has(next)) return;
+    event.preventDefault();
+    updateCatalogueWindow(next)?.focus();
+  });
+
   function render(append = false) {
     const home = view === 'home';
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
@@ -589,9 +743,13 @@
     }
     $('catalogue-message').textContent = items.length ? '' : view === 'list' ? 'Save a title to find it here.' :
       catalogue.length ? 'No titles found.' : 'Your PC library is empty.';
-    const cards = items.slice(append ? grid.childElementCount : 0, limit).map(item => card(item));
-    if (append) grid.append(...cards);
-    else grid.replaceChildren(...cards);
+    resultItems = items;
+    if (!append) {
+      mountedCatalogue.clear();
+      lastCatalogueRows = '';
+      grid.replaceChildren();
+    }
+    updateCatalogueWindow();
     $('more').hidden = items.length <= limit;
   }
   function changeView(next, filter = '', moveFocus = false) {
@@ -601,8 +759,8 @@
     genre = filter;
     limit = 36;
     for (const button of $('genre-filters').children) button.setAttribute('aria-pressed', String(button.dataset.genre === genre));
-    render();
     window.scrollTo(0, 0);
+    render();
     if (moveFocus) (grid.querySelector('button') || buttons.find(button => button.dataset.view === view))?.focus();
     else if (view === 'search' && !document.body.classList.contains('tv-layout')) search.focus();
   }
@@ -629,7 +787,7 @@
     const previous = limit;
     limit += 36;
     render(true);
-    grid.children[previous]?.focus();
+    updateCatalogueWindow(previous)?.focus();
   };
 
   function canAdvanceFeature() {
@@ -722,6 +880,17 @@
       return;
     }
     const [x, y] = offsets[key];
+    if (!modal && grid.contains(active) && active.dataset.gridPosition !== undefined) {
+      const position = Number(active.dataset.gridPosition);
+      const row = Math.floor(position / resultColumns);
+      const count = Math.min(limit, resultItems.length);
+      const next = y ? position + y * resultColumns : position + x;
+      if (next >= 0 && next < count && (y || Math.floor(next / resultColumns) === row)) {
+        const target = updateCatalogueWindow(next);
+        if (target) remoteFocus(target, event.repeat);
+        return;
+      }
+    }
     const activeRail = active.closest('.shelf .grid');
     if (activeRail && x) {
       const adjacent = x < 0 ? active.previousElementSibling : active.nextElementSibling;
@@ -763,6 +932,74 @@
     if (response.status === 429) throw Error('Too many attempts. Try again in a minute.');
     if (!response.ok) throw Error('Check the pairing code on your PC and try again.');
   }
+
+  function startViewingSync() {
+    if (typeof createViewingSync !== 'function') return;
+    async function stateRequest(changes) {
+      const response = await fetch('/library-state', changes ? {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes }), keepalive: changes.length < 16
+      } : undefined);
+      if (!response.ok) throw Error('Viewing state is unavailable.');
+      return response.json();
+    }
+    viewingSync ??= createViewingSync({
+      read: () => stateRequest(),
+      send: stateRequest,
+      storageKey: 'cv-stream-viewing-pending',
+      onState(snapshot, pending) {
+        const progress = { ...progressRecords };
+        const list = { ...savedTitles };
+        function apply(kind, key, value, updated) {
+          if (kind === 'progress') {
+            if (value) progress[key] = { ...value, updated };
+            else delete progress[key];
+          } else if (value) list[key] = updated;
+          else delete list[key];
+        }
+        for (const kind of ['progress', 'list']) {
+          for (const [key, entry] of Object.entries(snapshot[kind])) apply(kind, key, entry.value, entry.updated);
+        }
+        for (const entry of pending) apply(entry.kind, entry.key, entry.value, Date.now());
+        const listChanged = JSON.stringify(savedTitles) !== JSON.stringify(list);
+        const progressChanged = JSON.stringify(progressRecords) !== JSON.stringify(progress);
+        if (progressChanged) {
+          progressRecords = progress;
+          renderContinueShelf();
+        }
+        if (listChanged) {
+          savedTitles = list;
+          if (details.open) refreshSaveButton?.();
+          else if (view === 'list' && !player.open) {
+            const focused = document.activeElement.dataset.titleId;
+            render();
+            if (focused) {
+              const next = [...grid.querySelectorAll('button')].find(button => button.dataset.titleId === focused);
+              (next || buttons.find(button => button.dataset.view === view))?.focus({ preventScroll: true });
+            }
+          }
+        }
+        try {
+          if (progressChanged) localStorage.setItem('cv-stream-progress', JSON.stringify(progressRecords));
+          if (listChanged) localStorage.setItem('cv-stream-list', JSON.stringify(savedTitles));
+        } catch {}
+      }
+    });
+    const availableListKeys = new Set(collection.map(item => item.episodes ? 'show:' + (item.showKey || item.id) : item.id));
+    const entries = [];
+    for (const [key, value] of Object.entries(savedTitles)) {
+      if (availableListKeys.has(key)) entries.push({ kind: 'list', key, value: true, updated: value });
+    }
+    for (const [key, value] of Object.entries(progressRecords)) {
+      if (catalogueById.has(key) && Number.isFinite(value?.position) && value.position >= 15) {
+        entries.push({ kind: 'progress', key, value: { position: value.position, duration: Number.isFinite(value.duration) ? value.duration : 0 },
+          updated: value.updated || 0 });
+      }
+    }
+    void viewingSync.migrate(entries);
+  }
+  window.addEventListener('focus', () => void viewingSync?.refresh());
+  setInterval(() => { if (viewingSync && !document.hidden) void viewingSync.refresh(); }, 8000);
 
   async function loadLibrary() {
     const response = await fetch('/catalogue');
@@ -809,6 +1046,7 @@
     $('library').hidden = false;
     layoutSwitch.hidden = false;
     render();
+    startViewingSync();
     if (document.body.classList.contains('tv-layout')) buttons[0].focus({ preventScroll: true });
   }
 

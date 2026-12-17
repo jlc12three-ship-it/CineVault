@@ -65,6 +65,8 @@ ipcMain.handle('poster-thumbnail', async (event, file) => {
   return 'data:image/jpeg;base64,' + Buffer.concat(chunks).toString('base64');
 });
 
+require('./search-index').registerLibrarySearch(() => window);
+
 ipcMain.handle('window-control', (event, action) => {
   if (event.sender !== window?.webContents) return;
   if (action === 'minimize') window.minimize();
@@ -289,22 +291,29 @@ async function libraryFilmPath(requestedPath) {
   return file;
 }
 
-const mobileStreaming = require('./mobile-streaming').createMobileStreaming(
-  libraryFilmPath, __dirname, path.join(runtime, 'ffmpeg', 'ffmpeg.exe'), {
-    port: 47831,
-    async loadKey() {
-      const file = path.join(app.getPath('userData'), 'mobile-stream-key');
-      const saved = await fs.readFile(file, 'utf8').catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-        return '';
-      });
-      if (/^[a-f0-9]{48}$/.test(saved)) return saved;
-      const key = require('node:crypto').randomBytes(24).toString('hex');
-      await fs.writeFile(file + '.next', key, { mode: 0o600 });
-      await fs.rename(file + '.next', file);
-      return key;
-    }
-  }
+const { createMobileStreaming, mobileMediaId } = require('./mobile-streaming');
+const viewingState = require('./mobile-library-state').createLibraryState(
+  path.join(app.getPath('userData'), 'viewing-state.json')
+);
+let streamingKey;
+function loadStreamingKey() {
+  streamingKey ??= (async () => {
+    const file = path.join(app.getPath('userData'), 'mobile-stream-key');
+    const saved = await fs.readFile(file, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return '';
+    });
+    if (/^[a-f0-9]{48}$/.test(saved)) return saved;
+    const key = require('node:crypto').randomBytes(24).toString('hex');
+    await fs.writeFile(file + '.next', key, { mode: 0o600 });
+    await fs.rename(file + '.next', file);
+    return key;
+  })().catch(error => { streamingKey = undefined; throw error; });
+  return streamingKey;
+}
+const mobileStreaming = createMobileStreaming(
+  libraryFilmPath, __dirname, path.join(runtime, 'ffmpeg', 'ffmpeg.exe'),
+  { port: 47831, loadKey: loadStreamingKey, libraryState: viewingState }
 );
 
 function verifyMobileSender(event) {
@@ -312,6 +321,16 @@ function verifyMobileSender(event) {
     throw Error('Mobile streaming controls are available in CineVault Settings.');
   }
 }
+
+ipcMain.handle('viewing-keys', async (event, entries) => {
+  verifyMobileSender(event);
+  const key = await loadStreamingKey();
+  return allowedMobileEntries(entries).map(entry => [entry.path, mobileMediaId(key, entry.path)]);
+});
+ipcMain.handle('viewing-state', (event, changes) => {
+  verifyMobileSender(event);
+  return changes === undefined ? viewingState.snapshot() : viewingState.apply(changes);
+});
 
 async function mobileStatusWithQr(status) {
   const qrCode = require('qrcode');

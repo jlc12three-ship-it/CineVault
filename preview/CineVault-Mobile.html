@@ -173,6 +173,14 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
   .hero-controls button,.rail-controls button{width:44px;height:44px}
   .rail-controls{gap:4px}
 }
+.virtualCatalogue{position:relative;align-content:start;overflow-anchor:none}
+.virtualCatalogue>.card{height:var(--catalogue-card-height);scroll-margin-bottom:85px}
+.virtualCatalogue .poster{height:var(--catalogue-poster-height)}
+.virtualCatalogue .card strong{line-height:17px}
+.virtualCatalogue .card small{line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-layout .virtualCatalogue .card strong{line-height:24px}
+.tv-layout .virtualCatalogue .card small{line-height:20px}
+.catalogue-spacer{grid-column:1/-1;pointer-events:none}
 </style>
 </head>
 <body>
@@ -201,7 +209,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <input type="search" id="search" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
 <div id="genre-filters" class="genre-filters" aria-label="Filter films by genre" hidden></div>
 <p id="catalogue-message" role="status"></p>
-<div id="catalogue-grid" class="grid"></div>
+<div id="catalogue-grid" class="grid virtualCatalogue"></div>
 <button id="more" type="button" class="secondary" hidden>Load more</button>
 <details><summary>Add CineVault to your device</summary><p>On iPhone, tap Safari’s Share button and choose Add to Home Screen. On Android, open Chrome’s menu and choose Add to home screen. On a TV, bookmark this page in its browser.</p></details>
 </div>

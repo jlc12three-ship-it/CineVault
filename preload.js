@@ -3,9 +3,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('desktop', {
   windowControl: action => ipcRenderer.invoke('window-control', action),
   complete: args => ipcRenderer.invoke('ai-complete', args),
+  rebuildSearchIndex: (documents, revision) => ipcRenderer.invoke('search-index-rebuild', documents, revision),
+  searchIndexCandidates: (hints, revision) => ipcRenderer.invoke('search-index-candidates', hints, revision),
   choose: kind => ipcRenderer.invoke('choose', kind),
   removeLibraryRoot: directory => ipcRenderer.invoke('remove-library-root', directory),
   mobileStatus: () => ipcRenderer.invoke('mobile-stream-status'),
+  viewingKeys: entries => ipcRenderer.invoke('viewing-keys', entries),
+  viewingState: changes => ipcRenderer.invoke('viewing-state', changes),
   startMobileStreaming: entries => ipcRenderer.invoke('mobile-stream-start', entries),
   refreshMobileStreaming: entries => ipcRenderer.invoke('mobile-stream-refresh', entries),
   stopMobileStreaming: () => ipcRenderer.invoke('mobile-stream-stop'),

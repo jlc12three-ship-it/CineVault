@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.87",
+  "version": "0.24.88",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -29,10 +29,15 @@
       "package.json",
       "build/icon.ico",
       "desktop-ui.js",
+      "desktop-viewing-sync.js",
+      "viewing-sync.js",
+      "search-index.js",
+      "search-index-worker.js",
       "build/logo.svg",
       "updates.js",
       "mobile-streaming.js",
       "mobile-transcode.js",
+      "mobile-library-state.js",
       "preview/CineVault-Mobile.html",
       "preview/app-icon.png",
       "preview/mobile-library.js"

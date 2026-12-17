@@ -91,6 +91,8 @@ async function startDesktop() {
     if (Array.isArray(library.roots)) localStorage.setItem('cvLibraryRoots', JSON.stringify(library.roots));
     const cached = await dbGet('films');
     if (Array.isArray(cached)) films.splice(0, films.length, ...cached);
+    if (typeof desktopViewing !== 'undefined') void desktopViewing?.updateCatalogue();
+    if (desktop.rebuildSearchIndex) invalidateSearchIndex();
     if (desktop.startMobileStreaming && localStorage.getItem('cvMobileAutoStart') !== 'off') {
       void changeMobileStreaming('auto');
     }

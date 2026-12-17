@@ -22,6 +22,10 @@ on:
       - 'preview/**'
       - 'mobile-streaming.js'
       - 'mobile-transcode.js'
+      - 'mobile-library-state.js'
+      - 'viewing-sync.js'
+      - 'desktop-viewing-sync.js'
+      - 'search-index*.js'
       - 'updates.js'
     tags:
       - 'v*'
@@ -42,6 +46,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/check-playback.cjs
       - run: node scripts/check-desktop.cjs
+      - run: node scripts/check-search.cjs
+      - run: node scripts/check-library-state.cjs
       - run: node node_modules/electron/install.js
       - name: Measure large-library navigation
         shell: pwsh

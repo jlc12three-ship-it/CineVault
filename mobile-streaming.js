@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, randomInt, createHmac } = require('node:crypto');
 const { createMobileTranscode } = require('./mobile-transcode');
+const { LibraryStateError } = require('./mobile-library-state');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const gzip = promisify(require('node:zlib').gzip);
@@ -36,6 +37,32 @@ function networkAddresses() {
 
 function artworkPath(value) {
   return typeof value === 'string' && /^\/[\w-]+\.(?:jpg|jpeg|png)$/i.test(value) ? value : '';
+}
+
+function mobileMediaId(key, file) {
+  return createHmac('sha256', key).update(file).digest('hex');
+}
+
+async function readLibraryStateChanges(req) {
+  if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new LibraryStateError('Expected JSON library state changes.', 415);
+  }
+  const byteLimit = 256 * 1024;
+  if (Number(req.headers['content-length']) > byteLimit) {
+    throw new LibraryStateError('Library state request is too large.', 413);
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    bytes += chunk.length;
+    if (bytes > byteLimit) throw new LibraryStateError('Library state request is too large.', 413);
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))?.changes;
+  } catch {
+    throw new LibraryStateError('Invalid library state JSON.');
+  }
 }
 
 function textAsset(value, contentType) {
@@ -82,13 +109,14 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const items = new Map();
     for (const entry of entries) {
       if (typeof entry?.path !== 'string' || typeof entry.title !== 'string') continue;
-      const id = createHmac('sha256', active.key).update(entry.path).digest('hex');
+      const id = mobileMediaId(active.key, entry.path);
+      const kind = entry.kind === 'tv' ? 'tv' : 'movie';
+      const showKey = typeof entry.showKey === 'string' ? entry.showKey.slice(0, 250) : '';
       items.set(id, {
         file: entry.path,
         metadata: {
           id, title: entry.title.slice(0, 250), subtitle: String(entry.subtitle || '').slice(0, 150),
-          kind: entry.kind === 'tv' ? 'tv' : 'movie',
-          showKey: typeof entry.showKey === 'string' ? entry.showKey.slice(0, 250) : '',
+          kind, showKey,
           season: Number.isInteger(entry.season) && entry.season >= 0 ? entry.season : null,
           episode: Number.isInteger(entry.episode) && entry.episode >= 0 ? entry.episode : null,
           episodeTitle: typeof entry.episodeTitle === 'string' ? entry.episodeTitle.slice(0, 180) : '',
@@ -101,7 +129,12 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         }
       });
     }
+    const showListKeys = new Set();
+    for (const { metadata } of items.values()) {
+      if (metadata.kind === 'tv') showListKeys.add('show:' + (metadata.showKey || metadata.id));
+    }
     active.items = items;
+    active.showListKeys = showListKeys;
     active.catalogue = null;
     return status();
   }
@@ -115,16 +148,19 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   async function open(entries) {
-    const [html, client, icon] = await Promise.all([
+    const [html, client, icon, viewingSync] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
-      fs.readFile(path.join(directory, 'preview', 'app-icon.png'))
+      fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
+      options.libraryState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null
     ]);
     const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
       require('./package.json').version + '"></head>')
-      .replace('</body>', '<script src="/mobile-library.js"></script></body>');
+      .replace('</body>', (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
+        '<script src="/mobile-library.js"></script></body>');
     const servePage = textAsset(page, 'text/html; charset=utf-8');
     const serveClient = textAsset(client, JAVASCRIPT);
+    const serveViewingSync = viewingSync ? textAsset(viewingSync, JAVASCRIPT) : null;
     let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
@@ -175,16 +211,31 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       }
       if (read && route === '/') return servePage(req, res);
       if (read && route === '/mobile-library.js') return serveClient(req, res);
+      if (read && route === '/viewing-sync.js' && serveViewingSync) return serveViewingSync(req, res);
       if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
         res.writeHead(401).end();
         return;
+      }
+      if (route === '/library-state' && options.libraryState) {
+        if (!read && req.method !== 'POST') return res.writeHead(405).end();
+        const allowed = (kind, id) => state.items.has(id) || (kind === 'list' && state.showListKeys.has(id));
+        try {
+          const snapshot = read ? await options.libraryState.snapshot(allowed)
+            : await options.libraryState.apply(await readLibraryStateChanges(req), allowed);
+          return textAsset(JSON.stringify(snapshot), 'application/json; charset=utf-8')(req, res);
+        } catch (error) {
+          req.resume();
+          const status = error instanceof LibraryStateError ? error.status : 500;
+          return res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
+            .end(status === 500 ? 'Shared viewing history is unavailable.' : error.message);
+        }
       }
       const conversion = /^\/convert\/([a-f0-9]{64})$/.exec(route);
       if (req.method === 'POST' && conversion) {
         const entry = state.items.get(conversion[1]);
         if (!entry) return res.writeHead(404).end();
-        const token = await transcode.start(entry.file);
-        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ token }));
+        const playback = await transcode.start(entry.file, req.headers['x-cinevault-playback']);
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(playback));
         return;
       }
       const hls = /^\/hls\/([a-f0-9-]{36})\/(index\.m3u8|part-\d+\.ts|status)$/.exec(route);
@@ -276,4 +327,4 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   return { start, status, stop, update, isRunning: () => Boolean(active || opening) };
 }
 
-module.exports = { createMobileStreaming };
+module.exports = { createMobileStreaming, mobileMediaId };
