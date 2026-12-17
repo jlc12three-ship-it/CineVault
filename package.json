@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.89",
+  "version": "0.24.90",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -33,6 +33,10 @@
       "viewing-sync.js",
       "search-index.js",
       "search-index-worker.js",
+      "title-search.js",
+      "film-matching.js",
+      "scene-search.js",
+      "dialogue-search-ui.js",
       "build/logo.svg",
       "updates.js",
       "mobile-streaming.js",

@@ -18,7 +18,14 @@ async function check() {
   const embedded = path.join(directory, 'embedded.srt');
   const sidecar = path.join(directory, 'Multi.es.forced.srt');
   const key = 'ef'.repeat(24);
-  const server = createMobileStreaming(async file => file, undefined, ffmpeg, { loadKey: async () => key });
+  const queries = [];
+  const server = createMobileStreaming(async file => file, undefined, ffmpeg, {
+    loadKey: async () => key,
+    async search(query) {
+      queries.push(query);
+      return [multi, path.join(directory, 'Unlisted.mkv'), mp4];
+    }
+  });
   try {
     execFileSync(ffmpeg, [
       '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24',
@@ -59,6 +66,7 @@ async function check() {
     const page = await (await fetch(origin)).text();
     assert.match(page, /<script src="\/mobile-library\.js">/);
     assert.match(page, /<script src="\/mobile-player-controls\.js"><\/script><script src="\/mobile-library\.js">/);
+    assert.match(page, /<script src="\/dialogue-search-ui\.js">/);
     assert.doesNotMatch(page, /<script src="\/hls-player\.js">/);
     const controls = await fetch(origin + '/mobile-player-controls.js');
     assert.equal(controls.status, 200);
@@ -100,6 +108,29 @@ async function check() {
     assert.equal(convert.season, 2);
     assert.equal(convert.episode, 3);
     assert.equal(convert.direct, false);
+    const searchUrl = origin + '/search?q=embedded%20caption';
+    assert.equal((await fetch(searchUrl)).status, 401);
+    assert.deepEqual(queries, []);
+    const searched = await fetch(searchUrl, { headers });
+    assert.equal(searched.status, 200);
+    assert.deepEqual(await searched.json(), { ids: [multiItem.id, direct.id] });
+    assert.deepEqual(queries, ['embedded caption']);
+    const sceneUrl = origin + '/scene-search?q=embedded%20caption&ids=';
+    const missingId = '00'.repeat(32);
+    assert.equal((await fetch(sceneUrl + multiItem.id)).status, 401);
+    assert.equal((await fetch(sceneUrl + missingId, { headers })).status, 404);
+    assert.equal((await fetch(sceneUrl + encodeURIComponent(multi), { headers })).status, 400);
+    const scenes = await fetch(sceneUrl + [multiItem.id, direct.id, missingId].join(','), { headers });
+    assert.equal(scenes.status, 200);
+    assert.equal(scenes.headers.get('cache-control'), 'no-store');
+    const { matches, ...sceneCounts } = await scenes.json();
+    assert.deepEqual(sceneCounts, { examined: 1, unavailable: 1, omitted: 0, limited: false });
+    assert.equal(matches.length, 1);
+    const [{ time, end, ...evidence }] = matches;
+    assert.deepEqual(evidence, { id: multiItem.id, text: 'Embedded caption', language: 'en' });
+    // The muxer can shift timestamps slightly to account for AAC priming.
+    assert.ok(time >= 0.25 && time < 0.3);
+    assert.ok(Math.abs(end - time - 2) < 0.002);
     const prepare = (item, preference = 'direct', selectedAudio) => fetch(origin + '/convert/' + item.id, {
       method: 'POST', headers: { ...headers, 'X-CineVault-Playback': preference,
         ...(selectedAudio === undefined ? {} : { 'X-CineVault-Audio': String(selectedAudio) }) }

@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, randomInt, createHmac } = require('node:crypto');
 const { createMobileTranscode } = require('./mobile-transcode');
+const { createSceneSearch } = require('./scene-search');
 const { LibraryStateError } = require('./mobile-library-state');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
@@ -117,6 +118,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         metadata: {
           id, title: entry.title.slice(0, 250), subtitle: String(entry.subtitle || '').slice(0, 150),
           kind, showKey,
+          aliases: Array.isArray(entry.aliases) ? entry.aliases.filter(value => typeof value === 'string')
+            .slice(0, 12).map(value => value.slice(0, 180)) : [],
           season: Number.isInteger(entry.season) && entry.season >= 0 ? entry.season : null,
           episode: Number.isInteger(entry.episode) && entry.episode >= 0 ? entry.episode : null,
           episodeTitle: typeof entry.episodeTitle === 'string' ? entry.episodeTitle.slice(0, 180) : '',
@@ -148,25 +151,31 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   async function open(entries) {
-    const [html, client, controls, icon, viewingSync] = await Promise.all([
+    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
-      options.libraryState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null
+      options.libraryState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null,
+      fs.readFile(path.join(__dirname, 'title-search.js'), 'utf8'),
+      fs.readFile(path.join(__dirname, 'dialogue-search-ui.js'), 'utf8')
     ]);
     const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
       require('./package.json').version + '"></head>')
       .replace('</body>', (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
+        '<script src="/title-search.js"></script><script src="/dialogue-search-ui.js"></script>' +
         '<script src="/mobile-player-controls.js"></script><script src="/mobile-library.js"></script></body>');
     const servePage = textAsset(page, 'text/html; charset=utf-8');
     const serveClient = textAsset(client, JAVASCRIPT);
     const serveControls = textAsset(controls, JAVASCRIPT);
     const serveViewingSync = viewingSync ? textAsset(viewingSync, JAVASCRIPT) : null;
+    const serveTitleSearch = textAsset(titleSearch, JAVASCRIPT);
+    const serveDialogueUI = textAsset(dialogueUI, JAVASCRIPT);
     let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
     const transcode = createMobileTranscode(ffmpeg, resolveFile);
+    const searchScenes = createSceneSearch(transcode);
     const state = { key, code: String(randomInt(10000000, 100000000)), items: new Map(), transcode };
     let codeAttempts = 0;
     let resetAttemptsAt = 0;
@@ -214,6 +223,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (read && route === '/') return servePage(req, res);
       if (read && route === '/mobile-player-controls.js') return serveControls(req, res);
       if (read && route === '/mobile-library.js') return serveClient(req, res);
+      if (read && route === '/title-search.js') return serveTitleSearch(req, res);
+      if (read && route === '/dialogue-search-ui.js') return serveDialogueUI(req, res);
       if (read && route === '/viewing-sync.js' && serveViewingSync) return serveViewingSync(req, res);
       if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
         res.writeHead(401).end();
@@ -251,6 +262,36 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return res.writeHead(204).end();
       }
       if (!read) return res.writeHead(405).end();
+      if (route?.startsWith('/search?')) {
+        const query = new URL(route, 'http://localhost').searchParams.get('q')?.trim();
+        if (!query || query.length > 240) return res.writeHead(400).end();
+        const paths = req.method === 'HEAD' ? [] : await options.search?.(query) ?? [];
+        const ids = paths.flatMap(file => {
+          if (typeof file !== 'string') return [];
+          const id = mobileMediaId(state.key, file);
+          return state.items.has(id) ? [id] : [];
+        });
+        return textAsset(JSON.stringify({ ids }), 'application/json; charset=utf-8')(req, res);
+      }
+      if (route?.startsWith('/scene-search?') && req.method === 'GET') {
+        const params = new URL(route, 'http://localhost').searchParams;
+        const query = params.get('q')?.trim();
+        const ids = params.get('ids')?.split(',') || [];
+        if (!query || query.length > 160 || ids.length > 8 || ids.some(id => !/^[a-f0-9]{64}$/.test(id))) {
+          return res.writeHead(400).end();
+        }
+        const items = ids.flatMap(id => state.items.has(id) ? [{ id, file: state.items.get(id).file }] : []);
+        if (!items.length) return res.writeHead(404).end();
+        const abort = new AbortController();
+        res.once('close', () => { if (!res.writableEnded) abort.abort(); });
+        try {
+          const result = await searchScenes(items, query, { signal: abort.signal });
+          if (!res.destroyed) return textAsset(JSON.stringify(result), 'application/json; charset=utf-8')(req, res);
+        } catch (error) {
+          if (!res.destroyed) res.writeHead(error.status === 429 ? 429 : 500).end();
+        }
+        return;
+      }
       const tracks = /^\/tracks\/([a-f0-9]{64})$/.exec(route);
       if (tracks) {
         const item = state.items.get(tracks[1]);

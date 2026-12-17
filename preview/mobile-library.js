@@ -52,6 +52,7 @@
   const playerControls = createMobilePlayerControls(video, player);
   const buttons = [...document.querySelectorAll('[data-view]')];
   const search = $('search');
+  const { normalizeTitle, titleKeys, titleMatchScore } = CineVaultTitleSearch;
   const grid = $('catalogue-grid');
   let resultItems = [];
   let resultColumns = 1;
@@ -71,6 +72,10 @@
   let collection = [];
   let searchIndex;
   let searchFrame;
+  let searchTimer;
+  let searchRequest;
+  let companionResults;
+  let dialogue;
   let view = 'home';
   let limit = 36;
   let featureIndex = 0;
@@ -269,14 +274,14 @@
         video.currentTime = session.resume;
         session.resume = 0;
         showPlayerStatus('');
-        if (session.waitForAudioSeek) {
-          session.waitForAudioSeek = false;
+        if (session.waitForSeek) {
+          session.waitForSeek = false;
           if (session.wantsPlayback) void Promise.resolve(video.play()).catch(() => {});
         }
         return;
       }
     }
-    showPlayerStatus('Preparing your saved position…');
+    showPlayerStatus(session.fromDialogue ? 'Preparing this scene…' : 'Preparing your saved position…');
   }
   for (const name of ['loadedmetadata', 'progress', 'durationchange', 'timeupdate']) {
     video.addEventListener(name, restoreProgress);
@@ -331,14 +336,16 @@
     renderContinueShelf();
   });
 
-  function play(item, resume = true, { advance = false, origin } = {}) {
+  function play(item, resume = true, { advance = false, origin, startAt } = {}) {
     if (player.open && !advance) return;
     if (advance) stopPlaybackSession();
     const session = {
       item, abort: new AbortController(), attempt: 0,
       nextEpisode: nextEpisode(item),
       wantsPlayback: true,
-      resume: resume ? progressRecords[item.id]?.position || 0 : 0,
+      resume: startAt ?? (resume ? progressRecords[item.id]?.position || 0 : 0),
+      fromDialogue: startAt !== undefined,
+      waitForSeek: startAt > 0,
       lastSaved: Date.now(),
       sync: viewingSync ? { action: viewingActionId(), baseRevision: viewingSync.revision('progress', item.id) } : undefined
     };
@@ -347,7 +354,7 @@
     const { signal } = session.abort;
     function current() { return player.open && playback === session && !signal.aborted; }
     function playWhenReady() {
-      if (session.wantsPlayback && !session.waitForAudioSeek) void Promise.resolve(video.play()).catch(() => {});
+      if (session.wantsPlayback && !session.waitForSeek) void Promise.resolve(video.play()).catch(() => {});
     }
 
     async function prepare(preference) {
@@ -438,7 +445,7 @@
       if (!current()) return;
       session.wantsPlayback = !video.paused || !video.currentSrc;
       if (!session.resume && video.currentTime > 0) session.resume = video.currentTime;
-      session.waitForAudioSeek = session.resume > 0;
+      session.waitForSeek = session.resume > 0;
       void prepare('direct');
     }).then(() => prepare('direct'));
   }
@@ -537,11 +544,23 @@
       if (viewingSync) void viewingSync.publish('list', listKey, Boolean(savedTitles[listKey]), { action: viewingActionId(), replace: true });
       updateSaveButton();
     };
-    function launch(episode, resume) {
+    function launch(episode, resume, startAt) {
       const returnTo = modalFocus.get(details);
       details.close();
-      play(episode, resume, { origin: returnTo });
+      play(episode, resume, { origin: returnTo, startAt });
     }
+    dialogue?.cancel();
+    dialogue = createDialogueSearch({
+      mount: $('title-dialogue'),
+      async search(entries, query, signal) {
+        const params = new URLSearchParams({ ids: entries.map(entry => entry.id).join(','), q: query });
+        const response = await fetch('/scene-search?' + params, { signal });
+        if (response.status === 429) throw Error('Dialogue search is busy. Try again in a moment.');
+        if (!response.ok) throw Error('Could not read subtitles from your PC.');
+        return response.json();
+      },
+      play: (entry, time) => launch(entry.item, true, time)
+    });
     const restart = $('restart-title');
     const seasons = $('episode-seasons');
     const list = $('episodes');
@@ -569,7 +588,13 @@
         heading.textContent = label(season);
         list.replaceChildren(heading);
         episodeButtons.clear();
-        for (const episode of groups.get(season)) {
+        const group = groups.get(season);
+        const entries = group.map(item => ({ id: item.id, item, label: item.subtitle || item.title }));
+        const sameSeason = entries.length > 1 ? [{
+          label: entries.length > 8 ? 'First 8 episodes in ' + label(season) : label(season), entries: entries.slice(0, 8)
+        }] : [];
+        dialogue.setScopes([...sameSeason, ...entries.map(entry => ({ label: entry.label, entries: [entry] }))]);
+        for (const episode of group) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'episode-button';
@@ -615,6 +640,7 @@
       paintSeason();
       refreshEpisodeProgress();
     } else {
+      dialogue.setScopes([{ label: item.title, entries: [{ id: item.id, item }] }]);
       restart.hidden = !progressRecords[item.id];
       watch.textContent = progressRecords[item.id] ? 'Resume' : 'Watch';
       watch.onclick = () => launch(item, true);
@@ -952,7 +978,8 @@
     }
     scheduleFeature();
 
-    const query = view === 'search' ? search.value.trim().toLowerCase() : '';
+    const rawQuery = view === 'search' ? search.value.trim() : '';
+    const query = normalizeTitle(rawQuery);
     let items = collection;
     if (view === 'movie') items = genre ? movies.filter(item => item.genres?.includes(genre)) : movies;
     if (view === 'tv') items = [...shows.values()];
@@ -960,14 +987,7 @@
       const keyFor = item => item.episodes ? 'show:' + (item.showKey || item.id) : item.id;
       items = collection.filter(item => savedTitles[keyFor(item)]).sort((a, b) => savedTitles[keyFor(b)] - savedTitles[keyFor(a)]);
     }
-    if (query) {
-      if (!searchIndex) searchIndex = collection.map(item => ({
-        item,
-        text: [item.title, item.subtitle, ...(item.genres || []),
-          ...(item.episodes || []).map(episode => episode.subtitle)].join(' ').toLowerCase()
-      }));
-      items = searchIndex.filter(entry => entry.text.includes(query)).map(entry => entry.item);
-    }
+    if (rawQuery) items = query ? rankedCatalogue(rawQuery, query) : [];
     $('catalogue-message').textContent = items.length ? '' : view === 'list' ? 'Save a title to find it here.' :
       catalogue.length ? 'No titles found.' : 'Your PC library is empty.';
     resultItems = items;
@@ -979,6 +999,58 @@
     updateCatalogueWindow();
     $('more').hidden = items.length <= limit;
   }
+
+  function rankedCatalogue(rawQuery, query) {
+    searchIndex ??= collection.map(item => ({
+      item, titles: titleKeys([item.title, ...(item.aliases || [])]),
+      text: normalizeTitle([item.title, item.subtitle, ...(item.aliases || []), ...(item.genres || []),
+        ...(item.episodes || []).flatMap(episode => [episode.subtitle, 'season ' + episode.season, 'episode ' + episode.episode])].join(' '))
+    }));
+    const remote = companionResults?.query === rawQuery ? companionResults.ranks : new Map();
+    const ranked = searchIndex.map(entry => ({ entry, score: titleMatchScore(entry.titles, query) }));
+    const clearTitle = ranked.some(result => result.score > 0);
+    const terms = query.split(' ');
+    for (const result of ranked) {
+      if (result.score) continue;
+      const { entry } = result;
+      const rank = remote.get(entry.item.id);
+      if (!clearTitle) result.score = titleMatchScore(entry.titles, query, true);
+      if (!result.score && rank !== undefined) result.score = 5000 - rank;
+      if (!result.score && terms.every(term => entry.text.includes(term))) result.score = 1000;
+    }
+    return ranked.filter(result => result.score > 0)
+      .sort((a, b) => b.score - a.score || a.entry.item.title.localeCompare(b.entry.item.title))
+      .map(({ entry }) => entry.item);
+  }
+
+  function scheduleCompanionSearch(query) {
+    clearTimeout(searchTimer);
+    searchRequest?.abort();
+    if (query.length < 2) return;
+    searchTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      searchRequest = controller;
+      try {
+        const response = await fetch('/search?' + new URLSearchParams({ q: query }), { signal: controller.signal });
+        if (!response.ok) return;
+        const { ids } = await response.json();
+        if (controller.signal.aborted || view !== 'search' || search.value.trim() !== query || !ids.length) return;
+        companionResults = { query, ranks: new Map(ids.map((id, rank) => [id, rank])) };
+        if (details.open || player.open) return;
+        const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.titleId : undefined;
+        const next = rankedCatalogue(query, normalizeTitle(query));
+        if (next.length === resultItems.length && next.every((item, index) => item === resultItems[index])) return;
+        render();
+        if (focused) {
+          const position = resultItems.findIndex(item => item.id === focused);
+          if (position >= 0 && position < limit) updateCatalogueWindow(position)?.focus();
+          else search.focus();
+        }
+      } catch {
+        // The local catalogue remains searchable if the desktop is busy.
+      }
+    }, 210);
+  }
   function changeView(next, filter = '', moveFocus = false) {
     cancelAnimationFrame(searchFrame);
     searchFrame = undefined;
@@ -988,11 +1060,13 @@
     for (const button of $('genre-filters').children) button.setAttribute('aria-pressed', String(button.dataset.genre === genre));
     window.scrollTo(0, 0);
     render();
+    scheduleCompanionSearch(view === 'search' ? search.value.trim() : '');
     if (moveFocus) (grid.querySelector('button') || buttons.find(button => button.dataset.view === view))?.focus();
     else if (view === 'search' && !document.body.classList.contains('tv-layout')) search.focus();
   }
   for (const button of buttons) button.onclick = () => changeView(button.dataset.view);
   details.addEventListener('close', () => {
+    dialogue?.cancel();
     if (view !== 'list' || player.open) return;
     const focused = document.activeElement.dataset.titleId;
     if (!focused) return;
@@ -1002,6 +1076,7 @@
     (grid.querySelector('button') || buttons.find(button => button.dataset.view === view))?.focus();
   });
   search.oninput = () => {
+    scheduleCompanionSearch(search.value.trim());
     if (searchFrame !== undefined) return;
     searchFrame = requestAnimationFrame(() => {
       searchFrame = undefined;
@@ -1133,7 +1208,7 @@
       if (x > 0) return;
     }
     const scope = modal || document;
-    const nodes = [...scope.querySelectorAll('button, input, summary')].filter(node => !node.disabled);
+    const nodes = [...scope.querySelectorAll('button, input, select, summary')].filter(node => !node.disabled);
     if (!nodes.includes(active) || !active.getClientRects().length) {
       const visible = nodes.filter(node => node.getClientRects().length);
       const first = visible.find(node => node.getAttribute('aria-pressed') === 'true') || visible[0];

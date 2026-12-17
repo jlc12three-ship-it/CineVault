@@ -292,6 +292,11 @@ async function libraryFilmPath(requestedPath) {
 }
 
 const { createMobileStreaming, mobileMediaId } = require('./mobile-streaming');
+const { createMobileTranscode } = require('./mobile-transcode');
+const { createSceneSearch } = require('./scene-search');
+const streamingFfmpeg = path.join(runtime, 'ffmpeg', 'ffmpeg.exe');
+const searchDesktopScenes = createSceneSearch(createMobileTranscode(streamingFfmpeg, libraryFilmPath));
+const companionSearches = new Map();
 const viewingState = require('./mobile-library-state').createLibraryState(
   path.join(app.getPath('userData'), 'viewing-state.json')
 );
@@ -312,8 +317,8 @@ function loadStreamingKey() {
   return streamingKey;
 }
 const mobileStreaming = createMobileStreaming(
-  libraryFilmPath, __dirname, path.join(runtime, 'ffmpeg', 'ffmpeg.exe'),
-  { port: 47831, loadKey: loadStreamingKey, libraryState: viewingState }
+  libraryFilmPath, __dirname, streamingFfmpeg,
+  { port: 47831, loadKey: loadStreamingKey, libraryState: viewingState, search: searchCompanionLibrary }
 );
 
 function verifyMobileSender(event) {
@@ -321,6 +326,36 @@ function verifyMobileSender(event) {
     throw Error('Mobile streaming controls are available in CineVault Settings.');
   }
 }
+
+function searchCompanionLibrary(query) {
+  const contents = window?.webContents;
+  if (!contents || contents.isDestroyed() || companionSearches.size >= 2) return [];
+  return new Promise(resolve => {
+    const id = randomUUID();
+    const complete = paths => {
+      clearTimeout(timeout);
+      companionSearches.delete(id);
+      resolve(paths);
+    };
+    const timeout = setTimeout(() => complete([]), 1200);
+    companionSearches.set(id, complete);
+    try { contents.send('companion-search-request', { id, query }); }
+    catch { complete([]); }
+  });
+}
+
+ipcMain.on('companion-search-result', (event, id, paths) => {
+  if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) return;
+  companionSearches.get(id)?.(Array.isArray(paths) ? paths.slice(0, 200) : []);
+});
+ipcMain.handle('search-dialogue', (event, files, query) => {
+  verifyMobileSender(event);
+  if (!Array.isArray(files)) throw Error('Select a library title to search its subtitles.');
+  const entries = files.slice(0, 8).flatMap((file, index) =>
+    typeof file === 'string' && rootForFile(file) && filmExtension.test(file)
+      ? [{ id: String(index), file }] : []);
+  return searchDesktopScenes(entries, query);
+});
 
 ipcMain.handle('viewing-keys', async (event, entries) => {
   verifyMobileSender(event);
@@ -714,7 +749,9 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   }
 
   const pipe = '\\\\.\\pipe\\cinevault-' + randomUUID();
-  const resume = Number.isFinite(resumeAt) && resumeAt >= 15 ? ['--start=' + Math.floor(resumeAt)] : [];
+  const scene = presentation?.scene === true;
+  const start = Number.isFinite(resumeAt) && (scene ? resumeAt > 0 : resumeAt >= 15)
+    ? ['--start=' + (scene ? resumeAt.toFixed(3) : Math.floor(resumeAt))] : [];
   const scriptPath = await prepareCinemaScript();
   const workspace = scriptPath ? await fs.mkdtemp(path.join(app.getPath('temp'), 'cinevault-play-')).catch(() => null) : null;
   const capture = workspace ? path.join(workspace, 'preview.jpg') : '';
@@ -722,11 +759,11 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   const title = typeof presentation?.title === 'string' ? presentation.title.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 160) : '';
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe,
-    ...playerPresentationOptions(scriptPath), ...resume,
+    ...playerPresentationOptions(scriptPath), ...start,
     ...(title ? ['--force-media-title=' + title] : []),
     '--screenshot-format=jpg', '--', file
   ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, CINEVAULT_LOGO: logo, CINEVAULT_CAPTURE: capture,
-    CINEVAULT_KIDS: presentation?.kids === true ? '1' : '0', CINEVAULT_RESUME: resume.length ? '1' : '0'  } });
+    CINEVAULT_KIDS: presentation?.kids === true ? '1' : '0', CINEVAULT_RESUME: scene || start.length ? '1' : '0' } });
   if (logo) void stagePlayerLogo(presentation.logo, logo).catch(() => {});
   proc.once('error', () => {
     if (workspace) void fs.rm(workspace, { recursive: true, force: true }).catch(() => {});

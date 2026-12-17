@@ -26,6 +26,10 @@ on:
       - 'viewing-sync.js'
       - 'desktop-viewing-sync.js'
       - 'search-index*.js'
+      - 'title-search.js'
+      - 'film-matching.js'
+      - 'scene-search.js'
+      - 'dialogue-search-ui.js'
       - 'updates.js'
     tags:
       - 'v*'
@@ -47,6 +51,7 @@ jobs:
       - run: node scripts/check-playback.cjs
       - run: node scripts/check-desktop.cjs
       - run: node scripts/check-search.cjs
+      - run: node scripts/check-film-matching.cjs
       - run: node scripts/check-library-state.cjs
       - run: node node_modules/electron/install.js
       - name: Measure large-library navigation
@@ -66,7 +71,9 @@ jobs:
           node scripts/check-playback.cjs ./runtime/mpv/mpv.com
           if ($LASTEXITCODE -ne 0) { throw 'CineVault player configuration test failed' }
           node scripts/check-mobile.cjs ./runtime/ffmpeg/ffmpeg.exe
-          if ($LASTEXITCODE -ne 0) { throw 'CineVault mobile streaming test failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Mobile streaming check failed' }
+          node scripts/check-scenes.cjs ./runtime/ffmpeg/ffmpeg.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Subtitle dialogue search check failed' }
           & ./runtime/ollama/ollama.exe --help
           if ($LASTEXITCODE -ne 0) { throw 'Ollama smoke test failed' }
           npm run build

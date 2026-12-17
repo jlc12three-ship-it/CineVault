@@ -37,7 +37,7 @@ function phrase(text) {
 }
 
 function candidates({ titles, concepts }) {
-  const groups = titles.filter(Boolean).map(title => 'titles : ' + phrase(title));
+  const groups = titles.filter(Boolean).map(title => 'titles : ' + phrase(title) + '*');
   if (concepts.length) {
     const terms = concepts.map(group => '(' + group.map(phrase).join(' OR ') + ')');
     groups.push('evidence : (' + terms.join(' AND ') + ')');

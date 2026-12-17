@@ -44,6 +44,10 @@ dialog[data-fallback]:not([open]){display:none}
 .detail-art{display:block;width:100%;max-height:36vh;object-fit:cover;border-radius:8px;margin-bottom:20px}
 #detail-heading{font:700 clamp(25px,4vw,46px) Georgia,serif}
 #detail-overview{max-width:70ch}.player-actions{justify-content:center;padding-top:14px}
+.dialogue-search{margin:16px 0;text-align:left}.dialogue-search summary{cursor:pointer;font-weight:700;padding:8px 0}
+.dialogue-search form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.dialogue-search label{flex-basis:100%}
+.dialogue-search :is(input,select){max-width:100%;min-width:0;padding:10px;border-radius:8px}.dialogue-search input{flex:1 1 10rem}
+.dialogue-search ul{list-style:none;padding:0}.dialogue-search li{padding:8px 0}.dialogue-search p{margin:6px 0}
 .episodes{display:grid;gap:8px;margin:20px 0}
 .episodes h3{margin:12px 0 2px;color:var(--gold);font-size:1em}
 .episode-button{text-align:left;background:#242322;border:1px solid var(--line);border-radius:8px;padding:13px 15px}
@@ -236,7 +240,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <div id="continue-shelf"></div>
 <div id="home-shelves"></div>
 <h2 id="catalogue-heading">Your library</h2>
-<input type="search" id="search" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
+<input type="search" id="search" maxlength="240" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
 <div id="genre-filters" class="genre-filters" aria-label="Filter films by genre" hidden></div>
 <p id="catalogue-message" role="status"></p>
 <div id="catalogue-grid" class="grid virtualCatalogue"></div>
@@ -252,6 +256,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <p id="detail-meta"></p>
 <p id="detail-overview"></p>
 <div class="detail-actions"><button id="watch-title" class="primary">Watch</button><button id="restart-title" class="secondary" hidden>Start over</button><button id="save-title" class="secondary" aria-pressed="false">Add to My List</button><button id="close-details" class="secondary">Back</button></div>
+<div id="title-dialogue"></div>
 <div id="episode-seasons" class="episode-season-nav" role="group" aria-label="Seasons" hidden></div>
 <div id="episodes" class="episodes" hidden></div>
 </dialog>
