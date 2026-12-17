@@ -48,6 +48,12 @@ dialog[data-fallback]:not([open]){display:none}
 .episodes h3{margin:12px 0 2px;color:var(--gold);font-size:1em}
 .episode-button{text-align:left;background:#242322;border:1px solid var(--line);border-radius:8px;padding:13px 15px}
 .episode-button:hover,.episode-button:focus{border-color:var(--gold);background:#30291f}
+.episode-button[aria-current="true"]{border-color:#9c8157}
+.episode-season-nav{display:flex;gap:8px;overflow:auto;padding:8px 5px;margin:12px -5px 0}
+.episode-season-nav button{white-space:nowrap;flex-shrink:0}
+.episode-season-nav [aria-pressed="true"],#episode-autoplay[aria-pressed="true"]{border-color:#d1b581;background:#3b3021;color:#ffdfa7}
+.episode-actions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:10px}
+.episode-countdown{color:#e9d8bc;font-size:14px;text-align:center;margin:9px 0 2px}
 .card progress{width:calc(100% - 18px);height:5px;margin:1px 9px;accent-color:var(--gold)}
 .nav-symbol{display:none}
 @media(max-width:580px){
@@ -181,6 +187,30 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 .tv-layout .virtualCatalogue .card strong{line-height:24px}
 .tv-layout .virtualCatalogue .card small{line-height:20px}
 .catalogue-spacer{grid-column:1/-1;pointer-events:none}
+#player{max-height:95vh;overflow-y:auto}
+#player video{max-height:60vh;object-fit:contain}
+#player-surface:fullscreen{width:100vw;height:100vh;padding:16px 24px;overflow-y:auto;background:#101113}
+#player-surface:fullscreen video{max-height:calc(100vh - 200px)}
+#player-surface:-webkit-full-screen{width:100vw;height:100vh;padding:16px 24px;overflow-y:auto;background:#101113}
+#player-surface:-webkit-full-screen video{max-height:calc(100vh - 200px)}
+.player-timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;margin-top:12px}
+.player-time{font-variant-numeric:tabular-nums;font-weight:650;color:#f4dfbd;min-width:3ch}
+#player-timeline{width:100%;height:36px;min-height:36px;padding:0;border:0;accent-color:#e9ca96}
+#player-timeline:focus{outline-offset:2px}
+#player-seek-available{font-size:.84em;margin:2px 0 0;text-align:center}
+#player-tracks{margin-top:15px;padding:14px 16px;border:1px solid #594733;border-radius:12px;background:#1d1b1a}
+#player-tracks .track-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#player-tracks h3{margin:0}
+#player-tracks .track-label{margin:10px 0 6px;color:#dec49c}
+#player-tracks .track-options{display:flex;flex-wrap:wrap;gap:8px}
+#player-tracks button[aria-pressed="true"]{color:#21170d;background:#e9ca96;border-color:#e9ca96}
+#player-track-status{margin:4px 0}
+#player-track-status:empty{display:none}
+@media(max-width:580px){
+  .player-timeline{gap:7px}
+  #player video{max-height:55vh}
+  #player-tracks{padding:10px 11px}
+}
 </style>
 </head>
 <body>
@@ -222,14 +252,36 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <p id="detail-meta"></p>
 <p id="detail-overview"></p>
 <div class="detail-actions"><button id="watch-title" class="primary">Watch</button><button id="restart-title" class="secondary" hidden>Start over</button><button id="save-title" class="secondary" aria-pressed="false">Add to My List</button><button id="close-details" class="secondary">Back</button></div>
+<div id="episode-seasons" class="episode-season-nav" role="group" aria-label="Seasons" hidden></div>
 <div id="episodes" class="episodes" hidden></div>
 </dialog>
 <dialog id="player" aria-labelledby="player-title">
+<div id="player-surface">
 <div class="player-head"><h2 id="player-title"></h2><button id="close-player" class="secondary">Back</button></div>
 <video controls playsinline preload="metadata"></video>
 <p id="player-status" role="status" hidden></p>
+<div class="player-timeline">
+  <span id="player-elapsed" class="player-time">0:00</span>
+  <input id="player-timeline" type="range" min="0" max="0" value="0" step="0.01" aria-label="Seek" disabled>
+  <span id="player-total" class="player-time">–:––</span>
+</div>
+<p id="player-seek-available" hidden></p>
 <div class="player-actions" aria-label="Playback controls">
 <button id="seek-back" class="secondary">−10 sec</button><button id="toggle-play" class="primary">Play</button><button id="seek-forward" class="secondary">+10 sec</button><button id="fullscreen" class="secondary" hidden>Full screen</button>
+<button id="player-track-toggle" class="secondary" aria-expanded="false" aria-controls="player-tracks">Audio &amp; subtitles</button>
+</div>
+<section id="player-tracks" aria-labelledby="player-track-heading" hidden>
+  <div class="track-head"><h3 id="player-track-heading">Audio &amp; subtitles</h3><button id="player-close-tracks" class="secondary">Done</button></div>
+  <p id="player-track-status" role="status"></p>
+  <p class="track-label">Audio</p><div id="player-audio-options" class="track-options" role="group" aria-label="Audio"></div>
+  <p class="track-label">Subtitles</p><div id="player-subtitle-options" class="track-options" role="group" aria-label="Subtitles"></div>
+</section>
+<div id="episode-actions" class="episode-actions" role="group" aria-label="Episode controls" hidden>
+<button id="next-episode" type="button" class="secondary">Next Episode</button>
+<button id="episode-autoplay" type="button" class="secondary" aria-pressed="false">Autoplay off</button>
+<button id="cancel-episode-autoplay" type="button" class="secondary" hidden>Cancel autoplay</button>
+</div>
+<p id="episode-countdown" class="episode-countdown" hidden><span id="episode-countdown-note" role="status"></span><span id="episode-countdown-time" aria-hidden="true"></span></p>
 </div>
 </dialog>
 </body>

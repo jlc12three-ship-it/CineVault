@@ -103,6 +103,7 @@ async function check() {
     await Promise.all([
       fs.writeFile(path.join(preview, 'CineVault-Mobile.html'), '<head></head><body></body>'),
       fs.writeFile(path.join(preview, 'mobile-library.js'), ''),
+      fs.writeFile(path.join(preview, 'mobile-player-controls.js'), ''),
       fs.writeFile(path.join(preview, 'app-icon.png'), ''),
       fs.writeFile(path.join(directory, 'viewing-sync.js'), '/* client */')
     ]);

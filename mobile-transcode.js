@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
@@ -11,34 +11,76 @@ const inputOptions = [
   '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpeg,mpegts,flv'
 ];
 const directContainer = /\.(mp4|m4v|mov)$/i;
+const textSubtitles = new Set(['subrip', 'ass', 'ssa', 'webvtt', 'mov_text', 'text']);
+const sidecarFormats = new Map([['.srt', 'srt'], ['.vtt', 'webvtt'], ['.ass', 'ass'], ['.ssa', 'ass']]);
+const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
+const subtitleBytes = 4 * 1024 * 1024;
+
+function trackLanguage(value = '') {
+  if (!/^(?!und$|unk$)[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/i.test(value)) return '';
+  try { return Intl.getCanonicalLocales(value)[0].toLowerCase(); }
+  catch { return ''; }
+}
+
+function trackLabel(kind, number, language, title) {
+  let name = language.toUpperCase();
+  try { if (language) name = languageNames.of(language) || name; } catch {}
+  const description = title?.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 100);
+  if (!description) return name || kind + ' ' + number;
+  return name && name.toLowerCase() !== description.toLowerCase() ? description + ' · ' + name : description;
+}
 
 function readInputInfo(log) {
   const container = /^Input #0, ([a-z0-9_,]+), from /m.exec(log)?.[1];
   if (!container) return null;
-  const streams = [...log.matchAll(/^\s*Stream #0:\d+[^\r\n]*?: (Video|Audio): ([^\r\n]+)/gm)];
-  const videos = streams.filter(([, type, info]) => type === 'Video' && !info.includes('(attached pic)'));
-  const audios = streams.filter(([, type]) => type === 'Audio');
-  const video = videos[0]?.[2] || '';
-  const audio = audios[0]?.[2] || '';
+  const streams = [...log.matchAll(/^ +Stream #0:(\d+)(?:\[[^\]\r\n]+\])?(?:\(([^)\r\n]+)\))?: (Video|Audio|Subtitle): ([^\r\n]+)((?:\r?\n(?! *Stream #) {4,}[^\r\n]*)*)/gm)]
+    .map(([, id, language, kind, details, metadata]) => ({
+      id: Number(id), language: trackLanguage(language), kind, details,
+      title: /^\s*title\s*:\s*(.*)/im.exec(metadata)?.[1]
+    }));
+  const videos = streams.filter(stream => stream.kind === 'Video' && !stream.details.includes('(attached pic)'));
+  const audio = streams.filter(stream => stream.kind === 'Audio').map((stream, index) => {
+    const codec = /^\w+/.exec(stream.details)?.[0];
+    const layout = /\bHz, ([^,]+)/.exec(stream.details)?.[1];
+    const label = trackLabel('Audio', index + 1, stream.language, stream.title);
+    return {
+      id: stream.id, language: stream.language,
+      label: [label, codec?.toUpperCase(), layout].filter(Boolean).join(' · '),
+      default: stream.details.includes('(default)'),
+      compatible: /^aac \(LC\)/.test(stream.details) && /, (mono|stereo),/.test(stream.details)
+    };
+  });
+  const subtitles = streams.filter(stream => stream.kind === 'Subtitle' && textSubtitles.has(/^\w+/.exec(stream.details)?.[0]))
+    .map((stream, index) => {
+      const forced = stream.details.includes('(forced)');
+      const label = trackLabel('Subtitles', index + 1, stream.language, stream.title);
+      return {
+        id: 's' + stream.id, language: stream.language, label: forced ? label + ' · Forced' : label,
+        default: stream.details.includes('(default)'), forced, stream: stream.id
+      };
+    });
+  const video = videos[0]?.details || '';
   const resolution = /, (\d+)x(\d+)(?:[\s,]|$)/.exec(video);
   const frameRate = Number(/, (\d+(?:\.\d+)?) fps\b/.exec(video)?.[1]);
-  const bitrate = Number(/^\s*Duration: [^\r\n]+?bitrate: (\d+) kb\/s/m.exec(log)?.[1]);
+  const durationLine = /^\s*Duration: ([^,]+), [^\r\n]+/m.exec(log);
+  const bitrate = Number(/bitrate: (\d+) kb\/s/.exec(durationLine?.[0] || '')?.[1]);
+  const time = /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(durationLine?.[1] || '');
+  const duration = time ? Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]) : null;
   return {
     container: container.split(','),
     videos: videos.length,
-    audios: audios.length,
+    audio, subtitles, duration,
     compatibleVideo: /^h264\b/.test(video) && /, yuv420p(?:\(|,)/.test(video) &&
       resolution && Number(resolution[1]) <= 1920 && Number(resolution[2]) <= 1080 &&
-      frameRate > 0 && frameRate <= 60 && bitrate > 0 && bitrate <= 12000,
-    compatibleAudio: !audio || (/^aac \(LC\)/.test(audio) && /, (mono|stereo),/.test(audio))
+      frameRate > 0 && frameRate <= 60 && bitrate > 0 && bitrate <= 12000
   };
 }
 
-async function inspectInput(executable, file) {
+async function inspectInput(executable, file, signal) {
   try {
     const { stderr } = await execFileAsync(executable, [
       ...inputOptions, '-probesize', '5000000', '-analyzeduration', '2000000', '-i', file
-    ], { windowsHide: true, maxBuffer: 256 * 1024, timeout: 3500 });
+    ], { windowsHide: true, maxBuffer: 256 * 1024, timeout: 3500, signal });
     return readInputInfo(stderr);
   } catch (error) {
     // With no output filename, FFmpeg prints the input streams and exits with code 1.
@@ -46,30 +88,137 @@ async function inspectInput(executable, file) {
   }
 }
 
+async function findSidecars(file) {
+  const directory = path.dirname(file);
+  const base = path.basename(file, path.extname(file)).toLowerCase();
+  const found = [];
+  const files = await fs.opendir(directory);
+  for await (const entry of files) {
+    if (!entry.isFile()) continue;
+    const extension = path.extname(entry.name).toLowerCase();
+    const format = sidecarFormats.get(extension);
+    if (!format) continue;
+    const stem = entry.name.slice(0, -extension.length).toLowerCase();
+    if (stem !== base && !stem.startsWith(base + '.')) continue;
+    const suffix = stem.slice(base.length + 1);
+    const parts = suffix ? suffix.split('.') : [];
+    const forced = parts.includes('forced');
+    const defaultTrack = parts.includes('default');
+    const hearingImpaired = parts.includes('sdh') || parts.includes('cc');
+    const languageParts = parts.filter(part => !['forced', 'default', 'sdh', 'cc'].includes(part));
+    const language = trackLanguage(languageParts[0]);
+    if (languageParts.length > 1 || (languageParts.length && !language && !/^(und|unk)$/.test(languageParts[0]))) continue;
+    const id = 'f' + createHash('sha256').update(entry.name).digest('hex').slice(0, 24);
+    const label = trackLabel('External subtitles', found.length + 1, language);
+    const detail = [forced && 'Forced', hearingImpaired && 'SDH', extension.slice(1).toUpperCase()].filter(Boolean);
+    found.push({
+      id, language, label: label + ' · ' + detail.join(' · '),
+      default: defaultTrack, forced, file: path.join(directory, entry.name), format
+    });
+    if (found.length >= 32) break;
+  }
+  return found.sort((a, b) => a.file.localeCompare(b.file));
+}
+
 function createMobileTranscode(executable, resolveFile) {
   let current;
   let pending = Promise.resolve();
   const inputCache = new Map();
+  const probing = new Set();
+  const subtitleJobs = new Set();
+  const subtitleCache = new Map();
+  const controller = new AbortController();
 
-  async function playbackMode(file, preference) {
-    if (preference === 'compatibility') return 'transcode';
+  async function inputInfo(file) {
     const stat = await fs.stat(file);
     if (!stat.isFile()) throw Error('This title is not a file.');
     const stamp = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
     let cached = inputCache.get(file);
     if (cached?.stamp !== stamp) {
-      cached = { stamp, info: await inspectInput(executable, file) };
+      const info = (async () => {
+        while (probing.size >= 4) await Promise.race(probing);
+        if (controller.signal.aborted) return null;
+        const job = inspectInput(executable, file, controller.signal);
+        probing.add(job);
+        try { return await job; }
+        finally { probing.delete(job); }
+      })();
+      cached = { stamp, info };
     }
     inputCache.delete(file);
-    if (cached.info) inputCache.set(file, cached);
+    inputCache.set(file, cached);
     if (inputCache.size > 256) inputCache.delete(inputCache.keys().next().value);
+    const info = await cached.info;
+    if (!info && inputCache.get(file) === cached) inputCache.delete(file);
+    return { info, stamp };
+  }
 
-    const { info } = cached;
+  function playbackMode(file, info, audio, preference) {
+    if (preference === 'compatibility') return 'transcode';
+    const compatibleAudio = !audio || audio.compatible;
     if (preference === 'direct' && directContainer.test(file) && (!info ||
-        (info.compatibleVideo && info.compatibleAudio && info.container.includes('mp4') &&
-          info.videos === 1 && info.audios <= 1))) return 'direct';
+        (info.compatibleVideo && compatibleAudio && info.container.includes('mp4') &&
+          info.videos === 1 && info.audio.length <= 1))) return 'direct';
     if (!info?.compatibleVideo) return 'transcode';
-    return info.compatibleAudio ? 'remux' : 'audio';
+    return compatibleAudio ? 'remux' : 'audio';
+  }
+
+  async function trackInfo(requestedFile) {
+    const file = await resolveFile(requestedFile);
+    const [{ info, stamp }, sidecars] = await Promise.all([
+      inputInfo(file), findSidecars(file).catch(() => [])
+    ]);
+    return { file, stamp, info, subtitles: [...(info?.subtitles || []), ...sidecars] };
+  }
+
+  async function tracks(requestedFile) {
+    const { info, subtitles } = await trackInfo(requestedFile);
+    return {
+      audio: (info?.audio || []).map(({ id, label, language, default: defaultTrack }) =>
+        ({ id, label, language, default: defaultTrack })),
+      subtitles: subtitles.map(({ id, label, language, default: defaultTrack, forced }) =>
+        ({ id, label, language, default: defaultTrack, forced })),
+      duration: info?.duration ?? null
+    };
+  }
+
+  async function subtitle(requestedFile, id) {
+    const { file, stamp, subtitles } = await trackInfo(requestedFile);
+    const track = subtitles.find(candidate => candidate.id === id);
+    if (!track) return null;
+
+    let source = file;
+    let sourceStamp = stamp;
+    if (track.file) {
+      const stat = await fs.lstat(track.file);
+      if (!stat.isFile() || stat.size > subtitleBytes || await fs.realpath(track.file) !== track.file) return null;
+      source = track.file;
+      sourceStamp = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    }
+    const cacheKey = JSON.stringify([file, sourceStamp, id]);
+    let cached = subtitleCache.get(cacheKey);
+    if (!cached) {
+      cached = (async () => {
+        while (subtitleJobs.size >= 2) await Promise.race(subtitleJobs);
+        if (controller.signal.aborted) return null;
+        const job = execFileAsync(executable, [
+          ...inputOptions, '-loglevel', 'error',
+          ...(track.format ? ['-format_whitelist', track.format, '-f', track.format] : []),
+          '-i', source, '-map', track.file ? '0:s:0' : '0:' + track.stream,
+          '-c:s', 'webvtt', '-f', 'webvtt', 'pipe:1'
+        ], { windowsHide: true, maxBuffer: subtitleBytes, timeout: 45000, signal: controller.signal })
+          .then(({ stdout }) => stdout.startsWith('WEBVTT') ? stdout : null, () => null);
+        subtitleJobs.add(job);
+        try { return await job; }
+        finally { subtitleJobs.delete(job); }
+      })();
+    }
+    subtitleCache.delete(cacheKey);
+    subtitleCache.set(cacheKey, cached);
+    if (subtitleCache.size > 8) subtitleCache.delete(subtitleCache.keys().next().value);
+    const data = await cached;
+    if (!data && subtitleCache.get(cacheKey) === cached) subtitleCache.delete(cacheKey);
+    return data;
   }
 
   async function clear(job) {
@@ -94,6 +243,7 @@ function createMobileTranscode(executable, resolveFile) {
   }
 
   function stop(token) {
+    if (!token) controller.abort();
     return serialize(async () => {
       if (!current || (token && current.token !== token)) return;
       const job = current;
@@ -102,10 +252,14 @@ function createMobileTranscode(executable, resolveFile) {
     });
   }
 
-  function start(requestedFile, preference) {
+  function start(requestedFile, preference, audioId) {
     return serialize(async () => {
       const file = await resolveFile(requestedFile);
-      const mode = await playbackMode(file, preference);
+      const info = preference === 'compatibility' && audioId === undefined ? null : (await inputInfo(file)).info;
+      if (controller.signal.aborted) return null;
+      const selectedAudio = audioId === undefined ? info?.audio[0] : info?.audio.find(track => track.id === audioId);
+      if (audioId !== undefined && !selectedAudio) return null;
+      const mode = playbackMode(file, info, selectedAudio, preference);
       if (mode === 'direct') return { mode };
       if (current) {
         const previous = current;
@@ -121,7 +275,7 @@ function createMobileTranscode(executable, resolveFile) {
       const audioOptions = mode === 'remux' ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', '160k'];
       const child = spawn(executable, [
         ...inputOptions, '-loglevel', 'error',
-        '-i', file, '-map', '0:V:0', '-map', '0:a:0?',
+        '-i', file, '-map', '0:V:0', '-map', audioId === undefined ? '0:a:0?' : '0:' + audioId,
         ...videoOptions, ...audioOptions,
         '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'event',
         '-hls_flags', 'independent_segments+temp_file', '-hls_segment_filename', 'part-%06d.ts', 'index.m3u8'
@@ -162,7 +316,7 @@ function createMobileTranscode(executable, resolveFile) {
     }
   }
 
-  return { start, stop, asset };
+  return { start, stop, asset, tracks, subtitle };
 }
 
 module.exports = { createMobileTranscode };

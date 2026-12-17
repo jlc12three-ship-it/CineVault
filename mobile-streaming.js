@@ -148,18 +148,20 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   async function open(entries) {
-    const [html, client, icon, viewingSync] = await Promise.all([
+    const [html, client, controls, icon, viewingSync] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
+      fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
       options.libraryState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null
     ]);
     const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
       require('./package.json').version + '"></head>')
       .replace('</body>', (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
-        '<script src="/mobile-library.js"></script></body>');
+        '<script src="/mobile-player-controls.js"></script><script src="/mobile-library.js"></script></body>');
     const servePage = textAsset(page, 'text/html; charset=utf-8');
     const serveClient = textAsset(client, JAVASCRIPT);
+    const serveControls = textAsset(controls, JAVASCRIPT);
     const serveViewingSync = viewingSync ? textAsset(viewingSync, JAVASCRIPT) : null;
     let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
@@ -210,6 +212,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return (await hlsScript)(req, res);
       }
       if (read && route === '/') return servePage(req, res);
+      if (read && route === '/mobile-player-controls.js') return serveControls(req, res);
       if (read && route === '/mobile-library.js') return serveClient(req, res);
       if (read && route === '/viewing-sync.js' && serveViewingSync) return serveViewingSync(req, res);
       if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
@@ -234,7 +237,11 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (req.method === 'POST' && conversion) {
         const entry = state.items.get(conversion[1]);
         if (!entry) return res.writeHead(404).end();
-        const playback = await transcode.start(entry.file, req.headers['x-cinevault-playback']);
+        const audio = req.headers['x-cinevault-audio'];
+        if (audio !== undefined && !/^\d{1,6}$/.test(audio)) return res.writeHead(400).end();
+        const playback = await transcode.start(entry.file, req.headers['x-cinevault-playback'],
+          audio === undefined ? undefined : Number(audio));
+        if (!playback) return res.writeHead(400).end();
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(playback));
         return;
       }
@@ -244,6 +251,21 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return res.writeHead(204).end();
       }
       if (!read) return res.writeHead(405).end();
+      const tracks = /^\/tracks\/([a-f0-9]{64})$/.exec(route);
+      if (tracks) {
+        const item = state.items.get(tracks[1]);
+        if (!item) return res.writeHead(404).end();
+        const data = await transcode.tracks(item.file);
+        return textAsset(JSON.stringify(data), 'application/json; charset=utf-8')(req, res);
+      }
+      const subtitle = /^\/subtitles\/([a-f0-9]{64})\/(s\d{1,6}|f[a-f0-9]{24})\.vtt$/.exec(route);
+      if (subtitle) {
+        const item = state.items.get(subtitle[1]);
+        if (!item) return res.writeHead(404).end();
+        const data = await transcode.subtitle(item.file, subtitle[2]);
+        if (!data) return res.writeHead(404).end();
+        return textAsset(data, 'text/vtt; charset=utf-8')(req, res);
+      }
       if (hls) {
         const [, token, name] = hls;
         const asset = await transcode.asset(token, name === 'status' ? 'index.m3u8' : name, name === 'status');

@@ -1,6 +1,7 @@
 (async function () {
   const $ = id => document.getElementById(id);
   const player = $('player');
+  const playerSurface = $('player-surface');
   const details = $('title-details');
   const shelves = $('home-shelves');
   const wide = window.matchMedia('(min-width: 800px) and (orientation: landscape)');
@@ -48,6 +49,7 @@
     scheduleFeature();
   }
   const video = player.querySelector('video');
+  const playerControls = createMobilePlayerControls(video, player);
   const buttons = [...document.querySelectorAll('[data-view]')];
   const search = $('search');
   const grid = $('catalogue-grid');
@@ -85,18 +87,24 @@
   let savedTitles = {};
   let viewingSync;
   let refreshSaveButton;
+  let refreshEpisodeProgress;
+  let autoplayEpisodes = false;
+  let episodeHistory = new Map();
   let genre = '';
   let allGenres = [];
   try {
     layoutPreference = localStorage.getItem('cv-stream-layout') || '';
     progressRecords = JSON.parse(localStorage.getItem('cv-stream-progress')) || {};
     savedTitles = JSON.parse(localStorage.getItem('cv-stream-list')) || {};
+    autoplayEpisodes = localStorage.getItem('cv-stream-autoplay') === 'on';
+    episodeHistory = new Map(Object.entries(JSON.parse(localStorage.getItem('cv-stream-episode-history')) || {}));
   } catch {}
   const layoutSwitch = $('layout-switch');
   const tvDevice = /web0s|webos|netcast|smart-tv|smarttv|hbbtv|aft|android tv/i.test(navigator.userAgent);
   function applyLayout() {
     const tv = layoutPreference ? layoutPreference === 'tv' : tvDevice || wide.matches;
     document.body.classList.toggle('tv-layout', tv);
+    video.controls = !tv || nativeVideoFullscreen();
     layoutSwitch.textContent = tv ? 'Mobile layout' : 'TV mode';
     catalogueLayoutWidth = undefined;
     scheduleCarouselMeasurement();
@@ -118,6 +126,107 @@
   }
 
   let playback;
+  const nextEpisodeButton = $('next-episode');
+  const episodeAutoplayButton = $('episode-autoplay');
+  const cancelEpisodeAutoplayButton = $('cancel-episode-autoplay');
+  let episodeCountdown;
+
+  function nextEpisode(item) {
+    if (item.kind !== 'tv' || !Number.isInteger(item.season) || !Number.isInteger(item.episode)) return;
+    return shows.get(item.showKey || item.id)?.episodes.find(episode =>
+      Number.isInteger(episode.season) && Number.isInteger(episode.episode) &&
+      (episode.season > item.season || (episode.season === item.season && episode.episode > item.episode))
+    );
+  }
+
+  function episodeCode(item) {
+    return Number.isInteger(item.season) && Number.isInteger(item.episode)
+      ? 'S' + String(item.season).padStart(2, '0') + ' E' + String(item.episode).padStart(2, '0')
+      : item.subtitle || item.title;
+  }
+
+  function latestEpisodeProgress(episodes) {
+    let latest;
+    for (const episode of episodes) {
+      if (!progressRecords[episode.id]) continue;
+      if (!latest || progressRecords[episode.id].updated > progressRecords[latest.id].updated) latest = episode;
+    }
+    return latest;
+  }
+
+  function recommendedEpisode(episodes) {
+    const latest = latestEpisodeProgress(episodes);
+    const first = episodes[0];
+    const last = episodeHistory.get(first.showKey || first.id);
+    if (latest && (!last || progressRecords[latest.id].updated >= last.updated)) return latest;
+    const completed = last && episodes.find(episode => episode.id === last.id);
+    return (completed && (nextEpisode(completed) || completed)) || latest || first;
+  }
+
+  function recordCompletedEpisode(item) {
+    if (item.kind !== 'tv') return;
+    const key = item.showKey || item.id;
+    episodeHistory.delete(key);
+    episodeHistory.set(key, { id: item.id, updated: Date.now() });
+    if (episodeHistory.size > 100) episodeHistory.delete(episodeHistory.keys().next().value);
+    try { localStorage.setItem('cv-stream-episode-history', JSON.stringify(Object.fromEntries(episodeHistory))); } catch {}
+  }
+
+  function cancelEpisodeCountdown() {
+    clearTimeout(episodeCountdown);
+    episodeCountdown = undefined;
+    cancelEpisodeAutoplayButton.hidden = true;
+    $('episode-countdown').hidden = true;
+    $('episode-countdown-note').textContent = '';
+  }
+
+  function updateEpisodeControls(next) {
+    cancelEpisodeCountdown();
+    $('episode-actions').hidden = !next;
+    nextEpisodeButton.setAttribute('aria-label', next ? 'Next Episode · ' + episodeCode(next) : 'Next Episode');
+    episodeAutoplayButton.textContent = autoplayEpisodes ? 'Autoplay on' : 'Autoplay off';
+    episodeAutoplayButton.setAttribute('aria-pressed', String(autoplayEpisodes));
+  }
+
+  function advanceEpisode() {
+    if (!player.open || !playback?.nextEpisode) return;
+    play(playback.nextEpisode, true, { advance: true });
+  }
+
+  function startEpisodeCountdown(session) {
+    if (!autoplayEpisodes || !session.nextEpisode || document.hidden) return;
+    const deadline = Date.now() + 8000;
+    const label = $('episode-countdown');
+    const time = $('episode-countdown-time');
+    label.hidden = false;
+    $('episode-countdown-note').textContent = 'Next up · ' + episodeCode(session.nextEpisode);
+    cancelEpisodeAutoplayButton.hidden = false;
+    function tick() {
+      const left = deadline - Date.now();
+      if (!player.open || playback !== session || !autoplayEpisodes || document.hidden || !video.ended) {
+        cancelEpisodeCountdown();
+      } else if (left <= 0) {
+        advanceEpisode();
+      } else {
+        time.textContent = ' · ' + Math.ceil(left / 1000) + 's';
+        episodeCountdown = setTimeout(tick, Math.min(1000, left));
+      }
+    }
+    tick();
+  }
+
+  nextEpisodeButton.onclick = advanceEpisode;
+  episodeAutoplayButton.onclick = () => {
+    autoplayEpisodes = !autoplayEpisodes;
+    try { localStorage.setItem('cv-stream-autoplay', autoplayEpisodes ? 'on' : 'off'); } catch {}
+    updateEpisodeControls(playback?.nextEpisode);
+    if (playback?.completed) startEpisodeCountdown(playback);
+  };
+  cancelEpisodeAutoplayButton.onclick = () => {
+    cancelEpisodeCountdown();
+    nextEpisodeButton.focus({ preventScroll: true });
+  };
+
   let hlsLoader;
   function loadHls() {
     if (window.Hls) return Promise.resolve(window.Hls);
@@ -160,6 +269,10 @@
         video.currentTime = session.resume;
         session.resume = 0;
         showPlayerStatus('');
+        if (session.waitForAudioSeek) {
+          session.waitForAudioSeek = false;
+          if (session.wantsPlayback) void Promise.resolve(video.play()).catch(() => {});
+        }
         return;
       }
     }
@@ -172,10 +285,22 @@
   video.addEventListener('timeupdate', () => {
     if (playback && !video.paused && !video.ended && Date.now() - playback.lastSaved >= 10000) setProgress(playback);
   });
-  video.addEventListener('ended', () => { if (playback) setProgress(playback, true); });
+  video.addEventListener('ended', () => {
+    if (!playback || playback.completed) return;
+    playback.completed = true;
+    setProgress(playback, true);
+    recordCompletedEpisode(playback.item);
+    startEpisodeCountdown(playback);
+  });
+  video.addEventListener('play', () => {
+    cancelEpisodeCountdown();
+    if (playback?.completed && !video.ended) playback.completed = false;
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelEpisodeCountdown(); });
   window.addEventListener('pagehide', () => {
+    cancelEpisodeCountdown();
     if (!playback) return;
-    if (!video.ended) setProgress(playback);
+    if (!playback.completed && !video.ended) setProgress(playback);
     release(playback);
   });
   function release(session) {
@@ -188,10 +313,10 @@
   function stopStream(token) {
     if (token) void fetch('/hls/' + token + '/status', { method: 'DELETE', keepalive: true }).catch(() => {});
   }
-  player.addEventListener('close', () => {
+  function stopPlaybackSession() {
     if (!playback) return;
     const session = playback;
-    if (!video.ended) setProgress(session);
+    if (!session.completed && !video.ended) setProgress(session);
     playback = undefined;
     session.abort.abort();
     video.pause();
@@ -199,13 +324,20 @@
     video.removeAttribute('src');
     video.load();
     release(session);
+  }
+  player.addEventListener('close', () => {
+    cancelEpisodeCountdown();
+    stopPlaybackSession();
     renderContinueShelf();
   });
 
-  function play(item, resume = true) {
-    if (player.open) return;
+  function play(item, resume = true, { advance = false, origin } = {}) {
+    if (player.open && !advance) return;
+    if (advance) stopPlaybackSession();
     const session = {
       item, abort: new AbortController(), attempt: 0,
+      nextEpisode: nextEpisode(item),
+      wantsPlayback: true,
       resume: resume ? progressRecords[item.id]?.position || 0 : 0,
       lastSaved: Date.now(),
       sync: viewingSync ? { action: viewingActionId(), baseRevision: viewingSync.revision('progress', item.id) } : undefined
@@ -214,6 +346,9 @@
     playback = session;
     const { signal } = session.abort;
     function current() { return player.open && playback === session && !signal.aborted; }
+    function playWhenReady() {
+      if (session.wantsPlayback && !session.waitForAudioSeek) void Promise.resolve(video.play()).catch(() => {});
+    }
 
     async function prepare(preference) {
       if (!current()) return;
@@ -235,8 +370,10 @@
       video.removeAttribute('src');
       video.load();
       try {
+        const headers = { 'X-CineVault-Playback': preference };
+        if (session.audioId !== undefined) headers['X-CineVault-Audio'] = String(session.audioId);
         const response = await fetch('/convert/' + item.id, {
-          method: 'POST', headers: { 'X-CineVault-Playback': preference }
+          method: 'POST', headers
         });
         if (!response.ok) throw Error('The PC could not open this video. Check that its drive is connected.');
         const { token, mode } = await response.json();
@@ -249,7 +386,7 @@
           };
           showPlayerStatus('');
           video.src = '/stream/' + item.id;
-          void Promise.resolve(video.play()).catch(() => {});
+          playWhenReady();
           return;
         }
         session.token = token;
@@ -264,14 +401,14 @@
             const manifest = url + 'index.m3u8';
             if (video.canPlayType('application/vnd.apple.mpegurl')) {
               video.src = manifest;
-              void Promise.resolve(video.play()).catch(() => {});
+              playWhenReady();
             } else {
               const Hls = await loadHls();
               if (!isActive()) return;
               if (!Hls?.isSupported()) throw Error('This device could not play the converted stream.');
               const hls = session.hls = new Hls({ enableWorker: false, startPosition: 0 });
               hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                if (isActive()) void Promise.resolve(video.play()).catch(() => {});
+                if (isActive()) playWhenReady();
               });
               hls.on(Hls.Events.ERROR, (_event, details) => {
                 if (details.fatal) streamError();
@@ -294,29 +431,67 @@
 
     $('player-title').textContent = [item.title, item.subtitle].filter(Boolean).join(' · ');
     showPlayerStatus('');
-    openDialog(player, $('toggle-play'));
-    void prepare('direct');
+    updateEpisodeControls(session.nextEpisode);
+    if (player.open) $('toggle-play').focus();
+    else openDialog(player, $('toggle-play'), origin);
+    void playerControls.begin(session, () => {
+      if (!current()) return;
+      session.wantsPlayback = !video.paused || !video.currentSrc;
+      if (!session.resume && video.currentTime > 0) session.resume = video.currentTime;
+      session.waitForAudioSeek = session.resume > 0;
+      void prepare('direct');
+    }).then(() => prepare('direct'));
   }
 
-  $('close-player').onclick = () => player.close();
+  $('close-player').onclick = () => {
+    exitPlayerFullscreen();
+    player.close();
+  };
   $('close-details').onclick = () => details.close();
   $('toggle-play').onclick = () => {
+    if (playback) playback.wantsPlayback = video.paused;
     if (video.paused) void Promise.resolve(video.play()).catch(() => {});
     else video.pause();
   };
-  function seek(seconds) {
-    if (!video.seekable.length) return;
-    const last = video.seekable.length - 1;
-    video.currentTime = Math.min(video.seekable.end(last), Math.max(video.seekable.start(last), video.currentTime + seconds));
-  }
-  $('seek-back').onclick = () => seek(-10);
-  $('seek-forward').onclick = () => seek(10);
+  $('seek-back').onclick = () => playerControls.seek(-10);
+  $('seek-forward').onclick = () => playerControls.seek(10);
   const fullscreen = $('fullscreen');
-  const requestFullscreen = video.requestFullscreen || video.webkitRequestFullscreen || video.webkitEnterFullscreen;
+  const requestPlayerFullscreen = playerSurface.requestFullscreen || playerSurface.webkitRequestFullscreen;
+  const requestVideoFullscreen = video.webkitEnterFullscreen || video.requestFullscreen || video.webkitRequestFullscreen;
+  const requestFullscreen = requestPlayerFullscreen || requestVideoFullscreen;
+  function fullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement;
+  }
+  function nativeVideoFullscreen() {
+    return fullscreenElement() === video || video.webkitDisplayingFullscreen === true;
+  }
+  function exitPlayerFullscreen() {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (fullscreenElement() !== playerSurface || !exit) return false;
+    void Promise.resolve(exit.call(document)).catch(() => {});
+    return true;
+  }
+  function fullscreenChanged() {
+    fullscreen.textContent = fullscreenElement() === playerSurface ? 'Exit full screen' : 'Full screen';
+    applyLayout();
+  }
   fullscreen.hidden = !requestFullscreen;
   fullscreen.onclick = () => {
-    void Promise.resolve(requestFullscreen.call(video)).catch(() => showPlayerStatus('Full screen is unavailable on this device.'));
+    if (exitPlayerFullscreen()) return;
+    if (!requestPlayerFullscreen) video.controls = true;
+    function reportUnavailable() {
+      applyLayout();
+      showPlayerStatus('Full screen is unavailable on this device.');
+    }
+    try {
+      void Promise.resolve(requestFullscreen.call(requestPlayerFullscreen ? playerSurface : video)).catch(reportUnavailable);
+    } catch {
+      reportUnavailable();
+    }
   };
+  document.addEventListener('fullscreenchange', fullscreenChanged);
+  document.addEventListener('webkitfullscreenchange', fullscreenChanged);
+  video.addEventListener('webkitendfullscreen', fullscreenChanged);
   for (const name of ['play', 'pause', 'ended']) {
     video.addEventListener(name, () => { $('toggle-play').textContent = video.paused ? 'Play' : 'Pause'; });
   }
@@ -344,7 +519,7 @@
       layer.append(image);
     }
     $('detail-heading').textContent = item.title;
-    $('detail-meta').textContent = episodes.length ? episodes.length + ' episodes' : describe(item);
+    $('detail-meta').textContent = episodes.length ? episodes.length + (episodes.length === 1 ? ' episode' : ' episodes') : describe(item);
     $('detail-overview').textContent = item.overview || '';
     const watch = $('watch-title');
     const save = $('save-title');
@@ -365,35 +540,87 @@
     function launch(episode, resume) {
       const returnTo = modalFocus.get(details);
       details.close();
-      if (returnTo) returnTo.focus({ preventScroll: true });
-      play(episode, resume);
-      if (returnTo) modalFocus.set(player, returnTo);
+      play(episode, resume, { origin: returnTo });
     }
     const restart = $('restart-title');
+    const seasons = $('episode-seasons');
     const list = $('episodes');
-    watch.hidden = Boolean(episodes.length);
-    restart.hidden = watch.hidden || !progressRecords[item.id];
-    watch.textContent = progressRecords[item.id] ? 'Resume' : 'Watch';
-    watch.onclick = () => launch(item, true);
-    restart.onclick = () => launch(item, false);
+    watch.hidden = false;
+    seasons.replaceChildren();
     list.replaceChildren();
-    list.hidden = !episodes.length;
-    let season = -1;
-    for (const episode of episodes) {
-      if (episode.season !== season) {
-        season = episode.season;
-        const heading = document.createElement('h3');
-        heading.textContent = season === null ? 'Other episodes' : 'Season ' + season;
-        list.append(heading);
+    seasons.hidden = list.hidden = !episodes.length;
+    refreshEpisodeProgress = undefined;
+    if (episodes.length) {
+      const groups = new Map();
+      for (const episode of episodes) {
+        const season = Number.isInteger(episode.season) ? episode.season : null;
+        if (!groups.has(season)) groups.set(season, []);
+        groups.get(season).push(episode);
       }
-      const button = document.createElement('button');
-      button.className = 'episode-button';
-      button.textContent = episode.subtitle || episode.title;
-      if (progressRecords[episode.id]) button.textContent += ' · Resume';
-      button.onclick = () => launch(episode, true);
-      list.append(button);
+      const selectedSeason = episode => Number.isInteger(episode.season) ? episode.season : null;
+      let season = selectedSeason(recommendedEpisode(episodes));
+      const label = key => key === null ? 'Other episodes' : key === 0 ? 'Specials' : 'Season ' + key;
+      const seasonButtons = new Map();
+      const episodeButtons = new Map();
+      let manuallySelectedSeason = false;
+      function paintSeason() {
+        for (const [key, button] of seasonButtons) button.setAttribute('aria-pressed', String(key === season));
+        const heading = document.createElement('h3');
+        heading.textContent = label(season);
+        list.replaceChildren(heading);
+        episodeButtons.clear();
+        for (const episode of groups.get(season)) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'episode-button';
+          button.onclick = () => launch(episode, true);
+          episodeButtons.set(episode, button);
+          list.append(button);
+        }
+      }
+      for (const key of groups.keys()) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = label(key);
+        button.onclick = () => {
+          manuallySelectedSeason = true;
+          season = key;
+          paintSeason();
+          refreshEpisodeProgress();
+        };
+        seasonButtons.set(key, button);
+        seasons.append(button);
+      }
+      refreshEpisodeProgress = () => {
+        const current = recommendedEpisode(episodes);
+        if (!manuallySelectedSeason && document.activeElement === watch && season !== selectedSeason(current)) {
+          season = selectedSeason(current);
+          paintSeason();
+        }
+        const group = groups.get(season);
+        const suggested = group.includes(current) ? current : latestEpisodeProgress(group) || group[0];
+        const resume = Boolean(progressRecords[suggested.id]);
+        const code = Number.isInteger(suggested.episode) && Number.isInteger(suggested.season) ? episodeCode(suggested) : 'episode';
+        watch.textContent = (resume ? 'Resume ' : 'Play ') + code;
+        watch.onclick = () => launch(suggested, true);
+        restart.hidden = !resume;
+        restart.onclick = () => launch(suggested, false);
+        for (const [episode, button] of episodeButtons) {
+          button.textContent = (episode.subtitle || episode.title) + (progressRecords[episode.id] ? ' · Resume' : '');
+          if (episode === suggested) button.setAttribute('aria-current', 'true');
+          else button.removeAttribute('aria-current');
+        }
+      };
+      paintSeason();
+      refreshEpisodeProgress();
+    } else {
+      restart.hidden = !progressRecords[item.id];
+      watch.textContent = progressRecords[item.id] ? 'Resume' : 'Watch';
+      watch.onclick = () => launch(item, true);
+      restart.onclick = () => launch(item, false);
     }
-    openDialog(details, list.querySelector('button') || watch, origin);
+    openDialog(details, watch, origin);
   }
 
   function card(item, landscape = false, resume = false) {
@@ -834,9 +1061,9 @@
     const key = offsets[event.key] || ['Enter','Escape','BrowserBack','MediaPlay','MediaPause','MediaPlayPause'].includes(event.key)
       ? event.key : remoteKeys[event.keyCode];
     const modal = player.open ? player : details.open ? details : null;
-    if ((key === 'BrowserBack' || key === 'Escape') && modal && !document.fullscreenElement) {
+    if ((key === 'BrowserBack' || key === 'Escape') && modal && !nativeVideoFullscreen()) {
       event.preventDefault();
-      modal.close();
+      if (modal !== player || (!playerControls.closeTracks() && !exitPlayerFullscreen())) modal.close();
       return;
     }
     if (key === 'BrowserBack' && !modal && view !== 'home') {
@@ -852,8 +1079,13 @@
       else $('toggle-play').click();
       return;
     }
-    if (!key || document.fullscreenElement || event.target.closest('video')) return;
+    if (!key || nativeVideoFullscreen() || event.target.closest('video')) return;
     const active = document.activeElement;
+    if (player.open && playerControls.handleKey(key, active)) {
+      event.preventDefault();
+      document.body.classList.add('using-remote');
+      return;
+    }
     if (key === 'Enter' && active?.tagName === 'BUTTON') {
       event.preventDefault();
       active.click();
@@ -965,6 +1197,7 @@
         const progressChanged = JSON.stringify(progressRecords) !== JSON.stringify(progress);
         if (progressChanged) {
           progressRecords = progress;
+          if (details.open) refreshEpisodeProgress?.();
           renderContinueShelf();
         }
         if (listChanged) {

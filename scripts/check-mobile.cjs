@@ -14,6 +14,9 @@ async function check() {
   const mkv = path.join(directory, 'Convert.mkv');
   const remux = path.join(directory, 'Remux.mkv');
   const audio = path.join(directory, 'Audio.mkv');
+  const multi = path.join(directory, 'Multi.mkv');
+  const embedded = path.join(directory, 'embedded.srt');
+  const sidecar = path.join(directory, 'Multi.es.forced.srt');
   const key = 'ef'.repeat(24);
   const server = createMobileStreaming(async file => file, undefined, ffmpeg, { loadKey: async () => key });
   try {
@@ -28,6 +31,17 @@ async function check() {
       '-map', '0:v', '-map', '0:a', '-c', 'copy', remux,
       '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-c:a', 'ac3', audio
     ]);
+    await fs.writeFile(embedded, '1\n00:00:00,250 --> 00:00:02,250\nEmbedded caption\n');
+    await fs.writeFile(sidecar, '1\n00:00:00,500 --> 00:00:02,500\nExternal caption\n');
+    await fs.writeFile(path.join(directory, 'Multi Other.en.srt'), 'Unrelated captions');
+    execFileSync(ffmpeg, [
+      '-v', 'error', '-i', mp4, '-f', 'lavfi', '-i', 'sine=frequency=880',
+      '-i', embedded, '-t', '5', '-map', '0:v', '-map', '0:a', '-map', '1:a', '-map', '2:s',
+      '-c:v', 'copy', '-c:a:0', 'aac', '-c:a:1', 'ac3', '-c:s', 'srt',
+      '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn',
+      '-metadata:s:a:1', 'title=Commentary', '-metadata:s:s:0', 'language=eng', '-disposition:s:0', 'forced',
+      multi
+    ]);
     mock.method(os, 'networkInterfaces', () => ({
       test: [{ family: 'IPv4', internal: false, address: '192.168.1.2' }]
     }));
@@ -36,14 +50,19 @@ async function check() {
       { path: mkv, title: 'Convert', kind: 'tv', showKey: 'converted-show', season: 2, episode: 3,
         backdrop: 'https://elsewhere.invalid/still.jpg' },
       { path: remux, title: 'Remux' },
-      { path: audio, title: 'Audio' }
+      { path: audio, title: 'Audio' },
+      { path: multi, title: 'Multi' }
     ];
     const { urls, code } = await server.start(entries);
     const link = new URL(urls[0]);
     const origin = 'http://127.0.0.1:' + link.port;
     const page = await (await fetch(origin)).text();
     assert.match(page, /<script src="\/mobile-library\.js">/);
+    assert.match(page, /<script src="\/mobile-player-controls\.js"><\/script><script src="\/mobile-library\.js">/);
     assert.doesNotMatch(page, /<script src="\/hls-player\.js">/);
+    const controls = await fetch(origin + '/mobile-player-controls.js');
+    assert.equal(controls.status, 200);
+    assert.match(controls.headers.get('content-type'), /^text\/javascript/);
     const hlsClient = await fetch(origin + '/hls-player.js');
     assert.equal(hlsClient.status, 200);
     assert.match(hlsClient.headers.get('content-type'), /^text\/javascript/);
@@ -71,7 +90,7 @@ async function check() {
     const cookie = connect.headers.get('set-cookie').split(';')[0];
     const headers = { Cookie: cookie };
     const catalogue = await (await fetch(origin + '/catalogue', { headers })).json();
-    const [direct, convert, remuxItem, audioItem] = catalogue;
+    const [direct, convert, remuxItem, audioItem, multiItem] = catalogue;
     assert.equal(direct.direct, true);
     assert.equal(direct.backdrop, '/still.jpg');
     assert.equal(direct.logo, '/title.png');
@@ -81,15 +100,16 @@ async function check() {
     assert.equal(convert.season, 2);
     assert.equal(convert.episode, 3);
     assert.equal(convert.direct, false);
-    const prepare = (item, preference = 'direct') => fetch(origin + '/convert/' + item.id, {
-      method: 'POST', headers: { ...headers, 'X-CineVault-Playback': preference }
+    const prepare = (item, preference = 'direct', selectedAudio) => fetch(origin + '/convert/' + item.id, {
+      method: 'POST', headers: { ...headers, 'X-CineVault-Playback': preference,
+        ...(selectedAudio === undefined ? {} : { 'X-CineVault-Audio': String(selectedAudio) }) }
     });
     assert.deepEqual(await (await prepare(direct)).json(), { mode: 'direct' });
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);
     assert.equal((await clip.arrayBuffer()).byteLength, 2);
-    async function checkHls(item, expectedMode, preference) {
-      const response = await prepare(item, preference);
+    async function checkHls(item, expectedMode, preference, selectedAudio) {
+      const response = await prepare(item, preference, selectedAudio);
       assert.equal(response.status, 200);
       const { token, mode } = await response.json();
       assert.equal(mode, expectedMode);
@@ -114,11 +134,45 @@ async function check() {
       execFileSync(ffmpeg, ['-v', 'error', '-xerror', '-i', output, '-f', 'null', '-']);
       assert.equal((await fetch(track + 'status', { method: 'DELETE', headers })).status, 204);
       assert.equal((await fetch(track + 'index.m3u8', { headers })).status, 404);
+      return output;
     }
     await checkHls(remuxItem, 'remux');
     await checkHls(audioItem, 'audio');
     await checkHls(convert, 'transcode');
     await checkHls(remuxItem, 'transcode', 'compatibility');
+    const tracksUrl = origin + '/tracks/' + multiItem.id;
+    assert.equal((await fetch(tracksUrl)).status, 401);
+    const tracks = await (await fetch(tracksUrl, { headers })).json();
+    assert.ok(tracks.duration >= 4.9 && tracks.duration < 5.5);
+    assert.deepEqual(tracks.audio.map(({ id, language }) => ({ id, language })), [
+      { id: 1, language: 'en' }, { id: 2, language: 'ja' }
+    ]);
+    assert.match(tracks.audio[1].label, /Commentary/);
+    assert.deepEqual(tracks.subtitles.map(({ language, forced }) => ({ language, forced })), [
+      { language: 'en', forced: true }, { language: 'es', forced: true }
+    ]);
+    for (const [index, label] of ['Embedded caption', 'External caption'].entries()) {
+      const url = origin + '/subtitles/' + multiItem.id + '/' + tracks.subtitles[index].id + '.vtt';
+      assert.equal((await fetch(url)).status, 401);
+      const captions = await fetch(url, { headers });
+      assert.equal(captions.status, 200);
+      assert.match(captions.headers.get('content-type'), /^text\/vtt/);
+      assert.match(await captions.text(), new RegExp('^WEBVTT[\\s\\S]*' + label));
+    }
+    assert.equal((await prepare(multiItem, 'direct', 99)).status, 400);
+    assert.equal((await prepare(multiItem, 'direct', '2,1')).status, 400);
+    await checkHls(multiItem, 'remux');
+    const selectedAudio = await checkHls(multiItem, 'audio', 'direct', tracks.audio[1].id);
+    const pcm = execFileSync(ffmpeg, [
+      '-v', 'error', '-ss', '0.5', '-i', selectedAudio, '-t', '0.25', '-vn', '-ac', '1', '-ar', '8000',
+      '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'
+    ]);
+    let crossings = 0;
+    for (let offset = 2; offset < pcm.length; offset += 2) {
+      if (pcm.readInt16LE(offset - 2) <= 0 && pcm.readInt16LE(offset) > 0) crossings++;
+    }
+    // The selected source is 880 Hz, not the 440 Hz default track.
+    assert.ok(crossings >= 200 && crossings <= 240, 'Expected the second audio track');
     await server.stop();
     const restarted = createMobileStreaming(async file => file, undefined, ffmpeg, {
       port: Number(link.port), loadKey: async () => key
