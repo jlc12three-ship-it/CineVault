@@ -33,11 +33,17 @@ async function check() {
     const link = new URL(urls[0]);
     const origin = 'http://127.0.0.1:' + link.port;
     const page = await (await fetch(origin)).text();
-    assert.match(page, /<script src="\/hls-player\.js"><\/script><script src="\/mobile-library\.js">/);
+    assert.match(page, /<script src="\/mobile-library\.js">/);
+    assert.doesNotMatch(page, /<script src="\/hls-player\.js">/);
     const hlsClient = await fetch(origin + '/hls-player.js');
     assert.equal(hlsClient.status, 200);
     assert.match(hlsClient.headers.get('content-type'), /^text\/javascript/);
     assert.ok((await hlsClient.arrayBuffer()).byteLength > 0);
+    const compressed = await fetch(origin + '/mobile-library.js', { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(compressed.headers.get('content-encoding'), 'gzip');
+    const uncompressed = await fetch(origin + '/mobile-library.js', { headers: { 'Accept-Encoding': 'gzip;q=0' } });
+    assert.equal(uncompressed.headers.get('content-encoding'), null);
+    assert.equal(await compressed.text(), await uncompressed.text());
     assert.equal((await fetch(origin + '/catalogue')).status, 401);
     assert.equal((await fetch(origin + '/app-icon.png')).headers.get('content-type'), 'image/png');
     const wrongCode = await fetch(origin + '/connect', {

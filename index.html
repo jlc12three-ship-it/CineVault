@@ -778,13 +778,6 @@ function assignedLibraryRoots(){
   const legacy=localStorage.getItem('cvNativeRoot');
   return roots.length?roots.filter(root=>root.kind!=='misc'):legacy?[{path:legacy,kind:'movie'}]:[];
 }
-function pathOwner(file,roots){
-  const key=file.replace(/[\\/]+/g,'\\').toLowerCase();
-  return roots.reduce((owner,root)=>{
-    const prefix=root.path.replace(/[\\/]+/g,'\\').replace(/\\$/,'').toLowerCase()+'\\';
-    return key.startsWith(prefix)&&(!owner||root.path.length>owner.path.length)?root:owner;
-  },null);
-}
 function libraryLocationSettings(){
   const roots=assignedLibraryRoots();
   return [['movie','Movies',4],['tv','TV Shows',4]].map(([kind,label,max])=>{
@@ -868,11 +861,25 @@ async function scanDesktopLibrary(startup=false){
   desktopScanStatus('Checking library folders…');
   const found=[],scanned=new Set(),failures=[];
   let added=[];
+  const normalize=path=>path.replace(/[\\/]+/g,'\\').toLowerCase();
+  const owners=new Map();
+  let matchingRoots;
+  function ownerOf(path){
+    if(!owners.has(path)){
+      const key=normalize(path);
+      owners.set(path,matchingRoots.find(({prefix})=>key.startsWith(prefix))?.root.path);
+    }
+    return owners.get(path);
+  }
   try{
+    matchingRoots=roots.map(root=>({root,prefix:normalize(root.path).replace(/\\$/,'')+'\\'}))
+      .sort((a,b)=>b.root.path.length-a.root.path.length);
+    const cachedByRoot=new Map(roots.map(root=>[root.path,[]]));
+    for(const film of films)cachedByRoot.get(ownerOf(film.path))?.push(film);
     for(const root of roots){
       try{
-        const records=await window.desktop.scan(root.path,films.filter(film=>pathOwner(film.path,roots)===root));
-        found.push(...records);
+        const records=await window.desktop.scan(root.path,cachedByRoot.get(root.path));
+        for(const film of records)found.push(film);
         scanned.add(root.path);
         offlineLibraryRoots.delete(root.path);
       }catch(error){
@@ -887,7 +894,7 @@ async function scanDesktopLibrary(startup=false){
     const byPath=new Map(found.map(film=>[film.path.toLowerCase(),film]));
     const existing=new Set(films.map(film=>film.path.toLowerCase()));
     added=found.filter(film=>!existing.has(film.path.toLowerCase()));
-    const missing=films.filter(film=>scanned.has(pathOwner(film.path,roots)?.path)&&!byPath.has(film.path.toLowerCase()));
+    const missing=films.filter(film=>scanned.has(ownerOf(film.path))&&!byPath.has(film.path.toLowerCase()));
     let refreshed=0;
     const updated=films.map(film=>{
       const latest=byPath.get(film.path.toLowerCase());
@@ -915,8 +922,9 @@ async function scanDesktopLibrary(startup=false){
   }
   if(driveChanges)showDriveChanges(true);
   scheduleTVArtwork(tvSeries());
-  if(token&&films.some(film=>!tvEpisode(film)&&film.libraryKind!=='misc'&&scanned.has(pathOwner(film.path,roots)?.path)&&!md(film).id&&!queue[film.path])){
-    await scanMeta(false,film=>scanned.has(pathOwner(film.path,roots)?.path));
+  const inScannedRoot=film=>scanned.has(ownerOf(film.path));
+  if(token&&films.some(film=>inScannedRoot(film)&&!tvEpisode(film)&&film.libraryKind!=='misc'&&!md(film).id&&!queue[film.path])){
+    await scanMeta(false,inScannedRoot);
   }
   scheduleIntel();
 }
@@ -1073,7 +1081,7 @@ function showFullWatchlist(){
 function refreshWatchlist(){
   const shelf=$('watchlistShelf');
   if(!shelf)return;
-  const entries=films.map((f,i)=>({f,i})).filter(({f})=>visibleInKidsMode(f)&&visibleFilmArtwork(f)&&saved[f.path]?.watchlistAt)
+  const entries=films.flatMap((f,i)=>saved[f.path]?.watchlistAt&&visibleInKidsMode(f)&&visibleFilmArtwork(f)?[{f,i}]:[])
     .sort((a,b)=>Number(Boolean(saved[b.f.path].upNext))-Number(Boolean(saved[a.f.path].upNext))||
       saved[b.f.path].watchlistAt-saved[a.f.path].watchlistAt);
   const markup=entries.length?`<div class="shelfHead"><h2>Watchlist</h2><button type="button" onclick="showFullWatchlist()">View all · ${entries.length}</button></div><div class="rail">${entries.slice(0,24).map(item=>tileNew(item,false,saved[item.f.path].upNext?
@@ -1090,7 +1098,7 @@ function refreshContinueWatching(){
   const shelf=$('continueWatching');
   if(!shelf)return;
   const entries=films.flatMap((f,i)=>{
-    if(!visibleInKidsMode(f)||f.libraryKind==='misc'||!resumePosition(f))return [];
+    if(!resumePosition(f)||f.libraryKind==='misc'||!visibleInKidsMode(f))return [];
     const episode=tvEpisode(f),match=episode&&storedTVArtwork(episode.key);
     return (episode?(showTitlesWithoutArtwork||image(match?.backdrop_path)||image(match?.poster_path)):visibleFilmArtwork(f))?[{f,i,episode}]:[];
   })
@@ -1503,14 +1511,27 @@ function hasWideFilmArtwork(film){
 function arrangeHomeShelves(all){
   const opening=['suggested','vault','modern-standouts','retro','gems','matinee'];
   const categories=[...filmShelves].sort((a,b)=>(opening.includes(a.id)?opening.indexOf(a.id):opening.length)-(opening.includes(b.id)?opening.indexOf(b.id):opening.length));
+  // Every shelf uses the same rating and title order, then gives unseen entries priority.
+  const ranked=all.map(entry=>({
+    entry,wide:hasWideFilmArtwork(entry.f),portrait:Boolean(art(entry.f)),
+    rating:md(entry.f).vote_average||0,title:titleOf(entry.f)
+  })).sort((a,b)=>b.rating-a.rating||a.title.localeCompare(b.title));
   const shown=new Set();
   const available=categories.flatMap(category=>{
     const wide=widescreenShelf(category);
-    const entries=all.filter(({f,i})=>category.test(f,i)&&(wide?hasWideFilmArtwork(f):Boolean(art(f))));
-    if(entries.length<=(wide?8:12))return [];
-    const ranked=entries.sort((a,b)=>Number(shown.has(a.f.path))-Number(shown.has(b.f.path))||
-      (md(b.f).vote_average||0)-(md(a.f).vote_average||0)||titleOf(a.f).localeCompare(titleOf(b.f)));
-    const visible=ranked.slice(0,24);
+    const visible=[],repeats=[];
+    for(const film of ranked){
+      const {f,i}=film.entry;
+      if(!(wide?film.wide:film.portrait)||!category.test(f,i))continue;
+      if(!shown.has(f.path)){
+        visible.push(film.entry);
+        if(visible.length===24)break;
+      }else if(repeats.length<24){
+        repeats.push(film.entry);
+      }
+    }
+    visible.push(...repeats.slice(0,24-visible.length));
+    if(visible.length<=(wide?8:12))return [];
     for(const {f} of visible.slice(0,8))shown.add(f.path);
     return visible.length?[{...category,wide,entries:visible}]:[];
   });
@@ -1615,8 +1636,10 @@ function tvSeries(query=''){
     const episode=tvEpisode(f);
     if(!episode||!visibleInKidsMode(f))continue;
     const label=episode.episode?'S'+String(episode.season).padStart(2,'0')+'E'+String(episode.episode).padStart(2,'0'):'Episode';
-    const text=[episode.show,episode.title,f.title,label,'season '+episode.season,'episode '+episode.episode].join(' ').toLowerCase();
-    if(!words.every(word=>text.includes(word)))continue;
+    if(words.length){
+      const text=[episode.show,episode.title,f.title,label,'season '+episode.season,'episode '+episode.episode].join(' ').toLowerCase();
+      if(!words.every(word=>text.includes(word)))continue;
+    }
     if(!groups.has(episode.key))groups.set(episode.key,{key:episode.key,title:episode.show,index:i,episodes:[]});
     groups.get(episode.key).episodes.push({...episode,i,label});
   }
@@ -1779,17 +1802,16 @@ function renderHomeTV(){
   if(!target)return;
   const series=tvSeries();
   scheduleTVArtwork(series);
-  const wide=series.filter(show=>{
+  const wide=[],portraits=[],anime=[],adventure=[],general=[];
+  for(const show of series){
     const match=storedTVArtwork(show.key);
-    return image(match?.backdrop_path)&&image(match?.logo_path);
-  });
-  const portraits=series.filter(show=>image(storedTVArtwork(show.key)?.poster_path));
-  const anime=portraits.filter(show=>{
-    const match=storedTVArtwork(show.key);
-    return match.original_language==='ja'&&match.genre_ids?.includes(16);
-  });
-  const adventure=portraits.filter(show=>storedTVArtwork(show.key).genre_ids?.includes(10759)&&!anime.includes(show));
-  const general=portraits.filter(show=>!anime.includes(show)&&!adventure.includes(show));
+    if(image(match?.backdrop_path)&&image(match?.logo_path))wide.push(show);
+    if(!image(match?.poster_path))continue;
+    portraits.push(show);
+    if(match.original_language==='ja'&&match.genre_ids?.includes(16))anime.push(show);
+    else if(match.genre_ids?.includes(10759))adventure.push(show);
+    else general.push(show);
+  }
   const featured=tvShelf('Featured TV',wide,true);
   refreshContinueWatching();
   const posterShelves=tvShelf('TV Series',general.length?general:portraits,false)+

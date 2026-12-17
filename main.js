@@ -217,18 +217,40 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
       throw new Error('The film folder changed or disconnected during scanning. Scan again when it is available.');
     }
   }
-  const films = [];
-  async function walk(directory) {
-    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-      const file = path.join(directory, entry.name);
-      if (entry.isDirectory() && !configuredRoot(file)) await walk(file);
-      else if (entry.isFile() && filmExtension.test(file)) {
-        films.push({ path: file, title: path.parse(file).name, format: path.extname(file).slice(1).toUpperCase(), libraryRoot: root.path, libraryKind: root.kind });
+  const assignedRoots = new Set(rootSnapshot.map(item => item.path.toLowerCase()));
+  const tree = { path: base, children: [] };
+  const directories = [tree];
+  async function readDirectory(directory) {
+    for (const entry of await fs.readdir(directory.path, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const childPath = path.join(directory.path, entry.name);
+        if (assignedRoots.has(childPath.toLowerCase())) continue;
+        const child = { path: childPath, children: [] };
+        directories.push(child);
+        directory.children.push(child);
+      } else if (entry.isFile() && filmExtension.test(entry.name)) {
+        directory.children.push(path.join(directory.path, entry.name));
       }
     }
   }
-  await walk(base);
+  for (let index = 0; index < directories.length;) {
+    const batch = directories.slice(index, index + 4);
+    index += batch.length;
+    await Promise.all(batch.map(readDirectory));
+  }
   await verifyRoot();
+  const films = [];
+  const pending = [tree];
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === 'string') {
+      const { name, ext } = path.parse(item);
+      films.push({ path: item, title: name, format: ext.slice(1).toUpperCase(), libraryRoot: root.path, libraryKind: root.kind });
+    } else {
+      // Build the catalogue in the same depth-first order as the directory entries.
+      for (let index = item.children.length - 1; index >= 0; index--) pending.push(item.children[index]);
+    }
+  }
   const previous = new Map((Array.isArray(cached) ? cached : []).map(film => [film?.path?.toLowerCase(), film]));
   let next = 0;
   async function scanEvidence() {
@@ -329,10 +351,20 @@ async function readMovieEvidence(file) {
   const handle = await fs.open(file, 'r');
   try {
     const { size } = await handle.stat();
+    const windowSize = 16 * 1024;
+    let windowStart = -1;
+    let windowBytes = Buffer.alloc(0);
     async function read(position, length) {
-      const bytes = Buffer.alloc(length);
-      const result = await handle.read(bytes, 0, length, position);
-      return result.bytesRead === length ? bytes : null;
+      if (position < 0 || position + length > size) return null;
+      if (position < windowStart || position + length > windowStart + windowBytes.length) {
+        // Read nearby MP4 box headers together without loading a complete box.
+        const bytes = Buffer.allocUnsafe(Math.min(size - position, windowSize));
+        const { bytesRead } = await handle.read(bytes, 0, bytes.length, position);
+        windowStart = position;
+        windowBytes = bytes.subarray(0, bytesRead);
+      }
+      const offset = position - windowStart;
+      return offset + length <= windowBytes.length ? windowBytes.subarray(offset, offset + length) : null;
     }
     async function findBox(start, end, name) {
       for (let offset = start, boxes = 0; offset + 8 <= end && boxes < 10000; boxes++) {

@@ -5,6 +5,9 @@ const path = require('node:path');
 const { randomBytes, randomInt, createHmac } = require('node:crypto');
 const { createMobileTranscode } = require('./mobile-transcode');
 const { pipeline } = require('node:stream/promises');
+const { promisify } = require('node:util');
+const gzip = promisify(require('node:zlib').gzip);
+const JAVASCRIPT = 'text/javascript; charset=utf-8';
 
 const CONTENT_TYPES = {
   '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime',
@@ -31,13 +34,46 @@ function networkAddresses() {
   ).map(entry => entry.address))];
 }
 
+function artworkPath(value) {
+  return typeof value === 'string' && /^\/[\w-]+\.(?:jpg|jpeg|png)$/i.test(value) ? value : '';
+}
+
+function textAsset(value, contentType) {
+  const body = Buffer.isBuffer(value) ? value : Buffer.from(value);
+  let compressed;
+  return async (req, res) => {
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Vary', 'Accept-Encoding');
+    const acceptsGzip = (req.headers['accept-encoding'] || '').split(',').some(entry => {
+      const [encoding, quality] = entry.trim().toLowerCase().split(/\s*;\s*/);
+      return encoding === 'gzip' && (!quality || Number(quality.replace(/^q=/, '')) > 0);
+    });
+    const payload = acceptsGzip && body.length >= 1024 ? await (compressed ??= gzip(body)) : body;
+    if (payload !== body) res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Length', payload.length);
+    res.end(req.method === 'HEAD' ? undefined : payload);
+  };
+}
+
 function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffmpeg', options = {}) {
   let active;
   let opening;
+  let addresses = [];
+  let refreshAddressesAt = 0;
+
+  function addressesForRequest() {
+    if (Date.now() >= refreshAddressesAt) {
+      addresses = networkAddresses();
+      refreshAddressesAt = Date.now() + 5000;
+    }
+    return addresses;
+  }
 
   function status() {
     if (!active) return { running: false, urls: [], count: 0 };
-    const urls = networkAddresses().map(address => `http://${address}:${active.port}/#${active.key}`);
+    addresses = networkAddresses();
+    refreshAddressesAt = Date.now() + 5000;
+    const urls = addresses.map(address => `http://${address}:${active.port}/#${active.key}`);
     return { running: true, urls, count: active.items.size, code: active.code };
   }
 
@@ -47,7 +83,6 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     for (const entry of entries) {
       if (typeof entry?.path !== 'string' || typeof entry.title !== 'string') continue;
       const id = createHmac('sha256', active.key).update(entry.path).digest('hex');
-      const artwork = value => typeof value === 'string' && /^\/[\w-]+\.(?:jpg|jpeg|png)$/i.test(value) ? value : '';
       items.set(id, {
         file: entry.path,
         metadata: {
@@ -57,7 +92,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           season: Number.isInteger(entry.season) && entry.season >= 0 ? entry.season : null,
           episode: Number.isInteger(entry.episode) && entry.episode >= 0 ? entry.episode : null,
           episodeTitle: typeof entry.episodeTitle === 'string' ? entry.episodeTitle.slice(0, 180) : '',
-          poster: artwork(entry.poster), backdrop: artwork(entry.backdrop), logo: artwork(entry.logo),
+          poster: artworkPath(entry.poster), backdrop: artworkPath(entry.backdrop), logo: artworkPath(entry.logo),
           overview: typeof entry.overview === 'string' ? entry.overview.slice(0, 1000) : '',
           rating: Number.isFinite(entry.rating) && entry.rating > 0 && entry.rating <= 10 ? entry.rating : null,
           genres: Array.isArray(entry.genres) ? entry.genres.filter(value => typeof value === 'string')
@@ -67,6 +102,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       });
     }
     active.items = items;
+    active.catalogue = null;
     return status();
   }
 
@@ -79,13 +115,17 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   async function open(entries) {
-    const [html, client] = await Promise.all([
+    const [html, client, icon] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
-      fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8')
+      fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
+      fs.readFile(path.join(directory, 'preview', 'app-icon.png'))
     ]);
     const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
       require('./package.json').version + '"></head>')
-      .replace('</body>', '<script src="/hls-player.js"></script><script src="/mobile-library.js"></script></body>');
+      .replace('</body>', '<script src="/mobile-library.js"></script></body>');
+    const servePage = textAsset(page, 'text/html; charset=utf-8');
+    const serveClient = textAsset(client, JAVASCRIPT);
+    let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
     const transcode = createMobileTranscode(ffmpeg, resolveFile);
@@ -100,7 +140,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' https://image.tmdb.org; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
       const host = /^([\d.]+):(\d+)$/.exec(req.headers.host || '');
       if (!privateAddress(req.socket.remoteAddress) || host?.[2] !== String(state.port) ||
-          (host[1] !== '127.0.0.1' && !networkAddresses().includes(host[1]))) {
+          (host[1] !== '127.0.0.1' && !addressesForRequest().includes(host[1]))) {
         res.writeHead(403).end();
         return;
       }
@@ -123,20 +163,18 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       }
       const read = req.method === 'GET' || req.method === 'HEAD';
       if (read && route === '/app-icon.png') {
-        const icon = await fs.readFile(path.join(directory, 'preview', 'app-icon.png'));
-        res.writeHead(200, { 'Content-Type': 'image/png' }).end(icon);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': icon.length })
+          .end(req.method === 'HEAD' ? undefined : icon);
         return;
       }
       if (read && route === '/hls-player.js') {
-        const script = await fs.readFile(require.resolve('hls.js/dist/hls.min.js'));
-        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(script);
-        return;
+        hlsScript ??= fs.readFile(require.resolve('hls.js/dist/hls.min.js'))
+          .then(script => textAsset(script, JAVASCRIPT))
+          .catch(error => { hlsScript = null; throw error; });
+        return (await hlsScript)(req, res);
       }
-      if (read && (route === '/' || route === '/mobile-library.js')) {
-        res.setHeader('Content-Type', route === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8');
-        res.end(route === '/' ? page : client);
-        return;
-      }
+      if (read && route === '/') return servePage(req, res);
+      if (read && route === '/mobile-library.js') return serveClient(req, res);
       if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
         res.writeHead(401).end();
         return;
@@ -157,7 +195,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (!read) return res.writeHead(405).end();
       if (hls) {
         const [, token, name] = hls;
-        const asset = await transcode.asset(token, name === 'status' ? 'index.m3u8' : name);
+        const asset = await transcode.asset(token, name === 'status' ? 'index.m3u8' : name, name === 'status');
         if (!asset) return res.writeHead(404).end();
         if (asset.error) return res.writeHead(422, { 'Content-Type': 'text/plain; charset=utf-8' }).end(asset.error);
         if (name === 'status') return res.writeHead(asset.pending ? 202 : 204).end();
@@ -169,9 +207,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return;
       }
       if (route === '/catalogue') {
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify([...state.items.values()].map(entry => entry.metadata)));
-        return;
+        state.catalogue ??= textAsset(JSON.stringify(Array.from(state.items.values(), entry => entry.metadata)),
+          'application/json; charset=utf-8');
+        return state.catalogue(req, res);
       }
       const item = state.items.get(/^\/stream\/([a-f0-9]{64})$/.exec(route)?.[1]);
       if (!item) {

@@ -40,7 +40,8 @@ function renderCollections() {
   const groups = collectionGroups();
   target.innerHTML = `<div class="libraryHeading"><h1>Collections</h1><button type="button" class="primary" id="newCollection">+ New collection</button></div>
     <div class="collectionGroups">${groups.map((group,index) => {
-      const members = entries.filter(entry => inCollection(group,entry));
+      const paths = group.custom ? new Set(custom[group.name]) : null;
+      const members = entries.filter(entry => paths ? paths.has(entry.f.path) : inCollection(group,entry));
       return `<details data-collection="${index}" ${collectionSectionsOpen.has(group.key)?'open':''}>
         <summary><span>${esc(group.name)}</span><small>${libraryCount(members.length,'film')}</small></summary>
         <div class="collectionBody"><button type="button" data-add="${index}">+ Add or remove films</button>
@@ -87,14 +88,25 @@ function createLibraryCollection() {
 function openCollectionPicker(group) {
   const dialog = $('appPrompt');
   const entries = libraryMovies().sort((a,b) => titleOf(a.f).localeCompare(titleOf(b.f)));
+  const normalTitles = new Map();
+  function normalized(title) {
+    if (!normalTitles.has(title)) normalTitles.set(title,norm(title));
+    return normalTitles.get(title);
+  }
   dialog.innerHTML = `<section class="libraryPicker"><div class="libraryHeading"><h2>${esc(group.name)}</h2><button type="button" data-close aria-label="Close">×</button></div>
     <label>Find a film<input type="search" placeholder="Search your collection"></label><div class="pickerResults"></div></section>`;
   const picker = dialog.firstElementChild, input = picker.querySelector('input'), results = picker.querySelector('.pickerResults');
   picker.querySelector('[data-close]').onclick = () => dialog.close();
   function showResults() {
     const query = norm(input.value);
-    const matches = entries.filter(({f}) => !query || norm(titleOf(f)).includes(query) || norm(f.title).includes(query));
-    results.innerHTML = matches.slice(0,60).map(entry => {
+    const matches = [];
+    for (const entry of entries) {
+      const {f} = entry;
+      if (query && !normalized(titleOf(f)).includes(query) && !normalized(f.title).includes(query)) continue;
+      matches.push(entry);
+      if (matches.length === 60) break;
+    }
+    results.innerHTML = matches.map(entry => {
       const included = inCollection(group,entry), poster = image(art(entry.f),'w92');
       return `<button type="button" class="pickerFilm" data-film-index="${entry.i}" aria-pressed="${included}">
         ${poster?`<img src="${poster}" alt="" loading="lazy">`:'<span class="collectionPosterBlank"></span>'}<span>${esc(titleOf(entry.f))}</span><b>${included?'✓ Added':'+ Add'}</b></button>`;
@@ -201,8 +213,9 @@ function renderLibraryInsights(entries) {
     const names = [...new Set(genresOf(f))].sort();
     return names.flatMap((name,index) => names.slice(index+1).map(other => name+' + '+other));
   });
-  const watchedGenres = countLibraryValues(entries.filter(({i}) => state(i).watched),({f}) => genresOf(f));
-  const watched = entries.filter(({i}) => state(i).watched).length;
+  const watchedEntries = entries.filter(({i}) => state(i).watched);
+  const watchedGenres = countLibraryValues(watchedEntries,({f}) => genresOf(f));
+  const watched = watchedEntries.length;
   const favourites = entries.filter(({i}) => state(i).fav).length;
   const matched = entries.filter(({f}) => md(f).id).length;
   const percent = entries.length ? Math.round(watched/entries.length*100) : 0;

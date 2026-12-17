@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.86",
+  "version": "0.24.87",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

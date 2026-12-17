@@ -67,7 +67,7 @@ function createMobileTranscode(executable, resolveFile) {
             : 'The PC could not start the mobile stream.';
         });
         child.once('close', code => {
-          if (code !== 0) job.error ||= 'The PC could not convert this video for Safari.';
+          if (code !== 0) job.error ||= 'The PC could not convert this video for playback.';
           resolve();
         });
       });
@@ -77,13 +77,17 @@ function createMobileTranscode(executable, resolveFile) {
     });
   }
 
-  async function asset(token, name) {
+  async function asset(token, name, checkOnly = false) {
     const job = current;
     if (job?.token !== token) return null;
     touch(job);
     if (job.error) return { error: job.error };
     const file = path.join(job.directory, name);
     try {
+      if (checkOnly) {
+        await fs.access(file);
+        return { pending: false };
+      }
       return { data: await fs.readFile(file) };
     } catch (error) {
       if (error.code === 'ENOENT') return { pending: true };

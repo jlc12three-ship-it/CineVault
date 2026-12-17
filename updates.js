@@ -100,21 +100,26 @@ function registerUpdates(window) {
         return show('error', { detail: 'The update could not be installed. ' + lastFailure.trim() });
       }
       const key = await token();
-      
-      const response = await request(repository + '/releases/latest', key);
+      const [response, hasRuntime] = await Promise.all([
+        request(repository + '/releases/latest', key),
+        fs.access(path.join(process.resourcesPath, 'runtime', 'ffmpeg', 'ffmpeg.exe'))
+          .then(() => true, () => false)
+      ]);
       const release = await response.json();
       const version = release.tag_name.replace(/^v/, '');
-      const needsRuntime = await fs.access(path.join(process.resourcesPath, 'runtime', 'ffmpeg', 'ffmpeg.exe'))
-        .then(() => false, () => true);
       if (!isNewer(version, current)) {
-        if (version === current && needsRuntime) return offerInstaller(release, version);
+        if (version === current && !hasRuntime) return offerInstaller(release, version);
         return show('current');
       }
 
       const manifestAsset = getAsset(release, 'cinevault-app-update.json');
-      if (needsRuntime || !manifestAsset || manifestAsset.size > 4096) return offerInstaller(release, version);
-      const manifest = await (await downloadAsset(manifestAsset, key)).json();
-      const runtime = JSON.parse(await fs.readFile(path.join(process.resourcesPath, 'update-runtime.json'), 'utf8'));
+      if (!hasRuntime || !manifestAsset || manifestAsset.size > 4096) return offerInstaller(release, version);
+      const [manifestResponse, runtimeConfig] = await Promise.all([
+        downloadAsset(manifestAsset, key),
+        fs.readFile(path.join(process.resourcesPath, 'update-runtime.json'), 'utf8')
+      ]);
+      const manifest = await manifestResponse.json();
+      const runtime = JSON.parse(runtimeConfig);
       if ((manifest.runtimeCompatibility || manifest.compatibility) !== runtime.compatibility) {
         return offerInstaller(release, version);
       }

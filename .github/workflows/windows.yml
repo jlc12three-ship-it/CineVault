@@ -11,6 +11,9 @@ on:
       - 'preload.js'
       - 'index.html'
       - 'desktop-ui.js'
+      - 'library-pages.*'
+      - 'playback-progress.js'
+      - 'cinema-player.lua'
       - 'build/**'
       - 'scripts/check-desktop.cjs'
       - 'package*.json'
@@ -18,6 +21,7 @@ on:
       - 'companion/android/**'
       - 'preview/**'
       - 'mobile-streaming.js'
+      - 'mobile-transcode.js'
       - 'updates.js'
     tags:
       - 'v*'
