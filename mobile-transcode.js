@@ -164,7 +164,9 @@ function createMobileTranscode(executable, resolveFile) {
   }
 
   async function trackInfo(requestedFile) {
-    const file = await resolveFile(requestedFile);
+    // Discover sidecars from the canonical directory so Windows short paths
+    // and directory aliases resolve to the same file at validation time.
+    const file = await fs.realpath(await resolveFile(requestedFile));
     const [{ info, stamp }, sidecars] = await Promise.all([
       inputInfo(file), findSidecars(file).catch(() => [])
     ]);
@@ -191,8 +193,9 @@ function createMobileTranscode(executable, resolveFile) {
     let sourceStamp = stamp;
     if (track.file) {
       const stat = await fs.lstat(track.file);
-      if (!stat.isFile() || stat.size > subtitleBytes || await fs.realpath(track.file) !== track.file) return null;
-      source = track.file;
+      if (!stat.isFile() || stat.size > subtitleBytes) return null;
+      source = await fs.realpath(track.file);
+      if (path.relative(track.file, source)) return null;
       sourceStamp = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
     }
     const cacheKey = JSON.stringify([file, sourceStamp, id]);

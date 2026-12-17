@@ -155,7 +155,7 @@ async function check() {
       const url = origin + '/subtitles/' + multiItem.id + '/' + tracks.subtitles[index].id + '.vtt';
       assert.equal((await fetch(url)).status, 401);
       const captions = await fetch(url, { headers });
-      assert.equal(captions.status, 200);
+      assert.equal(captions.status, 200, label + ' should be served as WebVTT');
       assert.match(captions.headers.get('content-type'), /^text\/vtt/);
       assert.match(await captions.text(), new RegExp('^WEBVTT[\\s\\S]*' + label));
     }
