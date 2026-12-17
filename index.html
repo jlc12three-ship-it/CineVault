@@ -467,7 +467,65 @@ async function lookup(film){
     onVisualError:error=>status('Title card scan unavailable: '+error.message)
   });
 }
-async function scanMeta(retry=false,eligible=()=>true){if(running||window.desktop&&desktopScanActive)return;running=true;stop=false;let n=0,review=0,done=0;matchProgress={done:0,total:films.length};refreshMatchProgress();try{await api('configuration');for(let f of films){if(stop)break;if(!eligible(f)||f.libraryKind==='misc'||tvEpisode(f)||md(f).id||(!retry&&queue[f.path])){matchProgress.done=++done;continue}let results=await lookup(f);if(stop)break;if(md(f).id){matchProgress.done=++done;continue}const ranked=rankMatches(f,results),best=confident(f,ranked);if(best){let r=await api('movie/'+best.id,{append_to_response:'release_dates,images,credits,keywords,alternative_titles',include_image_language:'en,null'});if(!md(f).id){storeFilmMatch(f,r);n++}}else{queue[f.path]=ranked.slice(0,5).map(candidate=>reviewCandidate(f,candidate));saveQueue();review++}matchProgress.done=++done;refreshMatchProgress();status(`${done}/${films.length} checked · ${n} new matches · ${review} queued`);await new Promise(r=>setTimeout(r,40))}status(`${stop?'Stopped':'Finished'} · ${n} new matches · ${Object.keys(queue).length} awaiting review`)}catch(e){status(e.message)}finally{running=false;render()}}async function approve(i,id){const film=films[i];if(!film)return false;try{let r=await api('movie/'+id,{append_to_response:'release_dates,images,credits,keywords,alternative_titles',include_image_language:'en,null'});storeFilmMatch(film,r);render();return true}catch(e){status(e.message);notify(e.message);return false}}
+function fullMovieMatch(id){
+  return api('movie/'+id,{
+    append_to_response:'release_dates,images,credits,keywords,alternative_titles',
+    include_image_language:'en,null'
+  }).then(movie=>{
+    if(movie.id!==id)throw Error('TMDB returned a different movie ID.');
+    return movie;
+  });
+}
+async function scanMeta(retry=false,eligible=()=>true){
+  if(running||window.desktop&&desktopScanActive)return;
+  running=true;
+  stop=false;
+  let matched=0,review=0,done=0;
+  matchProgress={done,total:films.length};
+  refreshMatchProgress();
+  try{
+    await api('configuration');
+    for(const film of films){
+      if(stop)break;
+      if(!eligible(film)||film.libraryKind==='misc'||tvEpisode(film)||md(film).id||(!retry&&queue[film.path])){
+        matchProgress.done=++done;
+        continue;
+      }
+      const results=await lookup(film);
+      if(stop)break;
+      if(md(film).id){
+        matchProgress.done=++done;
+        continue;
+      }
+      const ranked=rankMatches(film,results),best=confident(film,ranked);
+      if(best){
+        const movie=await fullMovieMatch(best.id);
+        if(stop)break;
+        if(!md(film).id){storeFilmMatch(film,movie);matched++;}
+      }else{
+        queue[film.path]=ranked.slice(0,5).map(candidate=>reviewCandidate(film,candidate));
+        saveQueue();
+        review++;
+      }
+      matchProgress.done=++done;
+      refreshMatchProgress();
+      status(`${done}/${films.length} checked · ${matched} new matches · ${review} queued`);
+      await new Promise(resolve=>setTimeout(resolve,40));
+    }
+    status(`${stop?'Stopped':'Finished'} · ${matched} new matches · ${Object.keys(queue).length} awaiting review`);
+  }catch(error){status(error.message);}
+  finally{running=false;render();}
+}
+async function approve(index,id){
+  const film=films[index];
+  if(!film)return false;
+  try{
+    storeFilmMatch(film,await fullMovieMatch(id));
+    render();
+    return true;
+  }catch(error){status(error.message);notify(error.message);return false;}
+}
+
 function storeFilmMatch(film,movie){
   const previous=meta[film.path];
   meta[film.path]=compact(movie);
