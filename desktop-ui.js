@@ -84,6 +84,7 @@ async function startDesktop() {
   };
   applyDesktopTheme(localStorage.getItem('cvTheme') || 'dark');
   try {
+    await initializeDesktopProfiles();
     const library = await desktop.library();
     $('appVersion').textContent = 'Desktop ' + library.version;
     let folder = library.folder;

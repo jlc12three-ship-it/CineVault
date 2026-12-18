@@ -1,0 +1,12 @@
+{
+  "id": "local.cinevault.tv",
+  "version": "0.24.93",
+  "vendor": "CineVault",
+  "type": "web",
+  "main": "index.html",
+  "title": "CineVault",
+  "icon": "icon.png",
+  "largeIcon": "largeicon.png",
+  "disableBackHistoryAPI": true,
+  "requiredACG": []
+}

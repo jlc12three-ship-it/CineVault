@@ -33,7 +33,7 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
     $: element, films, token: 'test-key', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), scanDesktopLibrary: startup => calls.push(['startup scan', startup]), go: page => calls.push(page), notify: assert.fail, render() {}
   });
-  await vm.runInContext(fs.readFileSync('desktop-ui.js', 'utf8') + '\nstartDesktop()', context);
+  await vm.runInContext(fs.readFileSync('desktop-profiles.js', 'utf8') + '\n' + fs.readFileSync('desktop-ui.js', 'utf8') + '\nstartDesktop()', context);
   assert.equal(element('firstRun').open, true);
   assert.equal(element('appVersion').textContent, 'Desktop 0.24.2');
   assert.equal(element('setupScan').disabled, true);

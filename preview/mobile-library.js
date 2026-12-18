@@ -3,11 +3,13 @@
   const player = $('player');
   const playerSurface = $('player-surface');
   const details = $('title-details');
+  const profilePicker = $('profile-picker');
+  const profileSwitch = $('profile-switch');
   const shelves = $('home-shelves');
   const wide = window.matchMedia('(min-width: 800px) and (orientation: landscape)');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const modalReturn = new WeakMap();
-  for (const dialog of [details, player]) {
+  for (const dialog of [details, player, profilePicker]) {
     if (typeof dialog.showModal !== 'function') {
       dialog.dataset.fallback = '';
       dialog.setAttribute('role', 'dialog');
@@ -20,7 +22,7 @@
       };
     }
     dialog.addEventListener('close', () => {
-      if (!details.open && !player.open) {
+      if (!details.open && !player.open && !profilePicker.open) {
         $('library').removeAttribute('inert');
         restoreOpener(modalReturn.get(dialog));
       }
@@ -101,6 +103,15 @@
   const heroStage = $('hero-stage');
   const heroControls = $('hero-controls');
   const pair = $('pair');
+  const launchedFromWebos = location.pathname === '/tv' && new URLSearchParams(location.search).get('launcher') === 'webos';
+  const changeWebosPc = $('change-webos-pc');
+  if (launchedFromWebos) {
+    changeWebosPc.hidden = false;
+    changeWebosPc.onclick = () => {
+      if (history.length > 1) history.back();
+      else window.close();
+    };
+  }
   let catalogue = [];
   let catalogueById = new Map();
   let movies = [];
@@ -132,17 +143,41 @@
   let episodeHistory = new Map();
   let genre = '';
   let allGenres = [];
-  try {
-    layoutPreference = localStorage.getItem('cv-stream-layout') || '';
-    progressRecords = JSON.parse(localStorage.getItem('cv-stream-progress')) || {};
-    savedTitles = JSON.parse(localStorage.getItem('cv-stream-list')) || {};
-    autoplayEpisodes = localStorage.getItem('cv-stream-autoplay') === 'on';
-    episodeHistory = new Map(Object.entries(JSON.parse(localStorage.getItem('cv-stream-episode-history')) || {}));
-  } catch {}
+  const defaultProfile = { id: 'default', name: 'Default', kids: false };
+  const profilePreference = 'cv-stream-active-profile';
+  let activeProfile = defaultProfile;
+  let householdProfiles = [defaultProfile];
+  let profileRequest;
+  let profileSelectionRequired = false;
+
+  function profileKey(key) {
+    return profileStorageKey(key, activeProfile.id);
+  }
+
+  function readProfileRecords(key) {
+    try {
+      const value = JSON.parse(localStorage.getItem(profileKey(key)));
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    } catch {}
+    return {};
+  }
+
+  function saveProfileValue(key, value) {
+    try { localStorage.setItem(profileKey(key), value); } catch {}
+  }
+
+  function loadProfileState() {
+    progressRecords = readProfileRecords('cv-stream-progress');
+    savedTitles = readProfileRecords('cv-stream-list');
+    episodeHistory = new Map(Object.entries(readProfileRecords('cv-stream-episode-history')));
+    try { autoplayEpisodes = localStorage.getItem(profileKey('cv-stream-autoplay')) === 'on'; } catch {}
+  }
+
+  try { layoutPreference = localStorage.getItem('cv-stream-layout') || ''; } catch {}
   const layoutSwitch = $('layout-switch');
   const tvDevice = /web0s|webos|netcast|smart-tv|smarttv|hbbtv|aft|android tv/i.test(navigator.userAgent);
   function applyLayout() {
-    const tv = layoutPreference ? layoutPreference === 'tv' : tvDevice || wide.matches;
+    const tv = layoutPreference ? layoutPreference === 'tv' : location.pathname === '/tv' || tvDevice || wide.matches;
     document.body.classList.toggle('tv-layout', tv);
     video.controls = !tv || nativeVideoFullscreen();
     layoutSwitch.textContent = tv ? 'Mobile layout' : 'TV mode';
@@ -223,7 +258,7 @@
     episodeHistory.delete(key);
     episodeHistory.set(key, { id: item.id, updated: Date.now() });
     if (episodeHistory.size > 100) episodeHistory.delete(episodeHistory.keys().next().value);
-    try { localStorage.setItem('cv-stream-episode-history', JSON.stringify(Object.fromEntries(episodeHistory))); } catch {}
+    saveProfileValue('cv-stream-episode-history', JSON.stringify(Object.fromEntries(episodeHistory)));
   }
 
   function cancelEpisodeCountdown() {
@@ -272,7 +307,7 @@
   nextEpisodeButton.onclick = advanceEpisode;
   episodeAutoplayButton.onclick = () => {
     autoplayEpisodes = !autoplayEpisodes;
-    try { localStorage.setItem('cv-stream-autoplay', autoplayEpisodes ? 'on' : 'off'); } catch {}
+    saveProfileValue('cv-stream-autoplay', autoplayEpisodes ? 'on' : 'off');
     updateEpisodeControls(playback?.nextEpisode);
     if (playback?.completed) startEpisodeCountdown(playback);
   };
@@ -308,7 +343,7 @@
     if (finished) delete progressRecords[id];
     else progressRecords[id] = { ...value, updated: Date.now() };
     progressRecords = Object.fromEntries(Object.entries(progressRecords).sort((a, b) => b[1].updated - a[1].updated).slice(0, 80));
-    try { localStorage.setItem('cv-stream-progress', JSON.stringify(progressRecords)); } catch {}
+    saveProfileValue('cv-stream-progress', JSON.stringify(progressRecords));
     if (session.lastPosition !== (finished ? null : position)) {
       session.lastPosition = finished ? null : position;
       void viewingSync?.publish('progress', id, value, { ...session.sync, replace });
@@ -376,6 +411,7 @@
     cancelEpisodeCountdown();
     stopPlaybackSession();
     renderContinueShelf();
+    renderRecommendedShelf();
   });
 
   function play(item, resume = true, { advance = false, origin, startAt } = {}) {
@@ -383,7 +419,7 @@
     if (advance) stopPlaybackSession();
     const position = startAt ?? (resume ? progressRecords[item.id]?.position || 0 : 0);
     const session = {
-      item, abort: new AbortController(),
+      item, profileId: activeProfile.id, abort: new AbortController(),
       nextEpisode: nextEpisode(item),
       wantsPlayback: true,
       resume: position,
@@ -537,10 +573,11 @@
     save.onclick = () => {
       if (savedTitles[listKey]) delete savedTitles[listKey];
       else savedTitles[listKey] = Date.now();
-      try { localStorage.setItem('cv-stream-list', JSON.stringify(savedTitles)); } catch {}
+      saveProfileValue('cv-stream-list', JSON.stringify(savedTitles));
       if (viewingSync) void viewingSync.publish('list', listKey, Boolean(savedTitles[listKey]), { action: viewingActionId(), replace: true });
       updateSaveButton();
       renderSavedShelf();
+      renderRecommendedShelf();
     };
     function launch(episode, resume, startAt) {
       const returnTo = modalReturn.get(details);
@@ -552,7 +589,7 @@
       mount: $('title-dialogue'),
       async search(entries, query, signal) {
         const params = new URLSearchParams({ ids: entries.map(entry => entry.id).join(','), q: query });
-        const response = await fetch('/scene-search?' + params, { signal });
+        const response = await fetch('/scene-search?' + params, { signal, headers: profileHeaders(activeProfile.id) });
         if (response.status === 429) throw Error('Dialogue search is busy. Try again in a moment.');
         if (!response.ok) throw Error('Could not read subtitles from your PC.');
         return response.json();
@@ -796,6 +833,27 @@
     replacePersonalShelf($('saved-shelf'), 'My List', items, false, () => changeView('list', '', true));
   }
 
+  let renderedRecommended = '';
+  function renderRecommendedShelf() {
+    if (view !== 'home') return;
+    const genres = new Map();
+    const seen = new Set();
+    for (const id of new Set([...Object.keys(savedTitles), ...Object.keys(progressRecords)])) {
+      const item = catalogueById.get(id);
+      if (!item || item.kind !== 'movie') continue;
+      seen.add(id);
+      for (const genre of item.genres || []) genres.set(genre, (genres.get(genre) || 0) + 1);
+    }
+    const items = genres.size ? movies.filter(item => !seen.has(item.id)).map(item => ({
+      item, score: (item.genres || []).reduce((score, genre) => score + (genres.get(genre) || 0), 0)
+    })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || (b.item.rating || 0) - (a.item.rating || 0) ||
+      a.item.title.localeCompare(b.item.title)).slice(0, 12).map(({ item }) => item) : [];
+    const keys = items.map(item => item.id).join('\n');
+    if (keys === renderedRecommended) return;
+    renderedRecommended = keys;
+    replacePersonalShelf($('recommended-shelf'), 'For ' + activeProfile.name, items, false);
+  }
+
   function renderFeature(direction = 1) {
     const item = features[featureIndex];
     if (!item) return;
@@ -990,6 +1048,7 @@
     shelves.hidden = !home;
     $('continue-shelf').hidden = !home;
     $('saved-shelf').hidden = !home;
+    $('recommended-shelf').hidden = !home;
     grid.hidden = home;
     $('more').hidden = home;
     const filters = $('genre-filters');
@@ -1008,6 +1067,7 @@
       $('catalogue-message').textContent = catalogue.length ? '' : 'Your PC library is empty.';
       renderContinueShelf();
       renderSavedShelf();
+      renderRecommendedShelf();
       scheduleCarouselMeasurement();
       scheduleFeature();
       return;
@@ -1066,7 +1126,9 @@
       const controller = new AbortController();
       searchRequest = controller;
       try {
-        const response = await fetch('/search?' + new URLSearchParams({ q: query }), { signal: controller.signal });
+        const response = await fetch('/search?' + new URLSearchParams({ q: query }), {
+          signal: controller.signal, headers: profileHeaders(activeProfile.id)
+        });
         if (!response.ok) return;
         const { ids } = await response.json();
         if (controller.signal.aborted || view !== 'search' || search.value.trim() !== query || !ids.length) return;
@@ -1122,7 +1184,7 @@
 
   function canAdvanceFeature() {
     if (view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches || heroPaused ||
-        featured.contains(document.activeElement) || details.open || player.open) return false;
+        featured.contains(document.activeElement) || details.open || player.open || profilePicker.open) return false;
     return window.IntersectionObserver ? featureInView : featured.getBoundingClientRect().bottom >= 150;
   }
   function scheduleFeature() {
@@ -1149,7 +1211,7 @@
   });
   if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', scheduleFeature);
   else reducedMotion.addListener?.(scheduleFeature);
-  for (const dialog of [details, player]) dialog.addEventListener('close', scheduleFeature);
+  for (const dialog of [details, player, profilePicker]) dialog.addEventListener('close', scheduleFeature);
 
   const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const remoteKeys = { 13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight',
@@ -1201,16 +1263,23 @@
     const [x, y] = offsets[key];
     const navigation = buttons.find(button => button.dataset.view === view);
     const inNav = buttons.indexOf(active);
+    const topAction = profileSwitch.hidden ? layoutSwitch : profileSwitch;
     let target;
     if (inNav >= 0) {
       if (x > 0) {
         if (active.dataset.view !== view) changeView(active.dataset.view);
         target = entryToTelevisionView();
-      } else if (y) target = buttons[inNav + y] || (y < 0 ? layoutSwitch : undefined);
+      } else if (y) target = buttons[inNav + y] || (y < 0 ? topAction : undefined);
+    } else if (active === profileSwitch) {
+      target = x > 0 ? layoutSwitch : y > 0 ? navigation : undefined;
     } else if (active === layoutSwitch) {
-      target = y > 0 ? navigation : undefined;
+      if (x < 0 && !profileSwitch.hidden) target = profileSwitch;
+      else if (x > 0 && launchedFromWebos) target = changeWebosPc;
+      else if (y > 0) target = navigation;
+    } else if (active === changeWebosPc) {
+      target = x < 0 ? layoutSwitch : y > 0 ? navigation : undefined;
     } else if (featured.contains(active)) {
-      if (y < 0) target = layoutSwitch;
+      if (y < 0) target = topAction;
       else if (y > 0) target = visibleShelfRows()[0]?.firstElementChild || $('install-help');
       else {
         const actions = [...featured.querySelectorAll('.current button, #hero-controls button')]
@@ -1237,12 +1306,12 @@
       if (next >= 0 && next < count && (y || Math.floor(next / resultColumns) === row)) {
         target = updateCatalogueWindow(next);
       } else if (x < 0) target = navigation;
-      else if (y < 0) target = view === 'search' ? search : $('genre-filters').hidden ? layoutSwitch :
+      else if (y < 0) target = view === 'search' ? search : $('genre-filters').hidden ? topAction :
         $('genre-filters').querySelector('[aria-pressed="true"]');
       else if (y > 0) target = $('more').hidden ? $('install-help') : $('more');
     } else if (active === search || $('genre-filters').contains(active)) {
       if (y > 0) target = grid.querySelector('.card') || $('install-help');
-      else if (y < 0) target = layoutSwitch;
+      else if (y < 0) target = topAction;
       else if (x < 0) target = active.previousElementSibling || navigation;
       else target = active.nextElementSibling;
     } else if (active === $('more') || active === $('install-help')) {
@@ -1263,7 +1332,7 @@
   document.addEventListener('keydown', event => {
     const key = offsets[event.key] || ['Enter','Escape','BrowserBack','MediaPlay','MediaPause','MediaPlayPause'].includes(event.key)
       ? event.key : remoteKeys[event.keyCode];
-    const modal = player.open ? player : details.open ? details : null;
+    const modal = player.open ? player : details.open ? details : profilePicker.open ? profilePicker : null;
     if ((key === 'BrowserBack' || key === 'Escape') && modal && !nativeVideoFullscreen()) {
       event.preventDefault();
       if (modal !== player || (!playerControls.closeTracks() && !exitPlayerFullscreen())) modal.close();
@@ -1273,6 +1342,11 @@
       event.preventDefault();
       buttons[0].click();
       buttons[0].focus({ preventScroll: true });
+      return;
+    }
+    if (key === 'BrowserBack' && !modal && launchedFromWebos) {
+      event.preventDefault();
+      changeWebosPc.click();
       return;
     }
     if (player.open && ['MediaPlay','MediaPause','MediaPlayPause'].includes(key)) {
@@ -1351,20 +1425,126 @@
     if (!response.ok) throw Error('Check the pairing code on your PC and try again.');
   }
 
+  async function fetchProfiles(signal) {
+    const response = await fetch('/profiles', { signal });
+    if (response.status === 401) return null;
+    if (response.status === 404) return { profiles: [defaultProfile], defaultId: defaultProfile.id, available: false };
+    if (!response.ok) throw Error('Could not load profiles from your PC.');
+    const { defaultId, profiles } = await response.json();
+    const availableProfiles = Array.isArray(profiles) ? profiles.filter(profile =>
+      typeof profile?.id === 'string' && /^[a-z\d_-]{1,80}$/i.test(profile.id) && typeof profile.name === 'string') : [];
+    if (!availableProfiles.length) throw Error('No CineVault profiles are available.');
+    return { profiles: availableProfiles, defaultId, available: true };
+  }
+
+  function rememberedProfile() {
+    let recent;
+    try { recent = sessionStorage.getItem(profilePreference); } catch {}
+    try { return recent || localStorage.getItem(profilePreference); } catch { return recent; }
+  }
+
+  function chooseProfile(profile) {
+    if (!profileSelectionRequired && profile.id === activeProfile.id && profile.kids === activeProfile.kids && profile.name === activeProfile.name) {
+      profilePicker.close();
+      return;
+    }
+    let saved = false;
+    try { localStorage.setItem(profilePreference, profile.id); saved = true; } catch {}
+    try { sessionStorage.setItem(profilePreference, profile.id); saved = true; } catch {}
+    if (!saved) {
+      $('profile-message').textContent = 'This browser could not save your profile choice.';
+      return;
+    }
+    // A new document keeps in-flight viewing updates and catalogue UI tied to their original profile.
+    location.reload();
+  }
+
+  function renderProfileChoices(profileToFocus = activeProfile.id) {
+    const options = householdProfiles.map(profile => {
+      const button = document.createElement('button');
+      button.className = 'secondary profile-choice';
+      button.type = 'button';
+      button.dataset.profileId = profile.id;
+      button.dataset.kids = String(Boolean(profile.kids));
+      button.setAttribute('aria-pressed', String(!profileSelectionRequired && profile.id === activeProfile.id));
+      const initial = document.createElement('span');
+      initial.className = 'profile-initial';
+      initial.setAttribute('aria-hidden', 'true');
+      initial.textContent = Array.from(profile.name.trim())[0]?.toLocaleUpperCase() || 'C';
+      const name = document.createElement('span');
+      name.className = 'profile-name';
+      name.textContent = profile.name;
+      if (profile.kids) {
+        const label = document.createElement('small');
+        label.textContent = 'Kids library';
+        name.append(label);
+      }
+      button.append(initial, name);
+      button.onclick = () => chooseProfile(profile);
+      return button;
+    });
+    $('profile-list').replaceChildren(...options);
+    $('profile-message').textContent = profileSelectionRequired ? 'Choose an available profile to open the library.' :
+      householdProfiles.length === 1 ? 'Add more profiles in CineVault Settings on your PC.' : '';
+    return options.find(button => button.dataset.profileId === profileToFocus) || options[0] || $('profile-close');
+  }
+
+  function requireProfileChoice() {
+    profileSelectionRequired = true;
+    $('library').hidden = true;
+    $('connection').textContent = 'Choose a profile';
+    delete $('connection').dataset.version;
+    profileSwitch.hidden = false;
+    profileSwitch.textContent = 'Profiles';
+    delete profileSwitch.dataset.kids;
+    profileSwitch.setAttribute('aria-label', 'Choose a profile');
+    const choice = renderProfileChoices();
+    if (profilePicker.open) choice.focus({ preventScroll: true });
+    else openDialog(profilePicker, choice, profileSwitch);
+  }
+
+  profileSwitch.onclick = async () => {
+    if (details.open || player.open || profilePicker.open) return;
+    openDialog(profilePicker, renderProfileChoices(), profileSwitch);
+    const request = profileRequest = new AbortController();
+    try {
+      const current = await fetchProfiles(request.signal);
+      if (!current || request.signal.aborted || profileRequest !== request) return;
+      if (JSON.stringify(householdProfiles) === JSON.stringify(current.profiles)) return;
+      householdProfiles = current.profiles;
+      const currentProfile = householdProfiles.find(profile => profile.id === activeProfile.id);
+      if (!currentProfile || currentProfile.kids !== activeProfile.kids) {
+        requireProfileChoice();
+        return;
+      }
+      const selected = document.activeElement.dataset.profileId;
+      const focused = renderProfileChoices(selected);
+      if (selected) focused.focus({ preventScroll: true });
+    } catch (error) {
+      if (!request.signal.aborted) $('profile-message').textContent = 'Could not refresh profiles. Check the connection to your PC.';
+    }
+  };
+  $('profile-close').onclick = () => profilePicker.close();
+  profilePicker.addEventListener('close', () => {
+    profileRequest?.abort();
+    profileRequest = undefined;
+  });
+
   function startViewingSync() {
     if (typeof createViewingSync !== 'function') return;
+    const profileId = activeProfile.id;
     async function stateRequest(changes) {
       const response = await fetch('/library-state', changes ? {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: profileHeaders(profileId, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ changes }), keepalive: changes.length < 16
-      } : undefined);
+      } : { headers: profileHeaders(profileId) });
       if (!response.ok) throw Error('Viewing state is unavailable.');
       return response.json();
     }
     viewingSync ??= createViewingSync({
       read: () => stateRequest(),
       send: stateRequest,
-      storageKey: 'cv-stream-viewing-pending',
+      storageKey: profileStorageKey('cv-stream-viewing-pending', profileId),
       onState(snapshot, pending) {
         const progress = { ...progressRecords };
         const list = { ...savedTitles };
@@ -1399,10 +1579,9 @@
             }
           }
         }
-        try {
-          if (progressChanged) localStorage.setItem('cv-stream-progress', JSON.stringify(progressRecords));
-          if (listChanged) localStorage.setItem('cv-stream-list', JSON.stringify(savedTitles));
-        } catch {}
+        if (progressChanged || listChanged) renderRecommendedShelf();
+        if (progressChanged) saveProfileValue('cv-stream-progress', JSON.stringify(progressRecords));
+        if (listChanged) saveProfileValue('cv-stream-list', JSON.stringify(savedTitles));
       }
     });
     const availableListKeys = new Set(collection.map(listKeyFor));
@@ -1422,10 +1601,28 @@
   setInterval(() => { if (viewingSync && !document.hidden) void viewingSync.refresh(); }, 8000);
 
   async function loadLibrary() {
-    const response = await fetch('/catalogue');
-    if (response.status === 401) {
+    function requirePairing() {
       $('connection').textContent = 'Pairing required';
       pair.hidden = false;
+    }
+    const household = await fetchProfiles();
+    if (!household) {
+      requirePairing();
+      return;
+    }
+    householdProfiles = household.profiles;
+    const savedProfile = rememberedProfile();
+    const knownProfile = householdProfiles.find(profile => profile.id === savedProfile);
+    if (savedProfile && !knownProfile) {
+      pair.hidden = true;
+      requireProfileChoice();
+      return;
+    }
+    activeProfile = knownProfile || householdProfiles.find(profile => profile.id === household.defaultId) || householdProfiles[0];
+    loadProfileState();
+    const response = await fetch('/catalogue', { headers: profileHeaders(activeProfile.id) });
+    if (response.status === 401) {
+      requirePairing();
       return;
     }
     if (!response.ok) throw Error('Could not load the library from your PC.');
@@ -1466,6 +1663,10 @@
     pair.hidden = true;
     $('library').hidden = false;
     layoutSwitch.hidden = false;
+    profileSwitch.textContent = activeProfile.name;
+    profileSwitch.dataset.kids = String(Boolean(activeProfile.kids));
+    profileSwitch.setAttribute('aria-label', 'Switch profile · ' + activeProfile.name);
+    profileSwitch.hidden = !household.available;
     render();
     startViewingSync();
     if (document.body.classList.contains('tv-layout')) buttons[0].focus({ preventScroll: true });
@@ -1487,7 +1688,7 @@
   try {
     const key = location.hash.slice(1);
     if (key) {
-      history.replaceState(null, '', '/');
+      history.replaceState(null, '', location.pathname + location.search);
       try {
         await connect({ 'X-CineVault-Key': key });
       } catch (error) { $('pair-message').textContent = error.message; }

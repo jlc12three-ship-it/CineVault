@@ -352,9 +352,7 @@ const { createSceneSearch } = require('./scene-search');
 const streamingFfmpeg = path.join(runtime, 'ffmpeg', 'ffmpeg.exe');
 const searchDesktopScenes = createSceneSearch(createMobileTranscode(streamingFfmpeg, libraryFilmPath));
 const companionSearches = new Map();
-const viewingState = require('./mobile-library-state').createLibraryState(
-  path.join(app.getPath('userData'), 'viewing-state.json')
-);
+const householdProfiles = require('./household-profiles').createHouseholdProfiles(app.getPath('userData'));
 let streamingKey;
 function loadStreamingKey() {
   streamingKey ??= (async () => {
@@ -373,7 +371,7 @@ function loadStreamingKey() {
 }
 const mobileStreaming = createMobileStreaming(
   libraryFilmPath, __dirname, streamingFfmpeg,
-  { port: 47831, loadKey: loadStreamingKey, libraryState: viewingState, search: searchCompanionLibrary }
+  { port: 47831, loadKey: loadStreamingKey, profiles: householdProfiles, search: searchCompanionLibrary }
 );
 
 function verifyMobileSender(event) {
@@ -382,7 +380,7 @@ function verifyMobileSender(event) {
   }
 }
 
-function searchCompanionLibrary(query) {
+function searchCompanionLibrary(query, profile) {
   const contents = window?.webContents;
   if (!contents || contents.isDestroyed() || companionSearches.size >= 2) return [];
   return new Promise(resolve => {
@@ -394,7 +392,7 @@ function searchCompanionLibrary(query) {
     };
     const timeout = setTimeout(() => complete([]), 1200);
     companionSearches.set(id, complete);
-    try { contents.send('companion-search-request', { id, query }); }
+    try { contents.send('companion-search-request', { id, query, profileId: profile.id, kids: profile.kids }); }
     catch { complete([]); }
   });
 }
@@ -417,9 +415,18 @@ ipcMain.handle('viewing-keys', async (event, entries) => {
   const key = await loadStreamingKey();
   return [...mobileCatalogueIds(key, allowedMobileEntries(entries))];
 });
-ipcMain.handle('viewing-state', (event, changes) => {
+ipcMain.handle('household-profiles', event => {
   verifyMobileSender(event);
-  return changes === undefined ? viewingState.snapshot() : viewingState.apply(changes);
+  return householdProfiles.list();
+});
+ipcMain.handle('save-household-profile', (event, draft) => {
+  verifyMobileSender(event);
+  return householdProfiles.save(draft);
+});
+ipcMain.handle('viewing-state', async (event, changes, profileId) => {
+  verifyMobileSender(event);
+  const store = await householdProfiles.state(profileId);
+  return changes === undefined ? store.snapshot() : store.apply(changes);
 });
 
 async function mobileStatusWithQr(status) {
@@ -450,10 +457,10 @@ ipcMain.handle('mobile-stream-stop', event => {
   verifyMobileSender(event);
   return mobileStreaming.stop();
 });
-ipcMain.handle('mobile-stream-copy', (event, index) => {
+ipcMain.handle('mobile-stream-copy', (event, index, mode) => {
   verifyMobileSender(event);
   const url = mobileStreaming.status().urls[index];
-  if (url) clipboard.writeText(url);
+  if (url) clipboard.writeText(mode === 'tv' ? new URL('/tv', url).href : url);
 });
 
 async function readMovieEvidence(file) {
@@ -569,12 +576,13 @@ ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
 
 const playbackSessions = new Map();
 
-function observePlayback(proc, pipe, webContents, filmPath, viewingIdentity, markBeforeCredits) {
+function observePlayback(proc, pipe, webContents, filmPath, viewingIdentity, profileId, markBeforeCredits) {
+  const sessionKey = profileId + '\0' + viewingIdentity;
   let socket, retry, stopped = false, attempts = 0, position, duration, lastSent = 0, ended = false, reachedCredits = false;
   const report = (complete = false, final = false) => {
-    if (playbackSessions.get(viewingIdentity) !== proc || webContents.isDestroyed()) return;
+    if (playbackSessions.get(sessionKey) !== proc || webContents.isDestroyed()) return;
     if (!complete && !Number.isFinite(position)) return;
-    webContents.send('playback-progress', { path: filmPath, viewingIdentity, position, duration, complete, final });
+    webContents.send('playback-progress', { path: filmPath, viewingIdentity, profileId, position, duration, complete, final });
     lastSent = Date.now();
   };
   function connect() {
@@ -619,9 +627,9 @@ function observePlayback(proc, pipe, webContents, filmPath, viewingIdentity, mar
     clearTimeout(retry);
     socket?.destroy();
     if (!ended) report(reachedCredits, true);
-    if (playbackSessions.get(viewingIdentity) === proc) playbackSessions.delete(viewingIdentity);
+    if (playbackSessions.get(sessionKey) === proc) playbackSessions.delete(sessionKey);
   }
-  playbackSessions.set(viewingIdentity, proc);
+  playbackSessions.set(sessionKey, proc);
   proc.once('error', stop);
   // Give the IPC stream time to deliver a final end-file event after process exit.
   proc.once('exit', () => setTimeout(stop, 200));
@@ -791,6 +799,8 @@ async function stagePlayerLogo(logoPath, output) {
 }
 
 ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
+  verifyMobileSender(event);
+  const profile = await householdProfiles.get(presentation?.profileId);
   const root = typeof requestedPath === 'string' && rootForFile(requestedPath);
   if (!root) return { status: 'folder' };
   let file;
@@ -820,7 +830,7 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
     ...(title ? ['--force-media-title=' + title] : []),
     '--screenshot-format=jpg', '--', file
   ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, CINEVAULT_LOGO: logo, CINEVAULT_CAPTURE: capture,
-    CINEVAULT_KIDS: presentation?.kids === true ? '1' : '0', CINEVAULT_RESUME: scene || start.length ? '1' : '0' } });
+    CINEVAULT_KIDS: profile.kids || presentation?.kids === true ? '1' : '0', CINEVAULT_RESUME: scene || start.length ? '1' : '0' } });
   if (logo) void stagePlayerLogo(presentation.logo, logo).catch(() => {});
   proc.once('error', () => {
     if (workspace) void fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
@@ -839,11 +849,11 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
       await fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
     }
     if (code === 7 && !event.sender.isDestroyed()) {
-      event.sender.send('playback-return-home');
+      event.sender.send('playback-return-home', profile.id);
       if (event.sender === window?.webContents) window.focus();
     }
   });
-  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath, viewingIdentity,
+  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath, viewingIdentity, profile.id,
     presentation?.movie === true && root.kind !== 'tv' && root.kind !== 'misc');
   const failed = await new Promise(resolve => {
     const timer = setTimeout(() => finish(false), 1200);

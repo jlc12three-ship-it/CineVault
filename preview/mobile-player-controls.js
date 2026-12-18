@@ -1,3 +1,15 @@
+function profileStorageKey(key, profileId) {
+  return profileId && profileId !== 'default' ? key + ':' + profileId : key;
+}
+
+function profileHeaders(profileId, headers = {}) {
+  return profileId && profileId !== 'default' ? { ...headers, 'X-CineVault-Profile': profileId } : headers;
+}
+
+function profileMediaUrl(url, profileId) {
+  return profileId && profileId !== 'default' ? url + '?profile=' + encodeURIComponent(profileId) : url;
+}
+
 async function fetchPlayback(url, options, timeout = 10_000) {
   const abort = new AbortController();
   const signal = options.signal;
@@ -117,7 +129,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       const retained = Boolean(backend);
       if (!backend || backend.mode === 'direct') {
         // Negotiating direct playback again validates the file after a PC/server restart.
-        const headers = { 'X-CineVault-Playback': preference };
+        const headers = profileHeaders(session.profileId, { 'X-CineVault-Playback': preference });
         if (session.audioId !== undefined) headers['X-CineVault-Audio'] = String(session.audioId);
         const response = await fetchPlayback('/convert/' + session.item.id, { method: 'POST', headers, signal });
         if (!response.ok) {
@@ -134,7 +146,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       video.onerror = () => failed(video.error?.code === 2 || navigator.onLine === false);
       if (streamMode === 'direct') {
         active.attached = true;
-        video.src = '/stream/' + session.item.id;
+        video.src = profileMediaUrl('/stream/' + session.item.id, session.profileId);
         connectionLost = false;
         status(session.resume ? 'Restoring your playback position…' : '');
         return playWhenReady();
@@ -264,10 +276,6 @@ function createMobilePlayerControls(video, player) {
   let track;
   let dragging = false;
   let preferences = {};
-  try {
-    const saved = JSON.parse(localStorage.getItem('cv-player-languages'));
-    if (saved && typeof saved === 'object') preferences = saved;
-  } catch {}
 
   function time(seconds) {
     const value = Math.max(0, Math.floor(seconds || 0));
@@ -329,7 +337,7 @@ function createMobilePlayerControls(video, player) {
 
   function savePreference(kind, entry) {
     preferences[kind] = usableLanguage(entry);
-    try { localStorage.setItem('cv-player-languages', JSON.stringify(preferences)); } catch {}
+    try { localStorage.setItem(profileStorageKey('cv-player-languages', active.session.profileId), JSON.stringify(preferences)); } catch {}
   }
 
   function preferredTracks(entries, language) {
@@ -349,7 +357,8 @@ function createMobilePlayerControls(video, player) {
     track.kind = 'subtitles';
     track.label = state.subtitle.label;
     track.srclang = usableLanguage(state.subtitle) || 'und';
-    track.src = '/subtitles/' + encodeURIComponent(state.session.item.id) + '/' + encodeURIComponent(state.subtitle.id) + '.vtt';
+    track.src = profileMediaUrl('/subtitles/' + encodeURIComponent(state.session.item.id) + '/' +
+      encodeURIComponent(state.subtitle.id) + '.vtt', state.session.profileId);
     track.default = true;
     track.addEventListener('load', () => {
       if (track === element) element.track.mode = 'showing';
@@ -419,7 +428,7 @@ function createMobilePlayerControls(video, player) {
 
   function loadTracks(state) {
     state.loading ??= fetchPlayback('/tracks/' + encodeURIComponent(state.session.item.id), {
-      signal: state.session.abort.signal
+      signal: state.session.abort.signal, headers: profileHeaders(state.session.profileId)
     }).then(async response => {
       if (!response.ok) throw Error('Track metadata unavailable');
       const data = await response.json();
@@ -472,6 +481,11 @@ function createMobilePlayerControls(video, player) {
     track = null;
     dragging = false;
     active = { session, changeAudio };
+    preferences = {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(profileStorageKey('cv-player-languages', session.profileId)));
+      if (saved && typeof saved === 'object') preferences = saved;
+    } catch {}
     updateTimeline();
     if (preferences.audio || preferences.subtitle) return loadTracks(active);
     void loadTracks(active);

@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
 const { fingerprintPattern, fingerprintStamp, mediaFingerprint } = require('../media-fingerprint');
+const otherViewerId = '7e068f02-e9bc-4fe9-8cb6-085854a98be4';
 
 async function checkFiles() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-moves-'));
@@ -71,6 +72,11 @@ function driveRenderer(source, found, { rootsOffline = false, interrupt = false 
   const store = new Map();
   const originalPath = source.path;
   const moves = [];
+  const saved = { [originalPath]: { fav: true, watched: true, artwork: { poster_path: '/custom.jpg' }, progress: { position: 233 } } };
+  const local = new Map([
+    ['cv35:viewer:' + otherViewerId, JSON.stringify({ [originalPath]: { progress: { position: 456 } } })],
+    ['cvCollections:viewer:' + otherViewerId, JSON.stringify({ 'This weekend': [originalPath] })]
+  ]);
   let preventSave = interrupt;
   return vm.createContext({
     films: [source], restoringLibrary: false, desktopScanActive: false, driveAvailable: null, driveChanges: null,
@@ -79,7 +85,7 @@ function driveRenderer(source, found, { rootsOffline = false, interrupt = false 
     desktopScanStatus() {}, refreshDriveStatus() {}, showDriveChanges() {}, render() {},
     scheduleTVArtwork() {}, scheduleIntel() {}, tvSeries() {}, tvEpisode: () => null,
     scheduleMobileLibraryRefresh() {}, invalidateSearchIndex() {}, desktopViewing: { updateCatalogue() {} },
-    saved: { [originalPath]: { fav: true, watched: true, artwork: { poster_path: '/custom.jpg' }, progress: { position: 233 } } },
+    saved, householdFilmDetails: saved,
     meta: { [originalPath]: { id: 91 } }, queue: { [originalPath]: [{ id: 83 }] }, custom: { Favorites: [originalPath] },
     window: { desktop: {
       scan: async root => {
@@ -105,17 +111,19 @@ function driveRenderer(source, found, { rootsOffline = false, interrupt = false 
         return transaction;
       }
     }),
-    localStorage: { setItem(key, _value) {
+    localStorage: { get length() { return local.size; }, key: i => [...local.keys()][i], getItem: key => local.get(key) ?? null, setItem(key, value) {
       if (key === 'cv35meta' && preventSave) {
         preventSave = false;
         throw Error('Interrupted while moving the match');
       }
+      local.set(key, value);
     } }
   });
 }
 
 async function checkCatalogue() {
   const html = await fs.readFile('index.html', 'utf8');
+  const profileSource = await fs.readFile('desktop-profiles.js', 'utf8');
   const source = html.slice(html.indexOf('async function scanDesktopLibrary'), html.indexOf('function showDriveChanges'));
   const original = {
     path: 'D:/Films/Title.mp4', libraryRoot: 'D:/Films', libraryKind: 'movie',
@@ -125,7 +133,7 @@ async function checkCatalogue() {
   const replacement = { ...original, fileSignature: '85202:30', contentFingerprint: `media-v1:${'b'.repeat(64)}`, fingerprintStamp: 'replacement' };
   async function scan(films, settings, prior = original) {
     const context = driveRenderer(prior, films, settings);
-    await vm.runInContext(source + '\nscanDesktopLibrary()', context);
+    await vm.runInContext(profileSource + '\n' + source + '\nscanDesktopLibrary()', context);
     return context;
   }
   const context = await scan([moved, replacement]);
@@ -141,6 +149,8 @@ async function checkCatalogue() {
   assert.equal(context.saved[moved.path].watched, true);
   assert.equal(context.saved[original.path], undefined);
   assert.equal(context.custom.Favorites[0], moved.path);
+  assert.equal(JSON.parse(context.localStorage.getItem('cv35:viewer:' + otherViewerId))[moved.path].progress.position, 456);
+  assert.deepEqual(JSON.parse(context.localStorage.getItem('cvCollections:viewer:' + otherViewerId)), { 'This weekend': [moved.path] });
   assert.equal(context.driveChanges, null);
   assert.equal(await context.dbGet('pendingDriveMoves'), null);
   assert.equal((await vm.runInContext('protectRelocatedViewingIdentities([films[1]])', context))[0].viewingIdentity,

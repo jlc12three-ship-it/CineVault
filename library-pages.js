@@ -22,7 +22,7 @@ function toggleCollectionFilm(group, entry) {
   if (group.custom) {
     const paths = custom[group.name];
     custom[group.name] = included ? paths.filter(path => path !== entry.f.path) : [...paths, entry.f.path];
-    localStorage.setItem('cvCollections', JSON.stringify(custom));
+    saveViewerCollections();
     updateStateUI(entry.i);
   } else set(entry.i, group.flag, !included);
 }
@@ -75,7 +75,7 @@ function createLibraryCollection() {
       return;
     }
     Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});
-    localStorage.setItem('cvCollections',JSON.stringify(custom));
+    saveViewerCollections();
     const group = { key:'custom:'+name, name, custom:true };
     collectionSectionsOpen.add(group.key);
     renderCollections();

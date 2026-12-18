@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'">
+  <title>CineVault</title>
+  <link rel="stylesheet" href="launcher.css">
+  <script defer src="launcher.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="largeicon.png" alt="" width="84" height="84"><span>CineVault</span></header>
+    <h1>Connect to your PC</h1>
+    <p>Open CineVault on your PC and connect both devices to the same home network.</p>
+    <form id="connect" novalidate>
+      <label for="address">PC address</label>
+      <p id="address-hint">Find it in CineVault Settings under Phone &amp; TV streaming.</p>
+      <input id="address" type="text" placeholder="192.168.1.15" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-describedby="address-hint status" required>
+      <p id="status" role="status"></p>
+      <button id="open" type="submit">Open CineVault</button>
+    </form>
+  </main>
+</body>
+</html>

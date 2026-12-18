@@ -9,7 +9,7 @@ const { hasReachedMovieCredits } = require('../playback-progress');
   assert.ok(artworkSource, 'Film artwork lookup was not found');
   const saved = { custom: { artwork: { movieId: 12, backdrop_path: '/selected.jpg' } } };
   const artwork = vm.runInNewContext(artworkSource + '\nfilmArtwork', {
-    saved, md: film => film.metadata || {}
+    householdFilmDetails: saved, md: film => film.metadata || {}
   });
   assert.equal(artwork({ path: 'unmatched' }, 'backdrop_path'), '');
   assert.equal(artwork({ path: 'matched', metadata: { id: 12, backdrop_path: '/default.jpg' } }, 'backdrop_path'), '/default.jpg');
@@ -22,7 +22,7 @@ const { hasReachedMovieCredits } = require('../playback-progress');
   assert.ok(renderHome, 'Home renderer was not found');
   const content = {};
   vm.runInNewContext((hero || '') + '\n' + renderHome + '\nrender()', {
-    kidsMode:false, kidsControl: () => '', visibleInKidsMode: () => true, visibleFilmArtwork: () => true, page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroTimer: null,
+    activeViewer:{kids:false}, kidsMode:false, kidsControl: () => '', visibleInKidsMode: () => true, visibleFilmArtwork: () => true, page: 'Home', films: [{ title: 'Test Film', path: 'test.mp4' }], heroPath: '', heroTimer: null,
     observer: null, searchRenderTimer: null, reconcileCompletedMovies() {}, clearTimeout() {}, clearInterval() {}, setInterval() {}, rotateHero() {}, renderNavigation() {}, refreshContinueWatching() {}, refreshWatchlist() {}, renderHomeTV() {}, tvEpisode: () => null,
     document: { body: { classList: { toggle() {} } } },
     $: id => id === 'content' ? content : { value: '' },
@@ -48,7 +48,7 @@ const { hasReachedMovieCredits } = require('../playback-progress');
   let writes = 0;
   vm.runInNewContext(reconcile + '\nreconcileCompletedMovies(); reconcileCompletedMovies();', {
     films, saved:savedProgress, hasReachedMovieCredits, tvEpisode:film => film.libraryKind==='tv',
-    localStorage:{setItem:() => { writes++; }}
+    saveViewerFilmState: () => { writes++; }
   });
   assert.equal(savedProgress.credits.watched, true);
   assert.equal(savedProgress.credits.progress, null);

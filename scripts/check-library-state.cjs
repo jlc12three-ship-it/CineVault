@@ -64,7 +64,7 @@ async function checkDesktopRelocation(directory, pairingKey) {
   const moved = path.join(directory, 'Renamed.mp4');
   const id = mobileMediaId(pairingKey, original);
   const newId = mobileMediaId(pairingKey, 'replacement:fixture');
-  const viewingScripts = await Promise.all(['viewing-sync.js', 'desktop-viewing-sync.js'].map(file =>
+  const viewingScripts = await Promise.all(['viewing-sync.js', 'desktop-profiles.js', 'desktop-viewing-sync.js'].map(file =>
     fs.readFile(path.join(__dirname, '..', file), 'utf8')));
   const context = {
     window: {
@@ -83,6 +83,7 @@ async function checkDesktopRelocation(directory, pairingKey) {
     tvEpisode: () => null,
     refreshContinueWatching() {}, refreshWatchlist() {}
   };
+  context.householdFilmDetails = context.saved;
   const viewer = vm.runInNewContext(viewingScripts.join('\n') + '\ndesktopViewing', context);
   await viewer.updateCatalogue();
   viewer.begin(original);

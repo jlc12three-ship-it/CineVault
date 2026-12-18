@@ -6,6 +6,7 @@ const { randomBytes, randomInt, createHmac } = require('node:crypto');
 const { createMobileTranscode } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
 const { LibraryStateError } = require('./mobile-library-state');
+const { defaultProfile, defaultProfileId } = require('./household-profiles');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const gzip = promisify(require('node:zlib').gzip);
@@ -138,6 +139,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       const showKey = typeof entry.showKey === 'string' ? entry.showKey.slice(0, 250) : '';
       items.set(id, {
         file: entry.path,
+        kidsAllowed: entry.kidsAllowed === true,
         metadata: {
           id, title: entry.title.slice(0, 250), subtitle: String(entry.subtitle || '').slice(0, 150),
           kind, showKey,
@@ -162,7 +164,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     active.items = items;
     active.paths = ids;
     active.showListKeys = showListKeys;
-    active.catalogue = null;
+    active.catalogues = new Map();
     return status();
   }
 
@@ -175,12 +177,13 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   async function open(entries) {
+    const hasViewingState = options.profiles || options.libraryState;
     const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
-      options.libraryState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null,
+      hasViewingState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null,
       fs.readFile(path.join(__dirname, 'title-search.js'), 'utf8'),
       fs.readFile(path.join(__dirname, 'dialogue-search-ui.js'), 'utf8')
     ]);
@@ -215,7 +218,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         res.writeHead(403).end();
         return;
       }
-      const route = req.url;
+      const question = req.url.indexOf('?');
+      const route = question < 0 ? req.url : req.url.slice(0, question);
+      const params = new URLSearchParams(question < 0 ? '' : req.url.slice(question + 1));
       if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
         return res.writeHead(403).end();
       }
@@ -244,7 +249,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           .catch(error => { hlsScript = null; throw error; });
         return (await hlsScript)(req, res);
       }
-      if (read && route === '/') return servePage(req, res);
+      if (read && (route === '/' || route === '/tv')) return servePage(req, res);
       if (read && route === '/mobile-player-controls.js') return serveControls(req, res);
       if (read && route === '/mobile-library.js') return serveClient(req, res);
       if (read && route === '/title-search.js') return serveTitleSearch(req, res);
@@ -254,12 +259,37 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         res.writeHead(401).end();
         return;
       }
-      if (route === '/library-state' && options.libraryState) {
-        if (!read && req.method !== 'POST') return res.writeHead(405).end();
-        const allowed = (kind, id) => state.items.has(id) || (kind === 'list' && state.showListKeys.has(id));
+      if (route === '/profiles') {
+        if (!read) return res.writeHead(405).end();
         try {
-          const snapshot = read ? await options.libraryState.snapshot(allowed)
-            : await options.libraryState.apply(await readLibraryStateChanges(req), allowed);
+          const roster = options.profiles ? await options.profiles.list() : { defaultId: defaultProfileId, profiles: [defaultProfile] };
+          return textAsset(JSON.stringify(roster), 'application/json; charset=utf-8')(req, res);
+        } catch {
+          return res.writeHead(500).end();
+        }
+      }
+      const header = req.headers['x-cinevault-profile'];
+      const param = params.get('profile');
+      if (param !== null && header !== undefined && param !== header) return res.writeHead(400).end();
+      const profileId = header ?? param ?? defaultProfileId;
+      let profile = defaultProfile;
+      try {
+        if (options.profiles) profile = await options.profiles.get(profileId);
+        else if (profileId !== defaultProfileId) return res.writeHead(404).end();
+      } catch (error) {
+        return res.writeHead(error instanceof LibraryStateError ? error.status : 500).end();
+      }
+      const canView = entry => entry && (!profile.kids || entry.kidsAllowed);
+      const itemById = id => {
+        const entry = state.items.get(id);
+        return canView(entry) ? entry : undefined;
+      };
+      if (route === '/library-state' && hasViewingState) {
+        if (!read && req.method !== 'POST') return res.writeHead(405).end();
+        const allowed = (kind, id) => Boolean(itemById(id)) || (!profile.kids && kind === 'list' && state.showListKeys.has(id));
+        try {
+          const store = options.profiles ? await options.profiles.state(profile.id) : options.libraryState;
+          const snapshot = read ? await store.snapshot(allowed) : await store.apply(await readLibraryStateChanges(req), allowed);
           return textAsset(JSON.stringify(snapshot), 'application/json; charset=utf-8')(req, res);
         } catch (error) {
           req.resume();
@@ -270,7 +300,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       }
       const conversion = /^\/convert\/([a-f0-9]{64})$/.exec(route);
       if (req.method === 'POST' && conversion) {
-        const entry = state.items.get(conversion[1]);
+        const entry = itemById(conversion[1]);
         if (!entry) return res.writeHead(404).end();
         const audio = req.headers['x-cinevault-audio'];
         if (audio !== undefined && !/^\d{1,6}$/.test(audio)) return res.writeHead(400).end();
@@ -291,21 +321,23 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return res.writeHead(204).end();
       }
       if (!read) return res.writeHead(405).end();
-      if (route?.startsWith('/search?')) {
-        const query = new URL(route, 'http://localhost').searchParams.get('q')?.trim();
+      if (route === '/search') {
+        const query = params.get('q')?.trim();
         if (!query || query.length > 240) return res.writeHead(400).end();
-        const paths = req.method === 'HEAD' ? [] : await options.search?.(query) ?? [];
-        const ids = paths.map(file => state.paths.get(file)).filter(Boolean);
+        const paths = req.method === 'HEAD' ? [] : await options.search?.(query, profile) ?? [];
+        const ids = paths.map(file => state.paths.get(file)).filter(id => itemById(id));
         return textAsset(JSON.stringify({ ids }), 'application/json; charset=utf-8')(req, res);
       }
-      if (route?.startsWith('/scene-search?') && req.method === 'GET') {
-        const params = new URL(route, 'http://localhost').searchParams;
+      if (route === '/scene-search' && req.method === 'GET') {
         const query = params.get('q')?.trim();
         const ids = params.get('ids')?.split(',') || [];
         if (!query || query.length > 160 || ids.length > 8 || ids.some(id => !/^[a-f0-9]{64}$/.test(id))) {
           return res.writeHead(400).end();
         }
-        const items = ids.flatMap(id => state.items.has(id) ? [{ id, file: state.items.get(id).file }] : []);
+        const items = ids.flatMap(id => {
+          const entry = itemById(id);
+          return entry ? [{ id, file: entry.file }] : [];
+        });
         if (!items.length) return res.writeHead(404).end();
         const abort = new AbortController();
         res.once('close', () => { if (!res.writableEnded) abort.abort(); });
@@ -319,14 +351,14 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       }
       const tracks = /^\/tracks\/([a-f0-9]{64})$/.exec(route);
       if (tracks) {
-        const item = state.items.get(tracks[1]);
+        const item = itemById(tracks[1]);
         if (!item) return res.writeHead(404).end();
         const data = await transcode.tracks(item.file);
         return textAsset(JSON.stringify(data), 'application/json; charset=utf-8')(req, res);
       }
       const subtitle = /^\/subtitles\/([a-f0-9]{64})\/(s\d{1,6}|f[a-f0-9]{24})\.vtt$/.exec(route);
       if (subtitle) {
-        const item = state.items.get(subtitle[1]);
+        const item = itemById(subtitle[1]);
         if (!item) return res.writeHead(404).end();
         const data = await transcode.subtitle(item.file, subtitle[2]);
         if (!data) return res.writeHead(404).end();
@@ -346,11 +378,13 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return;
       }
       if (route === '/catalogue') {
-        state.catalogue ??= textAsset(JSON.stringify(Array.from(state.items.values(), entry => entry.metadata)),
-          'application/json; charset=utf-8');
-        return state.catalogue(req, res);
+        if (!state.catalogues.has(profile.kids)) {
+          const items = [...state.items.values()].filter(canView).map(entry => entry.metadata);
+          state.catalogues.set(profile.kids, textAsset(JSON.stringify(items), 'application/json; charset=utf-8'));
+        }
+        return state.catalogues.get(profile.kids)(req, res);
       }
-      const item = state.items.get(/^\/stream\/([a-f0-9]{64})$/.exec(route)?.[1]);
+      const item = itemById(/^\/stream\/([a-f0-9]{64})$/.exec(route)?.[1]);
       if (!item) {
         res.writeHead(404).end();
         return;

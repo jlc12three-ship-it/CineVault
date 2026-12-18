@@ -310,6 +310,21 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 #player-tracks .track-label{margin:10px 0 6px;color:#dec49c}
 #player-tracks .track-options{display:flex;flex-wrap:wrap;gap:8px}
 #player-tracks button[aria-pressed="true"]{color:#21170d;background:#e9ca96;border-color:#e9ca96}
+#profile-switch{white-space:nowrap;max-width:145px;min-height:44px;overflow:hidden;text-overflow:ellipsis}
+#profile-switch[data-kids="true"]{border-color:#7e7863;color:#dfd3a9}
+#profile-picker{width:min(94vw,620px);max-height:91vh;overflow:auto}
+.profile-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:16px 0 12px}
+.profile-choice{display:flex;align-items:center;gap:11px;min-height:65px;text-align:left;overflow-wrap:anywhere}
+.profile-choice[aria-pressed="true"]{background:#362c20;border-color:var(--gold)}
+.profile-initial{flex:0 0 36px;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:#4e4030;color:#ffdfab;font-weight:700}
+.profile-choice[data-kids="true"] .profile-initial{background:#394237;color:#e1eecf}
+.profile-name small{display:block;margin-top:3px;color:var(--muted)}
+#profile-message:empty{display:none}
+@media(max-width:580px){
+  body:not(.tv-layout) #profile-switch{max-width:104px}
+  body:not(.tv-layout) #connection[data-version]{display:none}
+  body:not(.tv-layout) #profile-picker{margin:auto 0 0;width:100%;max-width:none;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+}
 #player-track-status{margin:4px 0}
 #player-track-status:empty{display:none}
 @media(max-width:580px){
@@ -320,11 +335,11 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 </style>
 </head>
 <body>
-<header><div class="brand"><img src="/app-icon.png" alt=""><strong>CineVault</strong></div><div class="header-controls"><small id="connection" role="status">Connecting to your PC…</small><button id="layout-switch" class="secondary" hidden>TV mode</button></div></header>
+<header><div class="brand"><img src="/app-icon.png" alt=""><strong>CineVault</strong></div><div class="header-controls"><small id="connection" role="status">Connecting to your PC…</small><button id="profile-switch" type="button" class="secondary" aria-haspopup="dialog" hidden>Profiles</button><button id="layout-switch" class="secondary" hidden>TV mode</button><button id="change-webos-pc" type="button" class="secondary" hidden>Change PC address</button></div></header>
 <main>
 <section id="pair" class="pair" hidden>
 <h1>Connect to CineVault</h1>
-<p>On your PC, open Settings → Mobile Streaming for the pairing code.</p>
+<p>On your PC, open Settings → Phone &amp; TV streaming for the pairing code.</p>
 <form id="pair-form"><label for="code">Pairing code</label><div><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required><button class="primary">Connect</button></div><p id="pair-message" role="status"></p></form>
 </section>
 <section id="library" class="shell" hidden>
@@ -341,6 +356,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 </section>
 <div id="continue-shelf"></div>
 <div id="saved-shelf"></div>
+<div id="recommended-shelf"></div>
 <div id="home-shelves"></div>
 <h2 id="catalogue-heading">Your library</h2>
 <input type="search" id="search" maxlength="240" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
@@ -348,11 +364,16 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <p id="catalogue-message" role="status"></p>
 <div id="catalogue-grid" class="grid virtualCatalogue"></div>
 <button id="more" type="button" class="secondary" hidden>Load more</button>
-<details><summary id="install-help">Add CineVault to your device</summary><p>On iPhone, tap Safari’s Share button and choose Add to Home Screen. On Android, open Chrome’s menu and choose Add to home screen. On a TV, bookmark this page in its browser.</p></details>
+<details><summary id="install-help">Save CineVault on this device</summary><p>On a TV, bookmark this page or choose Add shortcut to Home in the browser menu if available. On iPhone, use Safari’s Share menu. On Android, use Chrome’s menu and choose Add to home screen.</p></details>
 </div>
 </section>
 <p id="failure" role="status" hidden></p>
 </main>
+<dialog id="profile-picker" aria-labelledby="profile-title">
+<div class="player-head"><h2 id="profile-title">Who’s watching?</h2><button id="profile-close" class="secondary" type="button">Back</button></div>
+<div id="profile-list" class="profile-list"></div>
+<p id="profile-message" role="status"></p>
+</dialog>
 <dialog id="title-details" aria-labelledby="detail-heading">
 <div class="detail-marquee">
 <div id="detail-art"></div>

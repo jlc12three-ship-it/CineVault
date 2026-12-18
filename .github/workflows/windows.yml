@@ -12,6 +12,8 @@ on:
       - 'preload.js'
       - 'index.html'
       - 'desktop-ui.js'
+      - 'desktop-profiles.js'
+      - 'household-profiles.js'
       - 'library-pages.*'
       - 'playback-progress.js'
       - 'cinema-player.lua'
@@ -20,6 +22,7 @@ on:
       - 'package*.json'
       - 'scripts/**'
       - 'companion/android/**'
+      - 'companion/webos/**'
       - 'preview/**'
       - 'mobile-streaming.js'
       - 'mobile-transcode.js'
@@ -54,6 +57,8 @@ jobs:
       - run: node scripts/check-search.cjs
       - run: node scripts/check-film-matching.cjs
       - run: node scripts/check-library-state.cjs
+      - run: node scripts/check-household-profiles.cjs
+      - run: node scripts/check-desktop-profiles.cjs
       - run: node scripts/check-companion-playback.cjs
       - run: node scripts/check-relocation.cjs
       - run: node node_modules/electron/install.js
@@ -186,8 +191,28 @@ jobs:
           path: CineVault-Android-Preview.apk
           if-no-files-found: error
 
+  webos-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare launcher artwork tools
+        run: |
+          if ! command -v magick >/dev/null && ! command -v convert >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y imagemagick
+          fi
+      - run: bash scripts/package-webos.sh "$RUNNER_TEMP/cinevault-tv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CineVault-TV-Preview
+          path: ${{ runner.temp }}/cinevault-tv/*
+          if-no-files-found: error
+
   release:
-    needs: [build, android-preview]
+    needs: [build, android-preview, webos-preview]
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     concurrency: cinevault-release
     runs-on: ubuntu-latest
@@ -202,6 +227,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: CineVault-Android-Preview
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: CineVault-TV-Preview
           path: release
       - name: Publish installer and updater metadata
         env:
@@ -218,6 +247,6 @@ jobs:
             echo "Release $version is already published."
             exit 0
           fi
-          gh release upload "$version" --clobber release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe release/CineVault-Android-Preview.apk
+          gh release upload "$version" --clobber release/cinevault-app-update.json release/CineVault-App-*.asar release/latest.yml release/CineVault-Setup-*.exe.blockmap release/CineVault-Setup-*.exe release/CineVault-Android-Preview.apk release/CineVault-LG-TV-Preview.ipk release/CineVault-TV-Setup.md
           gh release edit "$version" --draft=false --latest
 

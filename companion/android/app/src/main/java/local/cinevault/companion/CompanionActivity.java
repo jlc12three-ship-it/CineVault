@@ -2,6 +2,8 @@ package local.cinevault.companion;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -121,7 +123,7 @@ public final class CompanionActivity extends Activity {
         if (server != null) field.setText(Uri.parse(server).getHost());
         AlertDialog prompt = new AlertDialog.Builder(this)
             .setTitle("Connect to your PC")
-            .setMessage("Enter the address shown under Mobile Streaming in CineVault desktop Settings.")
+            .setMessage("Enter the address shown under Phone & TV streaming in CineVault desktop Settings.")
             .setView(field)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Connect", null)
@@ -145,7 +147,7 @@ public final class CompanionActivity extends Activity {
         int port = uri.getPort() < 0 ? PORT : uri.getPort();
         if (!"http".equals(uri.getScheme()) || host == null || uri.getUserInfo() != null ||
             port != PORT || uri.getQuery() != null || uri.getFragment() != null ||
-            (!uri.getPath().isEmpty() && !"/".equals(uri.getPath())) ||
+            (!uri.getPath().isEmpty() && !"/".equals(uri.getPath()) && !"/tv".equals(uri.getPath())) ||
             !host.matches("(?:10\\.|192\\.168\\.|172\\.(?:1[6-9]|2[0-9]|3[01])\\.|169\\.254\\.)[0-9.]+")) {
             throw new IllegalArgumentException("Expected a private IPv4 address");
         }
@@ -155,7 +157,9 @@ public final class CompanionActivity extends Activity {
     private void openServer() {
         status.setText("CineVault");
         retry.setVisibility(View.GONE);
-        library.loadUrl(server + "/");
+        boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+            || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        library.loadUrl(server + (tv ? "/tv" : "/"));
         library.requestFocus();
     }
 

@@ -103,11 +103,29 @@ html.desktop-shell body{padding-top:44px}html.desktop-shell aside{top:44px;paddi
 .settingsActions button { padding:7px 10px; font-size:13px; }
 .settingsActions button[aria-pressed="true"] { border-color:#d2b88c; }
 .mobilePairingCode { display:block; width:220px; max-width:100%; height:auto; margin:12px 0; border-radius:8px; image-rendering:pixelated; }
+.streamingAddresses { margin:12px 0; display:grid; gap:10px; }
+.streamingAddress { min-width:0; padding:10px; border:1px solid #6b5b4870; border-radius:9px; }
+.streamingAddress code { display:block; margin:5px 0 10px; font-size:14px; overflow-wrap:anywhere; }
+.streamingAddress details { margin-top:10px; }
+.streamingGuide { margin:12px 0; padding-left:22px; }
+.streamingGuide li { margin:5px 0; }
 .settingsFolder { overflow-wrap:anywhere; }
 .missingFilmList { max-height:36vh; overflow:auto; }
 @media(max-width:850px) { .settingsGrid { grid-template-columns:1fr; } }
 
 #cvTitlebar .titlebarBrand { margin:0 auto 0 0; padding:0; font-weight:600; letter-spacing:.025em; }
+#cvTitlebar #desktopProfileButton { display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;width:auto;max-width:180px;padding:0 12px;margin-right:8px; }
+.viewerInitial { display:grid;place-items:center;width:25px;height:25px;flex:none;border:1px solid #d2b88c89;border-radius:50%;background:#d2b88c20;color:inherit;font-weight:700; }
+.viewerName { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+#desktopProfilesDialog { width:min(480px,92vw);max-height:82vh;overflow:auto; }
+.viewerHeading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px; }
+.viewerHeading h2 { margin:0; }
+.viewerList,.viewerForm { display:grid;gap:8px; }
+.viewerRow { display:flex;align-items:stretch;gap:8px; }
+.viewerRow .viewerChoice { flex:1;min-width:0;text-align:left;overflow-wrap:anywhere; }
+.viewerRow .viewerChoice[aria-current="true"] { border-color:var(--theme-accent,#d2b88c); }
+.viewerForm input[name="viewerName"] { display:block;max-width:100%;margin-top:5px; }
+.viewerForm [data-kind][hidden] { display:none; }
 aside { background:linear-gradient(160deg,#191a1d,#121316 64%); padding-inline:15px; }
 aside .brand { padding:4px 0 20px; border-bottom:1px solid #b89a5b28; font-size:20px; }
 aside .brand svg { width:44px; height:44px; margin-bottom:7px; }
@@ -427,8 +445,8 @@ html body.kids-vault .rouletteRoom{background:radial-gradient(ellipse at 0 100%,
 .rouletteExpanded .rouletteChoices{justify-content:center}
 @media(max-width:620px){.rouletteLayout{grid-template-columns:minmax(0,1fr);gap:12px}.rouletteMarquee,.rouletteStage{min-height:110px}.rouletteDial{width:78px}}
 @media(prefers-reduced-motion:reduce){.continuePlay{transition:none}}
-</style><link rel="stylesheet" href="library-pages.css"><script src="playback-progress.js"></script><script src="library-pages.js"></script><script src="title-search.js"></script><script src="viewing-sync.js"></script><script src="desktop-viewing-sync.js"></script><script src="film-matching.js"></script></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside id="appSidebar" aria-label="CineVault sidebar"><div class="brand"><img src="build/logo.svg" alt="CineVault"><span class="sidebarLabel" aria-hidden="true">CineVault</span></div><button id="sidebarToggle" type="button" aria-controls="nav" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m7-10-3 3 3 3"/></svg><span class="sidebarLabel">Collapse</span></button><nav class="nav" id="nav" aria-label="Main navigation"></nav><div class="sidebarActions"><button type="button" class="sidebarRoulette" onclick="roulette()" aria-label="Film Roulette"><span class="sidebarReel" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg></span><span class="sidebarLabel">Film Roulette</span></button><button id="railKids" class="railAction" type="button" onclick="toggleKidsMode()" aria-label="Kids Mode" title="Kids Mode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0M9 12h.1m5.9 0h.1"/></svg><span class="sidebarLabel">Kids Mode</span></button></div><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="modePass" aria-labelledby="modePassLabel"><div class="modePassCard"><svg class="modePassSparkles" viewBox="0 0 350 230" preserveAspectRatio="none" aria-hidden="true"><path d="M29 35l5 12 12 5-12 5-5 12-5-12-12-5 12-5zm287 131 4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><circle cx="298" cy="34" r="4"/><circle cx="52" cy="197" r="3"/><path d="M85 33l3 8 8 3-8 3-3 8-3-8-8-3 8-3zm171 144 4 8 8 4-8 3-4 9-3-9-9-3 9-4zm61-105 3 7 7 3-7 3-3 7-3-7-7-3 7-3zM30 128l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><circle cx="118" cy="198" r="3"/><circle cx="236" cy="23" r="4"/></svg><div class="modePassLogoWindow" aria-hidden="true"><div class="modePassReel"><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""></div></div><span id="modePassLabel"></span></div></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
-const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let saved={};try{saved=JSON.parse(localStorage.getItem('cv35')||'{}')}catch{};function state(i){return saved[films[i].path]||{}}function set(i,k,v){
+</style><link rel="stylesheet" href="library-pages.css"><script src="playback-progress.js"></script><script src="library-pages.js"></script><script src="title-search.js"></script><script src="viewing-sync.js"></script><script src="desktop-profiles.js"></script><script src="desktop-viewing-sync.js"></script><script src="film-matching.js"></script></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside id="appSidebar" aria-label="CineVault sidebar"><div class="brand"><img src="build/logo.svg" alt="CineVault"><span class="sidebarLabel" aria-hidden="true">CineVault</span></div><button id="sidebarToggle" type="button" aria-controls="nav" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m7-10-3 3 3 3"/></svg><span class="sidebarLabel">Collapse</span></button><nav class="nav" id="nav" aria-label="Main navigation"></nav><div class="sidebarActions"><button type="button" class="sidebarRoulette" onclick="roulette()" aria-label="Film Roulette"><span class="sidebarReel" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg></span><span class="sidebarLabel">Film Roulette</span></button><button id="railKids" class="railAction" type="button" onclick="toggleKidsMode()" aria-label="Kids Mode" title="Kids Mode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0M9 12h.1m5.9 0h.1"/></svg><span class="sidebarLabel">Kids Mode</span></button></div><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="modePass" aria-labelledby="modePassLabel"><div class="modePassCard"><svg class="modePassSparkles" viewBox="0 0 350 230" preserveAspectRatio="none" aria-hidden="true"><path d="M29 35l5 12 12 5-12 5-5 12-5-12-12-5 12-5zm287 131 4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><circle cx="298" cy="34" r="4"/><circle cx="52" cy="197" r="3"/><path d="M85 33l3 8 8 3-8 3-3 8-3-8-8-3 8-3zm171 144 4 8 8 4-8 3-4 9-3-9-9-3 9-4zm61-105 3 7 7 3-7 3-3 7-3-7-7-3 7-3zM30 128l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><circle cx="118" cy="198" r="3"/><circle cx="236" cy="23" r="4"/></svg><div class="modePassLogoWindow" aria-hidden="true"><div class="modePassReel"><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""></div></div><span id="modePassLabel"></span></div></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
+const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let householdFilmDetails=readProfileStorage(viewerFilmKey(defaultViewer.id));let saved=activeViewer.id===defaultViewer.id?householdFilmDetails:readProfileStorage(viewerFilmKey(activeViewer.id));function state(i){return saved[films[i].path]||{}}function set(i,k,v){
   const film=films[i],entry={...state(i),[k]:v};
   if(k==='watched'){
     if(v){
@@ -440,8 +458,8 @@ const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;c
       entry.watchedAt=entry.watchedAt||Date.now();
     }else delete entry.watchedAt;
   }
-  saved[film.path]=entry;try{localStorage.setItem('cv35',JSON.stringify(saved))}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
-  const movie=md(f),savedArt=saved[f.path]?.artwork;
+  saved[film.path]=entry;try{saveViewerFilmState()}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
+  const movie=md(f),savedArt=householdFilmDetails[f.path]?.artwork;
   return (movie.id&&savedArt?.movieId===movie.id&&savedArt[kind])||(kind==='backdrop_path'&&movie.feature_backdrop)||movie[kind]||'';
 }
 const artworkPreferenceKey='cvShowTitlesWithoutArtwork';
@@ -456,7 +474,7 @@ function setArtworkPreference(show){
 function visibleFilmArtwork(f){
   return showTitlesWithoutArtwork||Boolean(image(art(f))||image(filmArtwork(f,'backdrop_path')));
 }
-function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleIntel()}function setToken(){token=$('tmdbToken').value.trim();try{localStorage.setItem('cv35token',token)}catch{};status(token?'Credential saved locally.':'Credential cleared.')}function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}async function api(endpoint,params={}){if(!token)throw Error('Enter a TMDB API key or read access token in Settings first.');let url=new URL('https://api.themoviedb.org/3/'+endpoint);Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));let headers={Accept:'application/json'};if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);else headers.Authorization='Bearer '+token;for(let attempt=0;attempt<3;attempt++){let r=await fetch(url,{headers,signal:AbortSignal.timeout(20000)});if(r.status===429){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue}if(!r.ok)throw Error('TMDB returned HTTP '+r.status);return r.json()}throw Error('TMDB rate limit reached. Try again later.')}async function testToken(){setToken();try{await api('configuration');status('Connected to TMDB successfully.')}catch(e){status(e.message)}}function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
+function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleMobileLibraryRefresh();scheduleIntel()}function setToken(){token=$('tmdbToken').value.trim();try{localStorage.setItem('cv35token',token)}catch{};status(token?'Credential saved locally.':'Credential cleared.')}function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}async function api(endpoint,params={}){if(!token)throw Error('Enter a TMDB API key or read access token in Settings first.');let url=new URL('https://api.themoviedb.org/3/'+endpoint);Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));let headers={Accept:'application/json'};if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);else headers.Authorization='Bearer '+token;for(let attempt=0;attempt<3;attempt++){let r=await fetch(url,{headers,signal:AbortSignal.timeout(20000)});if(r.status===429){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue}if(!r.ok)throw Error('TMDB returned HTTP '+r.status);return r.json()}throw Error('TMDB rate limit reached. Try again later.')}async function testToken(){setToken();try{await api('configuration');status('Connected to TMDB successfully.')}catch(e){status(e.message)}}function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
 const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,manualLookup,tvEpisodeIdentity,findMatches}=window.CineVaultFilmMatching;
 async function lookup(film){
   return findMatches(film,{
@@ -568,7 +586,7 @@ function reviewCandidate(f,{r,filename,tagged,weak,visual,conflicts}){
 }
 let reviewApproving=false,reviewFilter='all';
 function reviewGroup(f,candidates){
-  if(saved[f.path]?.reviewSkipped)return 'skipped';
+  if(householdFilmDetails[f.path]?.reviewSkipped)return 'skipped';
   if(!candidates.length)return 'empty';
   const strong=candidate=>!candidate.conflicts?.length&&Boolean(candidate.reasons?.some(reason=>
     ['Title match','Title card match','Embedded title matches'].includes(reason)&&
@@ -582,7 +600,9 @@ function changeReviewFilter(filter){
 }
 function skipReview(index){
   if(!films[index]||reviewApproving)return;
-  set(index,'reviewSkipped',true);
+  const file=films[index].path;
+  householdFilmDetails[file]={...householdFilmDetails[file],reviewSkipped:true};
+  try{saveViewerFilmState(defaultViewer.id,householdFilmDetails);}catch{}
   if(reviewFilter==='all'||reviewFilter==='skipped')reviewIndex++;
   render();
 }
@@ -680,12 +700,14 @@ function reviewPage(){
   }catch(error){if(resultsEl.isConnected&&resultsEl.request===request)resultsEl.textContent=error.message;}
 }
 const pages=['Home','Films','TV Shows','Screening Room','Collections','Insights','Settings'];
-let kidsMode=localStorage.getItem('cvKidsMode')==='yes';
+let kidsMode=false;
+applyViewerKidsMode();
 document.body.classList.toggle('kids-vault',kidsMode);
 function visibleInKidsMode(film){
-  if(!film)return false;
-  if(!kidsMode)return true;
-  if(film.libraryKind==='misc'||tvEpisode(film))return false;
+  return Boolean(film)&&(!kidsMode||isKidsFilm(film));
+}
+function isKidsFilm(film){
+  if(!film||film.libraryKind==='misc'||tvEpisode(film))return false;
   const movie=md(film);
   if(movie.adult===true)return false;
   const genres=genresOf(film);
@@ -699,9 +721,11 @@ function visibleInKidsMode(film){
   return known.length>0&&known.every(rating=>['G','PG'].includes(rating));
 }
 function kidsControl(){
+  if(activeViewer.kids)return '';
   return `<button class="kidsModeButton" type="button" aria-pressed="${kidsMode}" onclick="toggleKidsMode()"><span class="kidsModeIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0"/><circle cx="9" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r=".8" fill="currentColor" stroke="none"/></svg></span><span>${kidsMode?'Exit Kids Mode':'Kids Mode'}</span></button>`;
 }
 async function toggleKidsMode(){
+  if(activeViewer.kids){openDesktopProfilePicker();return;}
   const pass=$('modePass');
   if(pass.open)return;
   const next=!kidsMode;
@@ -709,7 +733,7 @@ async function toggleKidsMode(){
   function switchLibrary(){
     kidsMode=next;
     document.body.classList.toggle('kids-vault',kidsMode);
-    try{localStorage.setItem('cvKidsMode',kidsMode?'yes':'no');}catch{}
+    try{localStorage.setItem(viewerKidsModeKey(),kidsMode?'yes':'no');}catch{}
     $('tvSearch').value='';
     navigateLibrary('Home');
     window.scrollTo(0,0);
@@ -770,11 +794,11 @@ function renderNavigation(){
   $('nav').innerHTML=links;
   const kidsButton=$('railKids');
   if(kidsButton){
-    const label=kidsMode?'Exit Kids Mode':'Kids Mode';
+    const label=activeViewer.kids?'Switch profile':kidsMode?'Exit Kids Mode':'Kids Mode';
     kidsButton.title=label;
     kidsButton.querySelector('.sidebarLabel').textContent=label;
     kidsButton.setAttribute('aria-label',label);
-    kidsButton.setAttribute('aria-pressed',String(kidsMode));
+    kidsButton.setAttribute('aria-pressed',String(kidsMode&&!activeViewer.kids));
   }
 }
 function navigateLibrary(destination){
@@ -803,6 +827,7 @@ function mobileCatalogEntries(){
     return {
       path:film.path,
       viewingIdentity:film.viewingIdentity,
+      kidsAllowed:isKidsFilm(film),
       title:episode?.show||md(film).title||film.title,
       subtitle:episode?[season,episode.title].filter(Boolean).join(' · ')||film.title:String(md(film).release_date||'').slice(0,4),
       kind:episode||film.libraryKind==='tv'?'tv':'movie',
@@ -823,13 +848,28 @@ function mobileCatalogEntries(){
 function showMobileStreaming(status){
   const settings=$('mobileStreamingStatus');
   if(!settings)return;
-  settings.innerHTML=status.urls.length
-    ? '<p>Open this address on a phone or TV on the same Wi-Fi. Enter <strong>'+esc(status.code)+'</strong> once to pair.</p>'+
-      '<p class="muted">'+status.count+' titles available. Add CineVault to your phone’s home screen or save it on your TV.</p>'+status.urls.map((url,index)=>
-      '<p><strong>'+esc(new URL(url).origin)+'</strong></p><details><summary>QR code and pairing link</summary>'+
-      '<img class="mobilePairingCode" width="220" height="220" alt="Scan to pair CineVault" src="'+esc(status.qrCodes[index])+'">'+
-      '<button onclick="copyMobileStreaming('+index+')">Copy pairing link</button></details>').join('')
-    : '<p class="muted">'+(status.running?'Waiting for a Wi-Fi or Ethernet connection.':'Streaming is off. Start streaming to enable it at launch.')+'</p>';
+  const install=`<details><summary>TV app previews and other options</summary>
+    <p><strong>Android TV or Google TV</strong> · Install the Android preview APK on a device that supports installing apps from files. Open CineVault and enter the PC address.</p>
+    <p><strong>LG webOS</strong> · Install the CineVault LG TV preview with LG’s Developer Mode tools. The preview is available during your Developer Mode session.</p>
+    <p><a href="https://github.com/jlc12three-ship-it/CineVault/releases/latest" target="_blank" rel="noopener noreferrer">Get TV app previews and setup instructions</a></p>
+    <p class="muted">If your TV browser cannot play the stream, use a compatible Android TV or Google TV device, or connect the PC over HDMI.</p></details>`;
+  if(status.urls.length){
+    const addresses=status.urls.map((url,index)=>`<div class="streamingAddress">
+      <strong>TV browser address</strong><code>${esc(new URL('/tv',url).href)}</code>
+      <button type="button" onclick="copyMobileStreaming(${index},'tv')">Copy TV address</button>
+      <details><summary>Phone QR code and pairing link</summary>
+        <img class="mobilePairingCode" width="220" height="220" alt="Scan to pair CineVault" src="${esc(status.qrCodes[index])}">
+        <button type="button" onclick="copyMobileStreaming(${index})">Copy phone pairing link</button>
+      </details></div>`).join('');
+    settings.innerHTML=`<ol class="streamingGuide">
+      <li>Keep CineVault open on this PC and connect the TV to the same home network.</li>
+      <li>Open your TV’s web browser, enter the TV address below, and pair with <strong>${esc(status.code)}</strong>.</li>
+      <li>Save the page as a bookmark or use the browser’s Home shortcut option if your TV offers it.</li>
+    </ol><div class="streamingAddresses">${addresses}</div>
+    <p class="muted">${status.count} titles available.</p>${install}`;
+  }else{
+    settings.innerHTML=`<p class="muted">${status.running?'Waiting for a Wi-Fi or Ethernet connection.':'Start streaming to see your TV address and phone pairing QR code.'}</p>${install}`;
+  }
   $('startMobileStreaming').textContent=status.running?'Refresh library':'Start streaming';
   $('stopMobileStreaming').hidden=!status.running;
 }
@@ -849,9 +889,12 @@ async function changeMobileStreaming(action){
     showMobileStreaming(status);
   }catch(error){if(action!=='auto')notify(error.message);}
 }
-async function copyMobileStreaming(index){
-  await window.desktop.copyMobileLink(index);
-  $('mobileStreamingFeedback').textContent='Phone link copied.';
+async function copyMobileStreaming(index,mode='phone'){
+  try{
+    await window.desktop.copyMobileLink(index,mode);
+    const feedback=$('mobileStreamingFeedback');
+    if(feedback)feedback.textContent=mode==='tv'?'TV address copied.':'Phone pairing link copied.';
+  }catch(error){notify(error.message);}
 }
 let desktopSettingsTab='overview';
 let matchProgress={done:0,total:0};
@@ -867,12 +910,12 @@ function refreshMatchProgress(){
 function desktopSettings(){
   const overview=desktopSettingsTab==='overview';
   if(overview&&window.desktop.mobileStatus) queueMicrotask(()=>changeMobileStreaming('status'));
-  return `<div class="settingsHeader"><h2>Settings</h2><div class="settingsActions" aria-label="Settings sections"><button aria-pressed="${overview}" onclick="openDesktopSettings('overview')">Overview</button><button aria-pressed="${!overview}" onclick="openDesktopSettings('advanced')">Advanced</button></div></div>
+  return `<div class="settingsHeader"><h2>Settings</h2><div class="settingsActions" aria-label="Settings sections"><button aria-pressed="${overview}" onclick="openDesktopSettings('overview')">Overview</button><button aria-pressed="${!overview}" onclick="openDesktopSettings('advanced')">Advanced</button>${window.desktop.profiles?'<button type="button" onclick="openDesktopProfilePicker()">Household profiles</button>':''}</div></div>
   <div class="settingsGrid">${overview?`
     <section class="panel settingsCard"><h3>Library folders</h3>${libraryLocationSettings()}<progress id="driveProgress" aria-label="Checking film folder" hidden></progress><p id="driveStatus" class="muted" role="status"></p><div class="settingsActions"><button onclick="scanDrive()">Scan all folders</button><button id="reviewMissing" hidden onclick="showDriveChanges()">Review drive changes</button></div></section>
     <section class="panel settingsCard"><h3>Film and TV matching</h3><progress id="matchProgress" aria-label="Film matching progress" max="1" value="0"></progress><p class="muted"><span id="matchReviewCount"></span> · <span id="tvMatchReviewCount"></span><span id="metaStatus" role="status">${scanStatus?' · '+esc(scanStatus):''}</span></p><div class="settingsActions"><button onclick="go('Match review')">Review matches</button><button onclick="retryQueue()">Retry film matches</button><button onclick="retryTVMatches()">Retry TV matches</button><button onclick="stop=true">Stop matching</button></div></section>
     <section class="panel settingsCard"><h3>Appearance &amp; updates</h3>${artworkPreference()}<label>Theme <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label><div class="settingsActions"><button onclick="showDesktopUpdate({phase:'open'})">Check for updates</button></div></section>
-    <section class="panel settingsCard"><h3>Mobile Streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
+    <section class="panel settingsCard"><h3>Phone &amp; TV streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
     ${intelPanel()}
   `:`
     <section class="panel settingsCard"><h3>Metadata connection</h3><label>TMDB API key or read token <input id="tmdbToken" type="password" autocomplete="off"></label><div class="settingsActions"><button onclick="setToken()">Save connection</button><button onclick="testToken()">Test connection</button><button onclick="hydrate()">Refresh metadata</button></div><p id="metaStatus" class="muted" role="status">${esc(scanStatus)}</p></section>
@@ -1088,8 +1131,11 @@ function driveFingerprint(film){
   return driveFingerprintPattern.test(film.contentFingerprint)?film.contentFingerprint:'';
 }
 function driveMoveTargets(added){
-  const occupied=new Set([...Object.keys(saved),...Object.keys(meta),...Object.keys(queue),...Object.values(custom).flat()]
-    .map(path=>path.toLowerCase()));
+  const occupiedPaths=[...Object.keys(meta),...Object.keys(queue)];
+  for(const profileId of desktopViewerIds()){
+    occupiedPaths.push(...Object.keys(viewerFilmState(profileId)),...Object.values(viewerCollectionState(profileId)).flat());
+  }
+  const occupied=new Set(occupiedPaths.map(path=>path.toLowerCase()));
   return added.filter(film=>!occupied.has(film.path.toLowerCase()));
 }
 function sameDriveMediaKind(source,target){
@@ -1181,15 +1227,19 @@ async function recoverDriveMoveState(){
     localStorage.setItem(key,JSON.stringify(next));
     return next;
   }
-  saved=moveState('cv35',saved);
+  for(const profileId of desktopViewerIds()){
+    const films=moveState(viewerFilmKey(profileId),viewerFilmState(profileId));
+    if(profileId===defaultViewer.id)householdFilmDetails=films;
+    if(profileId===activeViewer.id)saved=films;
+    const collections=viewerCollectionState(profileId);
+    if(!Object.values(collections).some(paths=>paths.some(path=>moves.has(path))))continue;
+    const next=Object.fromEntries(Object.entries(collections).map(([name,paths])=>
+      [name,[...new Set(paths.map(path=>moves.get(path)||path))]]));
+    localStorage.setItem(viewerCollectionKey(profileId),JSON.stringify(next));
+    if(profileId===activeViewer.id)custom=next;
+  }
   meta=moveState('cv35meta',meta);
   queue=moveState('cv35queue',queue);
-  if(Object.values(custom).some(paths=>paths.some(path=>moves.has(path)))){
-    const next=Object.fromEntries(Object.entries(custom).map(([name,paths])=>
-      [name,[...new Set(paths.map(path=>moves.get(path)||path))]]));
-    localStorage.setItem('cvCollections',JSON.stringify(next));
-    custom=next;
-  }
   await dbPut('pendingDriveMoves',null);
   return true;
 }
@@ -1274,7 +1324,7 @@ function reconcileCompletedMovies(){
     saved[film.path]={...entry,watched:true,progress:null,watchlistAt:null,upNext:false};
     changed=true;
   }
-  if(changed)try{localStorage.setItem('cv35',JSON.stringify(saved));}catch{}
+  if(changed)try{saveViewerFilmState();}catch{}
 }
 function resumePosition(film){
   const position=saved[film.path]?.progress?.position;
@@ -1363,7 +1413,8 @@ function refreshPlaybackPreviews(onlyIdentity){
   }
 }
 window.desktop?.onPlaybackPreview?.(refreshPlaybackPreviews);
-window.desktop?.onPlaybackReturnHome?.(()=>{
+window.desktop?.onPlaybackReturnHome?.(profileId=>{
+  if((profileId||defaultViewer.id)!==activeViewer.id)return;
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   navigateLibrary('Home');
   window.scrollTo(0,0);
@@ -1378,18 +1429,22 @@ window.desktop?.onPlaybackProgress?.(progress=>{
   const i=films.findIndex(film=>(film.viewingIdentity||film.path)===(progress.viewingIdentity||progress.path));
   if(i<0)return;
   const {position,duration,complete,final}=progress;
+  const profileId=progress.profileId??defaultViewer.id;
+  if(!validViewerId(profileId))return;
+  const records=viewerFilmState(profileId);
   const film=films[i],file=film.path;
   if(complete){
-    const entry=state(i);
+    const entry=records[file]||{};
     const movie=film.libraryKind!=='tv'&&!tvEpisode(film);
-    if(movie&&entry.watchlistAt)desktopViewing?.removeFromList(file,progress.viewingIdentity);
-    saved[file]={...entry,watched:true,watchedAt:entry.watchedAt||Date.now(),progress:null,
+    if(movie&&entry.watchlistAt)desktopViewing?.removeFromList(file,progress.viewingIdentity,profileId);
+    records[file]={...entry,watched:true,watchedAt:entry.watchedAt||Date.now(),progress:null,
       ...(movie?{watchlistAt:null,upNext:false}:{})};
   }else if(Number.isFinite(position)&&position>=15){
-    saved[file]={...state(i),progress:{position,duration,updatedAt:Date.now()}};
+    records[file]={...records[file],progress:{position,duration,updatedAt:Date.now()}};
   }else return;
-  desktopViewing?.progress(file,complete?null:{position,duration:Number.isFinite(duration)?duration:0},{final,identity:progress.viewingIdentity});
-  try{localStorage.setItem('cv35',JSON.stringify(saved));}catch{}
+  desktopViewing?.progress(file,complete?null:{position,duration:Number.isFinite(duration)?duration:0},{final,identity:progress.viewingIdentity,profileId});
+  try{saveViewerFilmState(profileId,records);}catch{}
+  if(profileId!==activeViewer.id)return;
   if(complete){
     updateStateUI(i);
     refreshWatchlist();
@@ -1441,11 +1496,13 @@ async function launchCinema(film,position,scene=false){
   cinemaLaunchPending=true;
   try{
     const episode=tvEpisode(film);
-    desktopViewing?.begin(film.path,film.viewingIdentity);
+    const profileId=activeViewer.id;
+    desktopViewing?.begin(film.path,film.viewingIdentity,profileId);
     return await window.desktop.play(film.path,position,{
       title:episode?episode.show:titleOf(film),
       logo:playbackLogo(film,episode),
       kids:kidsMode,
+      profileId,
       scene,
       viewingIdentity:film.viewingIdentity,
       movie:!episode&&film.libraryKind!=='misc'
@@ -1560,12 +1617,12 @@ async function changeFilmArtwork(i){
         button.append(preview);
         button.onclick=()=>{
           if(!active())return;
-          const previous=saved[film.path];
+          const previous=householdFilmDetails[film.path];
           const existing=previous?.artwork?.movieId===movie.id?previous.artwork:{movieId:movie.id};
-          saved[film.path]={...previous,artwork:{...existing,poster_path:file}};
-          try{localStorage.setItem('cv35',JSON.stringify(saved));}catch(error){
-            if(previous)saved[film.path]=previous;
-            else delete saved[film.path];
+          householdFilmDetails[film.path]={...previous,artwork:{...existing,poster_path:file}};
+          try{saveViewerFilmState(defaultViewer.id,householdFilmDetails);}catch(error){
+            if(previous)householdFilmDetails[film.path]=previous;
+            else delete householdFilmDetails[film.path];
             const status=document.createElement('p');
             status.textContent='Could not save poster.';
             grid.prepend(status);
@@ -1587,7 +1644,7 @@ async function exportLibrary(){
   try{
     const profiles=await loadIntelIndex();
     const backup={version:2,createdAt:new Date().toISOString(),root:window.desktop?localStorage.getItem('cvNativeRoot'):null,
-      films,meta,queue,saved,custom,profiles};
+      films,meta,queue,saved:householdFilmDetails,custom:viewerCollectionState(defaultViewer.id),profiles};
     const u=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
     const link=document.createElement('a');
     link.href=u;link.download='CineVault-library.json';link.click();
@@ -1657,8 +1714,11 @@ async function restoreLibraryBackup(backup){
     throw error;
   }finally{restoringLibrary=false;}
   films.splice(0,films.length,...backup.films);
-  meta=backup.meta;queue=backup.queue;saved=backup.saved;
-  if(backup.custom!==undefined)custom=backup.custom;
+  meta=backup.meta;queue=backup.queue;householdFilmDetails=backup.saved;
+  if(activeViewer.id===defaultViewer.id){
+    saved=householdFilmDetails;
+    if(backup.custom!==undefined)custom=backup.custom;
+  }
   if(backup.profiles!==undefined)intel=backup.profiles;
   driveChanges=null;
   queryResults=new WeakMap();
@@ -1703,7 +1763,7 @@ async function importLibrary(file){
 }
 $('modal').addEventListener('click',e=>{if(e.target===$('modal')){let r=$('modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){if($('inlineArtwork'))$('inlineArtwork').remove();else closeFilm()}}});
 
-let filters=new Set(),genreFilter='',observer=null,custom={};try{custom=JSON.parse(localStorage.getItem('cvCollections')||'{}')}catch{};
+let filters=new Set(),genreFilter='',observer=null,custom=readProfileStorage(viewerCollectionKey(activeViewer.id));
 const genresOf=f=>(md(f).genres||[]).map(g=>g.name);const titleOf=f=>md(f).title||f.title;
 function classification(f){let r=md(f).release_dates?.results||[];return (r.find(x=>x.iso_3166_1==='AU')?.release_dates||[]).map(x=>x.certification).find(Boolean)||''}function logo(f,lazy=false){const logoPath=filmArtwork(f,'logo_path');return logoPath?`<img class="titleLogo" ${lazy?'loading="lazy" decoding="async"':''} src="${image(logoPath,'w500')}" alt="${esc(titleOf(f))}" onerror="this.replaceWith(document.createTextNode(this.alt))">`:esc(titleOf(f))}let minScore='',ageFilter='';function explicit(f){let m=md(f);return m.adult===true||(m.release_dates?.results||[]).some(r=>['AU','US'].includes(r.iso_3166_1)&&r.release_dates.some(x=>['R18+','X18+','NC-17'].includes(x.certification)))}
 const tests={'Explicit':f=>!explicit(f),'Animated':f=>genresOf(f).includes('Animation'),'Foreign':f=>!!md(f).original_language&&md(f).original_language!=='en','Documentaries':f=>genresOf(f).includes('Documentary'),'Unwatched':(f,i)=>!state(i).watched,'Watchlist':f=>Boolean(saved[f.path]?.watchlistAt),'Short':f=>md(f).runtime>0&&md(f).runtime<=40,'Classics':f=>!!md(f).release_date&&md(f).release_date<'1980','Top rated':f=>md(f).vote_average>=8};
@@ -1756,11 +1816,20 @@ function arrangeHomeShelves(all){
     entry,wide:hasWideFilmArtwork(entry.f),portrait:Boolean(art(entry.f)),
     rating:md(entry.f).vote_average||0,title:titleOf(entry.f)
   })).sort((a,b)=>b.rating-a.rating||a.title.localeCompare(b.title));
+  const taste=new Map();
+  for(const {f,i} of all){
+    const {fav,watched}=state(i);
+    if(!fav&&!watched)continue;
+    for(const genre of genresOf(f))taste.set(genre,(taste.get(genre)||0)+(fav?3:1));
+  }
+  const suggestions=taste.size?ranked.map(film=>({film,relevance:genresOf(film.entry.f)
+    .reduce((score,genre)=>score+(taste.get(genre)||0),0)}))
+    .sort((a,b)=>b.relevance-a.relevance).map(item=>item.film):ranked;
   const shown=new Set();
   const available=categories.flatMap(category=>{
     const wide=widescreenShelf(category);
     const visible=[],repeats=[];
-    for(const film of ranked){
+    for(const film of category.id==='suggested'?suggestions:ranked){
       const {f,i}=film.entry;
       if(!(wide?film.wide:film.portrait)||!category.test(f,i))continue;
       if(!shown.has(f.path)){
@@ -2256,7 +2325,7 @@ function render(){
   if(kidsMode&&!['Home','Films','Collections'].includes(page))page='Home';
   const search=$('search'),q=search.value.toLowerCase(),c=$('content');
   const kidsExit=$('kidsExit');
-  if(kidsExit)kidsExit.hidden=!kidsMode||(page==='Home'&&!q);
+  if(kidsExit)kidsExit.hidden=activeViewer.kids||!kidsMode||(page==='Home'&&!q);
   document.body.classList.toggle('home',page==='Home'&&!q);
   document.body.classList.toggle('library-page',['Collections','Insights'].includes(page));
   search.hidden=['TV Shows','Collections','Insights'].includes(page);
@@ -2305,7 +2374,7 @@ function render(){
   renderHomeTV();
   if(feature)heroTimer=setInterval(rotateHero,8000);
 }
-function addCollection(i){showPrompt('Add to collection','Choose an existing collection or create a new one.',Object.keys(custom),name=>{name=name.trim();if(!name)return;if(!Object.hasOwn(custom,name))Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});if(!custom[name].includes(films[i].path))custom[name].push(films[i].path);localStorage.setItem('cvCollections',JSON.stringify(custom));updateStateUI(i);});}
+function addCollection(i){showPrompt('Add to collection','Choose an existing collection or create a new one.',Object.keys(custom),name=>{name=name.trim();if(!name)return;if(!Object.hasOwn(custom,name))Object.defineProperty(custom,name,{value:[],enumerable:true,writable:true,configurable:true});if(!custom[name].includes(films[i].path))custom[name].push(films[i].path);saveViewerCollections();updateStateUI(i);});}
 function openFilm(i){if(!visibleInKidsMode(films[i]))return;if(!$('modal').open)filmDetailReturn=observer?.capture(films[i].path);warmPlaybackLogo(i);selected=i;let f=films[i],m=md(f),s=state(i);const backdrop=movieBackdrop(f),posterFallback=image(art(f),'w342');const layers=[backdrop,posterFallback].filter(Boolean).map(url=>"url('"+url+"')").join(',');$('detail').innerHTML=`<div class="marqueeFilm galleryFilm"><div class="marqueeBackdrop" aria-hidden="true"${layers?` style="background-image:${layers}"`:''}></div><button class="marqueeClose" aria-label="Close film details" onclick="closeFilm()">✕</button><div class="detail"><div class="posterColumn"><div class="posterWrap">${poster(f,i)}<button class="playOverlay" aria-label="Watch movie" onclick="watchFilm(${i})"><svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" fill="none" stroke="#d1b581" stroke-width="3"/><path d="M39 29 L73 50 L39 71Z" fill="#d1b581"/>${[18,40,62,78].map(y=>`<rect x="12" y="${y}" width="8" height="9" fill="#d1b581"/><rect x="80" y="${y}" width="8" height="9" fill="#d1b581"/>`).join('')}</svg></button></div><div class="filmTools"><button id="favAction" aria-label="Favourite" aria-pressed="${!!s.fav}" onclick="set(${i},'fav',${!s.fav})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.5c0 4-8.8 10-8.8 10s-8.8-6-8.8-10a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"/></svg></button><button id="watchAction" aria-label="Mark watched" aria-pressed="${!!s.watched}" onclick="set(${i},'watched',${!s.watched})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.5"/></svg></button><button id="collectionAction" aria-label="Add to collection" aria-pressed="${Object.values(custom).some(paths=>paths.includes(f.path))}" onclick="addCollection(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></button><button type="button" id="watchlistAction" hidden aria-pressed="false">+ My List</button></div></div><section class="marqueeCopy"><h2>${logo(f)}</h2><p class="detailFacts">${esc([m.release_date?.slice(0,4),genresOf(f).join(', '),(m.runtime||f.localEvidence?.runtime)?Math.round(m.runtime||f.localEvidence.runtime)+' min':'',classification(f)].filter(Boolean).join(' · '))}</p><p class="synopsis">${esc(m.overview||'No confirmed synopsis yet.')}</p><div class="movieActions"><button class="primary" onclick="watchFilm(${i})">▶ ${resumePosition(f)?'Resume · '+Math.floor(resumePosition(f)/60)+' min':'Watch movie'}</button> ${kidsMode?'':`<button onclick="watchTrailer(${i})">▷ Watch trailer</button>`}</div><p id="collectionNames" class="muted">${esc(Object.keys(custom).filter(k=>custom[k].includes(f.path)).join(' · '))}</p></section></div><div class="filmFooter"><div class="filmEdit" ${kidsMode?'hidden':''}><button onclick="manualReview(${i})">${m.id?'Change match':'Find match'}</button>${m.id?`<button data-poster-picker="${i}" onclick="changeFilmArtwork(${i})">Change poster</button>`:''}</div><div class="detailFooter"><span id="filmOriginFlags" class="filmOriginFlags">${filmOriginFlags(m)}</span>${m.vote_average?`<strong>★ ${Number(m.vote_average).toFixed(1)} <small>/ 10</small></strong>`:''}</div></div><div id="player"></div></div>`;if(!$('modal').open){
   const modal=$('modal');
   modal.showModal();
@@ -3176,8 +3245,8 @@ function parseFilmFilters(query){
     });
   }).replace(/\b(unwatched|watched|favou?rites)\b/gi,(_,value)=>{
     const mode=value.toLowerCase();
-    return add(mode,f=>mode==='unwatched'?!saved[f.path]?.watched:
-      mode==='watched'?Boolean(saved[f.path]?.watched):Boolean(saved[f.path]?.fav));
+    return add(mode,(f,records)=>mode==='unwatched'?!records[f.path]?.watched:
+      mode==='watched'?Boolean(records[f.path]?.watched):Boolean(records[f.path]?.fav));
   }).replace(new RegExp('\\b('+Object.keys(names).join('|')+')\\b','gi'),(_,value)=>{
     const genre=names[value.toLowerCase()]||'Science Fiction';
     return add(genre,f=>genresOf(f).includes(genre),true);
@@ -3187,9 +3256,9 @@ function parseFilmFilters(query){
   else if(excluded.length)terms+=' without '+excluded.join(' without ');
   return filterQueryCache={query,terms,filters,title:titleSearchKey(query)};
 }
-function scoreFilmQuery(f,query,parsed){
+function scoreFilmQuery(f,query,parsed,viewerState=saved){
   if(!parsed.filters.length)return matchIndexed(f,query);
-  if(!parsed.filters.every(filter=>filter.test(f)))return {score:0,reason:''};
+  if(!parsed.filters.every(filter=>filter.test(f,viewerState)))return {score:0,reason:''};
   const result=parsed.terms?matchIndexed(f,parsed.terms):{score:50,reason:''};
   if(result.score<50)return result;
   return {...result,reason:[...parsed.filters.map(filter=>filter.label),result.reason].filter(Boolean).join(' · ')};
@@ -3273,7 +3342,7 @@ async function renderIndexedSearch(){
 }
 
 let exactTitleSearch='', suggestedTitleSearch='';
-function rankFilms(entries,q,{present=true,candidates=cachedSearchCandidates?.query===q?cachedSearchCandidates.films:undefined}={}){
+function rankFilms(entries,q,{present=true,candidates=cachedSearchCandidates?.query===q?cachedSearchCandidates.films:undefined,viewerState=saved}={}){
   if(present){exactTitleSearch='';suggestedTitleSearch='';}
   if(!q)return entries.sort((a,b)=>compareFilms(a.f,b.f));
   const eligible=candidates?entries.filter(({f})=>candidates.has(f)):entries;
@@ -3285,7 +3354,7 @@ function rankFilms(entries,q,{present=true,candidates=cachedSearchCandidates?.qu
     return exact.sort((a,b)=>compareFilms(a.f,b.f));
   }
   const parsed=parseFilmFilters(q);
-  const ranked=eligible.map(entry=>({entry,score:scoreFilmQuery(entry.f,q,parsed).score}))
+  const ranked=eligible.map(entry=>({entry,score:scoreFilmQuery(entry.f,q,parsed,viewerState).score}))
     .filter(({score})=>score>=50)
     .sort(order)
     .map(({entry})=>entry);
@@ -3422,13 +3491,13 @@ function openDesktopDialogue(film){
   dialog.showModal();
   dialogue.focus();
 }
-window.desktop?.onCompanionSearch?.(async({id,query})=>{
+window.desktop?.onCompanionSearch?.(async({id,query,profileId,kids})=>{
   let paths=[];
   try{
     const q=query.toLowerCase();
     const candidates=await indexedCandidateFilms(q);
-    const entries=films.flatMap((f,i)=>visibleInKidsMode(f)&&f.libraryKind!=='misc'&&!tvEpisode(f)?[{f,i}]:[]);
-    paths=rankFilms(entries,q,{present:false,candidates}).slice(0,200).map(({f})=>f.path);
+    const entries=films.flatMap((f,i)=>(!kids||isKidsFilm(f))&&f.libraryKind!=='misc'&&!tvEpisode(f)?[{f,i}]:[]);
+    paths=rankFilms(entries,q,{present:false,candidates,viewerState:viewerFilmState(profileId)}).slice(0,200).map(({f})=>f.path);
   }catch{}finally{
     window.desktop.completeCompanionSearch(id,paths);
   }
