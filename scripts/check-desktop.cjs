@@ -33,7 +33,24 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
     $: element, films, token: 'test-key', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), scanDesktopLibrary: startup => calls.push(['startup scan', startup]), go: page => calls.push(page), notify: assert.fail, render() {}
   });
-  await vm.runInContext(fs.readFileSync('desktop-profiles.js', 'utf8') + '\n' + fs.readFileSync('desktop-ui.js', 'utf8') + '\nstartDesktop()', context);
+  vm.runInContext(fs.readFileSync('desktop-profiles.js', 'utf8') + '\n' + fs.readFileSync('desktop-ui.js', 'utf8'), context);
+  let chooseViewer;
+  context.initializeDesktopProfiles = () => new Promise(resolve => { chooseViewer = resolve; });
+  desktop.startMobileStreaming = () => {};
+  let streamingStarted = false;
+  context.changeMobileStreaming = () => { streamingStarted = true; };
+  const boot = vm.runInContext('startDesktop()', context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(streamingStarted, true, 'The shared TV catalogue must start while the desktop picker is open');
+  assert.ok(!element('firstRun').open, 'Library setup must wait for profile selection');
+  onUpdate({ phase: 'available', current: '0.24.2', version: '0.24.3' });
+  assert.ok(!element('updateDialog').open, 'A background update must not cover the startup picker');
+  chooseViewer();
+  await boot;
+  assert.equal(element('updateDialog').open, true);
+  element('updateDialog').close();
+  delete desktop.startMobileStreaming;
+  context.initializeDesktopProfiles = async () => {};
   assert.equal(element('firstRun').open, true);
   assert.equal(element('appVersion').textContent, 'Desktop 0.24.2');
   assert.equal(element('setupScan').disabled, true);

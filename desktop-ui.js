@@ -73,7 +73,12 @@ async function startDesktop() {
   $('cvTitlebar').hidden = false;
   document.querySelectorAll('[data-window]').forEach(button => button.onclick = () => desktop.windowControl(button.dataset.window));
 
-  desktop.onUpdate(showDesktopUpdate);
+  let desktopReady = false;
+  let pendingUpdate;
+  desktop.onUpdate(status => {
+    if (desktopReady) showDesktopUpdate(status);
+    else pendingUpdate = status;
+  });
   if (typeof setTimeout === 'function') setTimeout(() => desktop.checkUpdate(), 3000);
   $('updateClose').onclick = () => $('updateDialog').close();
   $('updateConnect').onsubmit = event => {
@@ -84,7 +89,7 @@ async function startDesktop() {
   };
   applyDesktopTheme(localStorage.getItem('cvTheme') || 'dark');
   try {
-    await initializeDesktopProfiles();
+    const profileChoice = initializeDesktopProfiles();
     const library = await desktop.library();
     $('appVersion').textContent = 'Desktop ' + library.version;
     let folder = library.folder;
@@ -93,11 +98,12 @@ async function startDesktop() {
     if (typeof recoverDriveMoveState === 'function') await recoverDriveMoveState();
     const cached = await dbGet('films');
     if (Array.isArray(cached)) films.splice(0, films.length, ...cached);
-    if (typeof desktopViewing !== 'undefined') void desktopViewing?.updateCatalogue();
     if (desktop.rebuildSearchIndex) invalidateSearchIndex();
     if (desktop.startMobileStreaming && localStorage.getItem('cvMobileAutoStart') !== 'off') {
       void changeMobileStreaming('auto');
     }
+    await profileChoice;
+    if (typeof desktopViewing !== 'undefined') void desktopViewing?.updateCatalogue();
     render();
 
     const dialog = $('firstRun');
@@ -162,6 +168,8 @@ async function startDesktop() {
     } else if (folder || library.roots?.length) {
       void scanDesktopLibrary(true);
     }
+    desktopReady = true;
+    if (pendingUpdate) showDesktopUpdate(pendingUpdate);
   } catch (error) {
     notify('CineVault setup could not load. ' + error.message);
   }

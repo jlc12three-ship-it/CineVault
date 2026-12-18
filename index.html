@@ -115,17 +115,9 @@ html.desktop-shell body{padding-top:44px}html.desktop-shell aside{top:44px;paddi
 
 #cvTitlebar .titlebarBrand { margin:0 auto 0 0; padding:0; font-weight:600; letter-spacing:.025em; }
 #cvTitlebar #desktopProfileButton { display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;width:auto;max-width:180px;padding:0 12px;margin-right:8px; }
-.viewerInitial { display:grid;place-items:center;width:25px;height:25px;flex:none;border:1px solid #d2b88c89;border-radius:50%;background:#d2b88c20;color:inherit;font-weight:700; }
+.viewerBadge { --cv-avatar-size:26px;display:flex;flex:none; }
+.viewerInitial { display:grid;place-items:center;width:var(--cv-avatar-size,4.75rem);height:var(--cv-avatar-size,4.75rem);flex:none;border:1px solid #d2b88c89;border-radius:23%;background:#d2b88c20;color:inherit;font-weight:700; }
 .viewerName { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-#desktopProfilesDialog { width:min(480px,92vw);max-height:82vh;overflow:auto; }
-.viewerHeading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px; }
-.viewerHeading h2 { margin:0; }
-.viewerList,.viewerForm { display:grid;gap:8px; }
-.viewerRow { display:flex;align-items:stretch;gap:8px; }
-.viewerRow .viewerChoice { flex:1;min-width:0;text-align:left;overflow-wrap:anywhere; }
-.viewerRow .viewerChoice[aria-current="true"] { border-color:var(--theme-accent,#d2b88c); }
-.viewerForm input[name="viewerName"] { display:block;max-width:100%;margin-top:5px; }
-.viewerForm [data-kind][hidden] { display:none; }
 aside { background:linear-gradient(160deg,#191a1d,#121316 64%); padding-inline:15px; }
 aside .brand { padding:4px 0 20px; border-bottom:1px solid #b89a5b28; font-size:20px; }
 aside .brand svg { width:44px; height:44px; margin-bottom:7px; }
@@ -445,7 +437,7 @@ html body.kids-vault .rouletteRoom{background:radial-gradient(ellipse at 0 100%,
 .rouletteExpanded .rouletteChoices{justify-content:center}
 @media(max-width:620px){.rouletteLayout{grid-template-columns:minmax(0,1fr);gap:12px}.rouletteMarquee,.rouletteStage{min-height:110px}.rouletteDial{width:78px}}
 @media(prefers-reduced-motion:reduce){.continuePlay{transition:none}}
-</style><link rel="stylesheet" href="library-pages.css"><script src="playback-progress.js"></script><script src="library-pages.js"></script><script src="title-search.js"></script><script src="viewing-sync.js"></script><script src="desktop-profiles.js"></script><script src="desktop-viewing-sync.js"></script><script src="film-matching.js"></script></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside id="appSidebar" aria-label="CineVault sidebar"><div class="brand"><img src="build/logo.svg" alt="CineVault"><span class="sidebarLabel" aria-hidden="true">CineVault</span></div><button id="sidebarToggle" type="button" aria-controls="nav" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m7-10-3 3 3 3"/></svg><span class="sidebarLabel">Collapse</span></button><nav class="nav" id="nav" aria-label="Main navigation"></nav><div class="sidebarActions"><button type="button" class="sidebarRoulette" onclick="roulette()" aria-label="Film Roulette"><span class="sidebarReel" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg></span><span class="sidebarLabel">Film Roulette</span></button><button id="railKids" class="railAction" type="button" onclick="toggleKidsMode()" aria-label="Kids Mode" title="Kids Mode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0M9 12h.1m5.9 0h.1"/></svg><span class="sidebarLabel">Kids Mode</span></button></div><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="modePass" aria-labelledby="modePassLabel"><div class="modePassCard"><svg class="modePassSparkles" viewBox="0 0 350 230" preserveAspectRatio="none" aria-hidden="true"><path d="M29 35l5 12 12 5-12 5-5 12-5-12-12-5 12-5zm287 131 4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><circle cx="298" cy="34" r="4"/><circle cx="52" cy="197" r="3"/><path d="M85 33l3 8 8 3-8 3-3 8-3-8-8-3 8-3zm171 144 4 8 8 4-8 3-4 9-3-9-9-3 9-4zm61-105 3 7 7 3-7 3-3 7-3-7-7-3 7-3zM30 128l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><circle cx="118" cy="198" r="3"/><circle cx="236" cy="23" r="4"/></svg><div class="modePassLogoWindow" aria-hidden="true"><div class="modePassReel"><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""></div></div><span id="modePassLabel"></span></div></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
+</style><link rel="stylesheet" href="library-pages.css"><link rel="stylesheet" href="profile-avatars.css"><script src="playback-progress.js"></script><script src="library-pages.js"></script><script src="title-search.js"></script><script src="viewing-sync.js"></script><script src="profile-avatars.js"></script><script src="desktop-profiles.js"></script><script src="desktop-viewing-sync.js"></script><script src="film-matching.js"></script></head><body><div id="appReel" hidden aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M31 30 60 91 89 30" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/><path d="M12 24v10m0 11v10m0 11v10m0 11v10m96-73v10m0 11v10m0 11v10m0 11v10" stroke="currentColor" stroke-width="7"/></svg></div><div id="cvTitlebar" hidden><span class="titlebarBrand"><img src="build/logo.svg" alt="">CineVault</span><button data-window="minimize" aria-label="Minimise">−</button><button data-window="maximize" aria-label="Maximise or restore">□</button><button data-window="close" aria-label="Close">×</button></div><aside id="appSidebar" aria-label="CineVault sidebar"><div class="brand"><img src="build/logo.svg" alt="CineVault"><span class="sidebarLabel" aria-hidden="true">CineVault</span></div><button id="sidebarToggle" type="button" aria-controls="nav" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m7-10-3 3 3 3"/></svg><span class="sidebarLabel">Collapse</span></button><nav class="nav" id="nav" aria-label="Main navigation"></nav><div class="sidebarActions"><button type="button" class="sidebarRoulette" onclick="roulette()" aria-label="Film Roulette"><span class="sidebarReel" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="12" cy="24" r="4"/></svg></span><span class="sidebarLabel">Film Roulette</span></button><button id="railKids" class="railAction" type="button" onclick="toggleKidsMode()" aria-label="Kids Mode" title="Kids Mode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 10a7 7 0 0 1 14 0v3a7 7 0 0 1-14 0zM6 9c3 0 5-1 6-4 1 2 3 4 6 4M9.5 15.5c1.3 1.5 3.7 1.5 5 0M9 12h.1m5.9 0h.1"/></svg><span class="sidebarLabel">Kids Mode</span></button></div><div class="bottom">LOCAL CINEMA<br><span class="gold">●</span> <span id="driveAvailability">Local library</span><br><span id="appVersion">Browser 0.11</span></div></aside><main><header><input id="search" aria-label="Search films" placeholder="Search your films…"><input id="tvSearch" type="search" aria-label="Search TV shows and episodes" placeholder="Search TV shows and episodes…" hidden><span class="muted" id="count"></span><button id="kidsExit" type="button" onclick="toggleKidsMode()" hidden>Exit Kids Mode</button></header><div id="content"></div></main><dialog id="cinemaPlayer" style="width:min(1100px,94vw);max-height:94vh;background:#101113;color:#eee;border:1px solid #555;padding:18px"><button style="float:right" onclick="$('cinemaPlayer').close()">✕ Close</button><h2></h2><video controls playsinline style="width:100%;max-height:72vh;background:black"></video><p class="playStatus" role="status"></p></dialog><dialog id="modePass" aria-labelledby="modePassLabel"><div class="modePassCard"><svg class="modePassSparkles" viewBox="0 0 350 230" preserveAspectRatio="none" aria-hidden="true"><path d="M29 35l5 12 12 5-12 5-5 12-5-12-12-5 12-5zm287 131 4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><circle cx="298" cy="34" r="4"/><circle cx="52" cy="197" r="3"/><path d="M85 33l3 8 8 3-8 3-3 8-3-8-8-3 8-3zm171 144 4 8 8 4-8 3-4 9-3-9-9-3 9-4zm61-105 3 7 7 3-7 3-3 7-3-7-7-3 7-3zM30 128l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><circle cx="118" cy="198" r="3"/><circle cx="236" cy="23" r="4"/></svg><div class="modePassLogoWindow" aria-hidden="true"><div class="modePassReel"><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""><img src="build/logo.svg" alt=""></div></div><span id="modePassLabel"></span></div></dialog><dialog id="appPrompt"></dialog><dialog id="driveChangesDialog" aria-labelledby="driveChangesTitle"></dialog><dialog id="modal"><div id="detail"></div><svg class="filmTraceRing" aria-hidden="true"><rect pathLength="100"/></svg></dialog><input type="file" id="videoFile" accept="video/*,.mkv,.avi" hidden><script>
 const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let householdFilmDetails=readProfileStorage(viewerFilmKey(defaultViewer.id));let saved=activeViewer.id===defaultViewer.id?householdFilmDetails:readProfileStorage(viewerFilmKey(activeViewer.id));function state(i){return saved[films[i].path]||{}}function set(i,k,v){
   const film=films[i],entry={...state(i),[k]:v};
   if(k==='watched'){
@@ -3421,6 +3413,77 @@ body[data-theme] :is(.primary, .nav button.active) { background:var(--theme-acce
 body[data-theme] button:hover { border-color:var(--theme-accent); }
 body[data-theme] .tile:hover .poster { outline-color:var(--theme-accent); }
 
+#desktopProfilesDialog {
+  --viewer-gold:#f3cb93;--viewer-muted:#c4bcc7;--viewer-ink:#fbf3eb;
+  width:min(960px,95vw);max-height:90vh;padding:0;overflow:auto;color:var(--viewer-ink);
+  border:1px solid #e6c38b43;border-radius:24px;background:#19151f;
+  box-shadow:0 30px 100px #0009;color-scheme:dark;
+}
+#desktopProfilesDialog[data-launch] { width:100vw;max-width:none;height:100vh;max-height:none;margin:0;border:none;border-radius:0; }
+#desktopProfilesDialog::backdrop { background:#0a0810cf; }
+#desktopProfilesDialog .viewerStage {
+  position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr;min-height:min(580px,84vh);
+  background:radial-gradient(ellipse at center 20%,#2e2533 0%,#201925 48%,#131018 100%);
+}
+#desktopProfilesDialog[data-launch] .viewerStage { min-height:100%; }
+#desktopProfilesDialog .viewerStage::before {
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:radial-gradient(ellipse at 50% -22%,#bd815135,transparent 53%),radial-gradient(ellipse at 90% 99%,#9861a822,transparent 52%);
+  animation:viewerLight 1.25s ease-out both;
+}
+.viewerStageTop { display:flex;align-items:center;justify-content:space-between;gap:16px;padding:clamp(18px,4vw,44px); }
+.viewerBrand { display:inline-flex;align-items:center;gap:10px;color:var(--viewer-gold);font:600 19px system-ui; }
+.viewerBrand img { width:30px;height:30px; }
+#desktopProfilesDialog [data-close] { width:38px;height:38px;min-width:38px;padding:0;border-radius:50%;font-size:22px; }
+.viewerStageBody { width:min(100%,1200px);align-self:center;justify-self:center;padding:6px clamp(16px,3vw,44px) clamp(30px,6vh,68px);text-align:center; }
+#desktopProfilesDialog h2 { color:var(--viewer-ink); }
+.viewerStageBody h2 {
+  margin:0 0 clamp(24px,5vh,48px);font:500 clamp(40px,6vw,76px)/1.02 Georgia,serif;letter-spacing:-.045em;
+  animation:viewerArrive .38s ease-out both;
+}
+.viewerCards { display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(11px,2.5vw,25px); }
+#desktopProfilesDialog .viewerCard {
+  --cv-avatar-size:clamp(76px,9.8vw,130px);
+  display:flex;flex-direction:column;align-items:center;gap:8px;width:calc(var(--cv-avatar-size) + 24px);min-height:calc(var(--cv-avatar-size) + 80px);
+  padding:12px 10px 10px;border-radius:19px;border:1px solid transparent;background:#241d2b91;
+  transition:background .2s,border-color .2s,box-shadow .2s;
+  animation:viewerArrive .43s cubic-bezier(.19,.72,.31,1) both;
+  animation-delay:calc(var(--viewer-order,0) * 35ms + 45ms);
+}
+#desktopProfilesDialog .viewerCard:is(:hover,:focus-visible) { border-color:var(--viewer-gold);background:#3b2e43;box-shadow:0 8px 32px #13101672; }
+#desktopProfilesDialog .viewerCard :is(.cv-avatar,.viewerInitial) { transition:transform .2s;box-shadow:0 8px 18px #0d091060; }
+#desktopProfilesDialog .viewerCard:is(:hover,:focus-visible) :is(.cv-avatar,.viewerInitial) { transform:translateY(-3px); }
+.viewerCardName { max-width:100%;overflow-wrap:anywhere;color:var(--viewer-ink);font:600 17px/1.15 system-ui; }
+.viewerCardKids { color:#d9c4eb;background:#a48ab22f;border:1px solid #d6bae140;border-radius:50px;padding:2px 7px;font:600 11px/1.45 system-ui; }
+.viewerStatus { color:var(--viewer-muted);margin:13px 0; }
+.viewerStatus:empty { display:none; }
+.viewerStageActions { display:flex;justify-content:center;gap:10px;margin-top:clamp(14px,4vh,32px); }
+.viewerStageActions:empty { display:none; }
+#desktopProfilesDialog button:not(.viewerCard):not(.primary):not([data-avatar-id]) { color:var(--viewer-ink);border-color:#bba7bd52;background:#372e3d; }
+#desktopProfilesDialog button:focus-visible { outline:2px solid var(--viewer-gold);outline-offset:3px; }
+.viewerPanel { display:grid;width:min(100%,860px);margin:auto;gap:18px;padding:clamp(18px,4vw,42px);animation:viewerArrive .26s ease-out both; }
+#desktopProfilesDialog[data-launch] .viewerPanel { margin:clamp(8px,6vh,52px) auto; }
+.viewerHeading { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+.viewerHeading h2 { margin:0;font:500 clamp(25px,4vw,38px) Georgia,serif; }
+.viewerList { display:grid;gap:9px; }
+.viewerRow { --cv-avatar-size:42px;display:flex;align-items:center;gap:12px;padding:7px 9px;border:1px solid #d9bad82e;border-radius:12px;background:#241e2a; }
+.viewerRowName { flex:1;min-width:0;overflow-wrap:anywhere; }
+.viewerFormFields { display:flex;align-items:center;gap:18px; }
+.viewerFormPortrait { --cv-avatar-size:78px;display:flex;flex:none; }
+.viewerForm input[name="viewerName"] { display:block;width:min(350px,45vw);max-width:100%;margin:5px 0 7px; }
+.viewerForm [data-kind][hidden],.viewerForm [hidden] { display:none; }
+.viewerAvatarField { margin:0;padding:12px 0 0;min-width:0;border:0;border-top:1px solid #bba7bd52; }
+.viewerAvatarField legend { padding:0 10px 0 0;color:var(--viewer-gold); }
+.viewerCreatureChoices { --cv-avatar-choice-size:clamp(42px,6vw,64px); }
+.viewerAvatarField [data-use-initials] { margin-top:12px; }
+.viewerPanelActions { display:flex;justify-content:flex-end; }
+@keyframes viewerArrive { from { opacity:0;transform:translateY(8px); } to { opacity:1;transform:translateY(0); } }
+@keyframes viewerLight { from { opacity:.22; } to { opacity:1; } }
+@media(prefers-reduced-motion:reduce){
+  #desktopProfilesDialog * ,#desktopProfilesDialog .viewerStage::before { animation:none;transition:none; }
+  #desktopProfilesDialog .viewerCard:is(:hover,:focus-visible) :is(.cv-avatar,.viewerInitial) { transform:none; }
+}
+
 .desktopDialog { width: min(520px, 90vw); padding: 32px; }
 .desktopDialog label { display: block; margin: 20px 0; }
 .desktopDialog progress:not([hidden]) { display: block; width: 100%; margin: 16px 0; }
@@ -3507,7 +3570,7 @@ document.addEventListener('close',event=>{
 },true);
 if (window.desktop) {
   const startupReel=$('appReel');
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  if(!window.desktop.profiles&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     startupReel.hidden=false;
     startupReel.addEventListener('animationend',event=>{
       if(event.target===startupReel)startupReel.hidden=true;

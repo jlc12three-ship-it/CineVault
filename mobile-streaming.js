@@ -67,25 +67,24 @@ function mobileCatalogueIds(key, entries) {
   return ids;
 }
 
-async function readLibraryStateChanges(req) {
+async function readJsonBody(req, byteLimit, label) {
   if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
-    throw new LibraryStateError('Expected JSON library state changes.', 415);
+    throw new LibraryStateError(`Expected JSON ${label}.`, 415);
   }
-  const byteLimit = 256 * 1024;
   if (Number(req.headers['content-length']) > byteLimit) {
-    throw new LibraryStateError('Library state request is too large.', 413);
+    throw new LibraryStateError('Request is too large.', 413);
   }
   const chunks = [];
   let bytes = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > byteLimit) throw new LibraryStateError('Library state request is too large.', 413);
+    if (bytes > byteLimit) throw new LibraryStateError('Request is too large.', 413);
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))?.changes;
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw new LibraryStateError('Invalid library state JSON.');
+    throw new LibraryStateError(`Invalid ${label} JSON.`);
   }
 }
 
@@ -178,19 +177,22 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
 
   async function open(entries) {
     const hasViewingState = options.profiles || options.libraryState;
-    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI] = await Promise.all([
+    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle, creatureImage] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
       hasViewingState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null,
       fs.readFile(path.join(__dirname, 'title-search.js'), 'utf8'),
-      fs.readFile(path.join(__dirname, 'dialogue-search-ui.js'), 'utf8')
+      fs.readFile(path.join(__dirname, 'dialogue-search-ui.js'), 'utf8'),
+      fs.readFile(path.join(__dirname, 'profile-avatars.js')),
+      fs.readFile(path.join(__dirname, 'profile-avatars.css')),
+      fs.readFile(path.join(__dirname, 'profile-creatures.webp'))
     ]);
     const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
-      require('./package.json').version + '"></head>')
+      require('./package.json').version + '"><link rel="stylesheet" href="/profile-avatars.css"></head>')
       .replace('</body>', (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
-        '<script src="/title-search.js"></script><script src="/dialogue-search-ui.js"></script>' +
+        '<script src="/title-search.js"></script><script src="/dialogue-search-ui.js"></script><script src="/profile-avatars.js"></script>' +
         '<script src="/mobile-player-controls.js"></script><script src="/mobile-library.js"></script></body>');
     const servePage = textAsset(page, 'text/html; charset=utf-8');
     const serveClient = textAsset(client, JAVASCRIPT);
@@ -198,6 +200,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const serveViewingSync = viewingSync ? textAsset(viewingSync, JAVASCRIPT) : null;
     const serveTitleSearch = textAsset(titleSearch, JAVASCRIPT);
     const serveDialogueUI = textAsset(dialogueUI, JAVASCRIPT);
+    const serveAvatarScript = textAsset(avatarScript, JAVASCRIPT);
+    const serveAvatarStyle = textAsset(avatarStyle, 'text/css; charset=utf-8');
     let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
@@ -211,7 +215,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' https://image.tmdb.org; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://image.tmdb.org; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
       const host = /^([\d.]+):(\d+)$/.exec(req.headers.host || '');
       if (!privateAddress(req.socket.remoteAddress) || host?.[2] !== String(state.port) ||
           (host[1] !== '127.0.0.1' && !addressesForRequest().includes(host[1]))) {
@@ -254,6 +258,13 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (read && route === '/mobile-library.js') return serveClient(req, res);
       if (read && route === '/title-search.js') return serveTitleSearch(req, res);
       if (read && route === '/dialogue-search-ui.js') return serveDialogueUI(req, res);
+      if (read && route === '/profile-avatars.js') return serveAvatarScript(req, res);
+      if (read && route === '/profile-avatars.css') return serveAvatarStyle(req, res);
+      if (read && route === '/profile-creatures.webp') {
+        res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': creatureImage.length })
+          .end(req.method === 'HEAD' ? undefined : creatureImage);
+        return;
+      }
       if (read && route === '/viewing-sync.js' && serveViewingSync) return serveViewingSync(req, res);
       if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
         res.writeHead(401).end();
@@ -266,6 +277,19 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           return textAsset(JSON.stringify(roster), 'application/json; charset=utf-8')(req, res);
         } catch {
           return res.writeHead(500).end();
+        }
+      }
+      if (route === '/profiles/avatar' && options.profiles) {
+        if (req.method !== 'POST') return res.writeHead(405).end();
+        try {
+          const draft = await readJsonBody(req, 512, 'profile picture');
+          const roster = await options.profiles.setAvatar(draft);
+          return textAsset(JSON.stringify(roster), 'application/json; charset=utf-8')(req, res);
+        } catch (error) {
+          req.resume();
+          const status = error instanceof LibraryStateError ? error.status : 500;
+          return res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
+            .end(status === 500 ? 'Could not save the profile picture.' : error.message);
         }
       }
       const header = req.headers['x-cinevault-profile'];
@@ -289,7 +313,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         const allowed = (kind, id) => Boolean(itemById(id)) || (!profile.kids && kind === 'list' && state.showListKeys.has(id));
         try {
           const store = options.profiles ? await options.profiles.state(profile.id) : options.libraryState;
-          const snapshot = read ? await store.snapshot(allowed) : await store.apply(await readLibraryStateChanges(req), allowed);
+          const snapshot = read ? await store.snapshot(allowed)
+            : await store.apply((await readJsonBody(req, 256 * 1024, 'library state changes'))?.changes, allowed);
           return textAsset(JSON.stringify(snapshot), 'application/json; charset=utf-8')(req, res);
         } catch (error) {
           req.resume();

@@ -310,20 +310,46 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 #player-tracks .track-label{margin:10px 0 6px;color:#dec49c}
 #player-tracks .track-options{display:flex;flex-wrap:wrap;gap:8px}
 #player-tracks button[aria-pressed="true"]{color:#21170d;background:#e9ca96;border-color:#e9ca96}
-#profile-switch{white-space:nowrap;max-width:145px;min-height:44px;overflow:hidden;text-overflow:ellipsis}
+#profile-switch{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;max-width:160px;min-height:44px;overflow:hidden;--cv-avatar-size:1.8rem}
+#profile-switch .profile-switch-name{overflow:hidden;text-overflow:ellipsis}
 #profile-switch[data-kids="true"]{border-color:#7e7863;color:#dfd3a9}
-#profile-picker{width:min(94vw,620px);max-height:91vh;overflow:auto}
-.profile-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:16px 0 12px}
-.profile-choice{display:flex;align-items:center;gap:11px;min-height:65px;text-align:left;overflow-wrap:anywhere}
+#profile-picker{width:min(94vw,780px);max-height:91vh;overflow:auto}
+.profile-list{display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(8px,2vw,18px);margin:16px 0 12px}
+.profile-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;flex:0 1 132px;min-width:0;min-height:125px;padding:13px 8px;text-align:center;overflow-wrap:anywhere;background:#252229;--cv-avatar-size:clamp(3.1rem,6.5vw,5rem)}
+.profile-choice:focus,.profile-choice:hover{border-color:var(--gold);background:#372e2c;transform:translateY(-3px)}
 .profile-choice[aria-pressed="true"]{background:#362c20;border-color:var(--gold)}
-.profile-initial{flex:0 0 36px;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:#4e4030;color:#ffdfab;font-weight:700}
+.profile-initial{flex:none;width:var(--cv-avatar-size,36px);height:var(--cv-avatar-size,36px);display:grid;place-items:center;border-radius:50%;background:#4e4030;color:#ffdfab;font-weight:700}
 .profile-choice[data-kids="true"] .profile-initial{background:#394237;color:#e1eecf}
-.profile-name small{display:block;margin-top:3px;color:var(--muted)}
-#profile-message:empty{display:none}
+.profile-name{font-weight:650;line-height:1.25}
+.profile-name small{display:block;margin-top:4px;color:#c7d9b7;font-size:.72em;font-weight:500}
+#profile-message:empty,#startup-profile-message:empty,#portrait-message:empty{display:none}
+#profile-picker-actions{display:flex;justify-content:center;margin:20px 0 2px}
+body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50% 31%,#3a2a32 0,transparent 65%) no-repeat #111014}
+.choosing-profile header{max-width:none;margin:0;padding:18px clamp(16px,4vw,48px);border:0;background:transparent}
+.choosing-profile .brand{position:static}
+.choosing-profile #connection{display:none}
+.choosing-profile main{max-width:none;margin:0;padding:0 18px 40px}
+.profile-startup{min-height:min(68vh,580px);display:flex;flex-direction:column;align-items:center;justify-content:center;max-width:1080px;margin:auto;padding:clamp(36px,9vh,95px) 0 22px;text-align:center}
+.profile-startup h1{font:700 clamp(2.3rem,6.8vw,4.75rem)/1.04 Georgia,serif;letter-spacing:-.055em;margin:0 0 10px;animation:profile-rise .44s ease-out both}
+.profile-startup .startup-instruction{margin:0 0 14px;animation:profile-rise .44s .07s ease-out both}
+.profile-startup .profile-list{max-width:100%;width:100%;margin-top:16px}
+.profile-startup .profile-choice{flex-basis:clamp(115px,14vw,154px);min-height:156px;padding:16px 10px;border-radius:15px;background:#211f25;animation:profile-rise .44s var(--profile-delay,.1s) ease-out both;--cv-avatar-size:clamp(3.5rem,7.4vw,5.6rem)}
+.profile-startup .profile-choice:focus,.profile-startup .profile-choice:hover{background:#372c2c}
+.profile-startup .profile-choice[data-kids="true"]{border-color:#545745;background:#252721}
+.profile-startup .profile-choice[data-kids="true"]:focus,.profile-startup .profile-choice[data-kids="true"]:hover{border-color:#d9d7ab;background:#36382c}
+#startup-profile-message{min-height:1.55em;margin:12px 0 0}
+@keyframes profile-rise{from{opacity:0;translate:0 10px}to{opacity:1;translate:0 0}}
+@media(min-width:760px){
+  #profile-portrait-list .cv-avatar-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
 @media(max-width:580px){
-  body:not(.tv-layout) #profile-switch{max-width:104px}
+  body:not(.tv-layout) #profile-switch{max-width:104px;--cv-avatar-size:1.4rem}
   body:not(.tv-layout) #connection[data-version]{display:none}
   body:not(.tv-layout) #profile-picker{margin:auto 0 0;width:100%;max-width:none;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+  .profile-startup .profile-choice{flex-basis:min(42%,146px);min-height:136px}
+}
+@media(prefers-reduced-motion:reduce){
+  .profile-choice:focus,.profile-choice:hover{transform:none}
 }
 #player-track-status{margin:4px 0}
 #player-track-status:empty{display:none}
@@ -341,6 +367,12 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <h1>Connect to CineVault</h1>
 <p>On your PC, open Settings → Phone &amp; TV streaming for the pairing code.</p>
 <form id="pair-form"><label for="code">Pairing code</label><div><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required><button class="primary">Connect</button></div><p id="pair-message" role="status"></p></form>
+</section>
+<section id="startup-profiles" class="profile-startup" aria-labelledby="startup-profile-title" hidden>
+<h1 id="startup-profile-title">Who’s watching?</h1>
+<p class="startup-instruction">Choose a profile or open Kids Mode.</p>
+<div id="startup-profile-list" class="profile-list"></div>
+<p id="startup-profile-message" role="status"></p>
 </section>
 <section id="library" class="shell" hidden>
 <nav aria-label="Library"><button data-view="home" aria-pressed="true"><span class="nav-symbol" aria-hidden="true">⌂</span>Home</button><button data-view="movie" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">▷</span>Movies</button><button data-view="tv" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">▣</span>TV Shows</button><button data-view="search" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">⌕</span>Search</button><button data-view="list" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">＋</span>My List</button></nav>
@@ -371,8 +403,15 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 </main>
 <dialog id="profile-picker" aria-labelledby="profile-title">
 <div class="player-head"><h2 id="profile-title">Who’s watching?</h2><button id="profile-close" class="secondary" type="button">Back</button></div>
+<div id="profile-picker-view">
 <div id="profile-list" class="profile-list"></div>
 <p id="profile-message" role="status"></p>
+<div id="profile-picker-actions"><button id="profile-picture" class="secondary" type="button" hidden>Change my profile picture</button></div>
+</div>
+<div id="profile-portraits" hidden>
+<div id="profile-portrait-list" aria-label="Creature pictures"></div>
+<p id="portrait-message" role="status"></p>
+</div>
 </dialog>
 <dialog id="title-details" aria-labelledby="detail-heading">
 <div class="detail-marquee">

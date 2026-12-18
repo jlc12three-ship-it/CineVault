@@ -13,6 +13,8 @@ on:
       - 'index.html'
       - 'desktop-ui.js'
       - 'desktop-profiles.js'
+      - 'profile-avatars.*'
+      - 'profile-creatures.webp'
       - 'household-profiles.js'
       - 'library-pages.*'
       - 'playback-progress.js'

@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.93",
+  "version": "0.24.94",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -31,6 +31,9 @@
       "build/icon.ico",
       "desktop-ui.js",
       "desktop-profiles.js",
+      "profile-avatars.js",
+      "profile-avatars.css",
+      "profile-creatures.webp",
       "desktop-viewing-sync.js",
       "viewing-sync.js",
       "search-index.js",

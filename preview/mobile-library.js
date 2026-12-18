@@ -5,6 +5,9 @@
   const details = $('title-details');
   const profilePicker = $('profile-picker');
   const profileSwitch = $('profile-switch');
+  const startupProfiles = $('startup-profiles');
+  const profilePortraits = $('profile-portraits');
+  const profilePicture = $('profile-picture');
   const shelves = $('home-shelves');
   const wide = window.matchMedia('(min-width: 800px) and (orientation: landscape)');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -145,10 +148,14 @@
   let allGenres = [];
   const defaultProfile = { id: 'default', name: 'Default', kids: false };
   const profilePreference = 'cv-stream-active-profile';
+  const profileHandoffKey = 'cv-stream-profile-handoff';
   let activeProfile = defaultProfile;
   let householdProfiles = [defaultProfile];
   let profileRequest;
-  let profileSelectionRequired = false;
+  let avatarRequest;
+  let selectingProfile = false;
+  let libraryHasLoaded = false;
+  let canEditAvatar = false;
 
   function profileKey(key) {
     return profileStorageKey(key, activeProfile.id);
@@ -1394,8 +1401,9 @@
       }
       if (x > 0) return;
     }
-    const scope = modal || document;
+    const scope = modal || (startupProfiles.hidden ? document : startupProfiles);
     const nodes = [...scope.querySelectorAll('button, input, select, summary')].filter(node => !node.disabled);
+    if (scope === startupProfiles && launchedFromWebos) nodes.push(changeWebosPc);
     if (!nodes.includes(active) || !active.getClientRects().length) {
       const visible = nodes.filter(node => node.getClientRects().length);
       const first = visible.find(node => node.getAttribute('aria-pressed') === 'true') || visible[0];
@@ -1443,69 +1451,109 @@
     try { return recent || localStorage.getItem(profilePreference); } catch { return recent; }
   }
 
-  function chooseProfile(profile) {
-    if (!profileSelectionRequired && profile.id === activeProfile.id && profile.kids === activeProfile.kids && profile.name === activeProfile.name) {
+  function consumeProfileHandoff() {
+    try {
+      const next = sessionStorage.getItem(profileHandoffKey);
+      sessionStorage.removeItem(profileHandoffKey);
+      return next;
+    } catch { return null; }
+  }
+
+  function rememberProfile(profile) {
+    try { localStorage.setItem(profilePreference, profile.id); } catch {}
+    try { sessionStorage.setItem(profilePreference, profile.id); } catch {}
+  }
+
+  function chooseProfile(profile, message = $('profile-message')) {
+    if (startupProfiles.hidden && profile.id === activeProfile.id && profile.kids === activeProfile.kids) {
       profilePicker.close();
       return;
     }
-    let saved = false;
-    try { localStorage.setItem(profilePreference, profile.id); saved = true; } catch {}
-    try { sessionStorage.setItem(profilePreference, profile.id); saved = true; } catch {}
-    if (!saved) {
-      $('profile-message').textContent = 'This browser could not save your profile choice.';
+    try { sessionStorage.setItem(profileHandoffKey, profile.id); }
+    catch {
+      message.textContent = 'This browser could not switch profiles. Reload the page to choose again.';
       return;
     }
-    // A new document keeps in-flight viewing updates and catalogue UI tied to their original profile.
     location.reload();
   }
 
-  function renderProfileChoices(profileToFocus = activeProfile.id) {
-    const options = householdProfiles.map(profile => {
+  function portrait(profile) {
+    const rendered = window.CineVaultAvatars?.render(document, profile.avatarId, profile.name);
+    if (rendered) {
+      rendered.setAttribute('aria-hidden', 'true');
+      return rendered;
+    }
+    const initial = document.createElement('span');
+    initial.className = 'profile-initial';
+    initial.setAttribute('aria-hidden', 'true');
+    initial.textContent = Array.from(profile.name.trim())[0]?.toLocaleUpperCase() || 'C';
+    return initial;
+  }
+
+  function renderProfileChoices(container, profileToFocus, onChoose, currentId) {
+    const options = householdProfiles.map((profile, index) => {
       const button = document.createElement('button');
       button.className = 'secondary profile-choice';
       button.type = 'button';
       button.dataset.profileId = profile.id;
       button.dataset.kids = String(Boolean(profile.kids));
-      button.setAttribute('aria-pressed', String(!profileSelectionRequired && profile.id === activeProfile.id));
-      const initial = document.createElement('span');
-      initial.className = 'profile-initial';
-      initial.setAttribute('aria-hidden', 'true');
-      initial.textContent = Array.from(profile.name.trim())[0]?.toLocaleUpperCase() || 'C';
+      button.style.setProperty('--profile-delay', (0.12 + index * 0.045) + 's');
+      if (currentId) button.setAttribute('aria-pressed', String(profile.id === currentId));
       const name = document.createElement('span');
       name.className = 'profile-name';
       name.textContent = profile.name;
       if (profile.kids) {
         const label = document.createElement('small');
-        label.textContent = 'Kids library';
+        label.textContent = 'Kids Mode';
         name.append(label);
       }
-      button.append(initial, name);
-      button.onclick = () => chooseProfile(profile);
+      button.append(portrait(profile), name);
+      button.onclick = () => onChoose(profile);
       return button;
     });
-    $('profile-list').replaceChildren(...options);
-    $('profile-message').textContent = profileSelectionRequired ? 'Choose an available profile to open the library.' :
-      householdProfiles.length === 1 ? 'Add more profiles in CineVault Settings on your PC.' : '';
-    return options.find(button => button.dataset.profileId === profileToFocus) || options[0] || $('profile-close');
+    container.replaceChildren(...options);
+    return options.find(button => button.dataset.profileId === profileToFocus) || options[0];
   }
 
-  function requireProfileChoice() {
-    profileSelectionRequired = true;
+  function updateProfileButton() {
+    const name = document.createElement('span');
+    name.className = 'profile-switch-name';
+    name.textContent = activeProfile.name;
+    profileSwitch.replaceChildren(portrait(activeProfile), name);
+    profileSwitch.dataset.kids = String(Boolean(activeProfile.kids));
+    profileSwitch.setAttribute('aria-label', 'Switch profile · ' + activeProfile.name);
+  }
+
+  function showProfilePickerView(profileToFocus = activeProfile.id) {
+    $('profile-title').textContent = 'Who’s watching?';
+    $('profile-picker-view').hidden = false;
+    profilePortraits.hidden = true;
+    profilePicture.hidden = !canEditAvatar || !window.CineVaultAvatars?.mountChoices;
+    $('profile-message').textContent = '';
+    return renderProfileChoices($('profile-list'), profileToFocus, chooseProfile, activeProfile.id) || $('profile-close');
+  }
+
+  function showStartupChooser(message = '') {
     $('library').hidden = true;
+    if (profilePicker.open) profilePicker.close();
     $('connection').textContent = 'Choose a profile';
     delete $('connection').dataset.version;
-    profileSwitch.hidden = false;
-    profileSwitch.textContent = 'Profiles';
-    delete profileSwitch.dataset.kids;
-    profileSwitch.setAttribute('aria-label', 'Choose a profile');
-    const choice = renderProfileChoices();
-    if (profilePicker.open) choice.focus({ preventScroll: true });
-    else openDialog(profilePicker, choice, profileSwitch);
+    pair.hidden = true;
+    profileSwitch.hidden = true;
+    layoutSwitch.hidden = true;
+    startupProfiles.hidden = false;
+    document.body.classList.add('choosing-profile');
+    $('startup-profile-message').textContent = message;
+    const choice = renderProfileChoices($('startup-profile-list'), rememberedProfile(), selectStartupProfile);
+    if (document.body.classList.contains('tv-layout')) {
+      document.body.classList.add('using-remote');
+      choice?.focus({ preventScroll: true });
+    }
   }
 
   profileSwitch.onclick = async () => {
     if (details.open || player.open || profilePicker.open) return;
-    openDialog(profilePicker, renderProfileChoices(), profileSwitch);
+    openDialog(profilePicker, showProfilePickerView(), profileSwitch);
     const request = profileRequest = new AbortController();
     try {
       const current = await fetchProfiles(request.signal);
@@ -1514,21 +1562,84 @@
       householdProfiles = current.profiles;
       const currentProfile = householdProfiles.find(profile => profile.id === activeProfile.id);
       if (!currentProfile || currentProfile.kids !== activeProfile.kids) {
-        requireProfileChoice();
+        showStartupChooser('Choose an available profile to open the library.');
         return;
       }
+      activeProfile = currentProfile;
+      updateProfileButton();
+      if (!profilePortraits.hidden) return;
       const selected = document.activeElement.dataset.profileId;
-      const focused = renderProfileChoices(selected);
+      const focused = showProfilePickerView(selected);
       if (selected) focused.focus({ preventScroll: true });
     } catch (error) {
       if (!request.signal.aborted) $('profile-message').textContent = 'Could not refresh profiles. Check the connection to your PC.';
     }
   };
-  $('profile-close').onclick = () => profilePicker.close();
+  $('profile-close').onclick = () => {
+    if (profilePortraits.hidden) profilePicker.close();
+    else {
+      avatarRequest?.abort();
+      showProfilePickerView();
+      profilePicture.focus({ preventScroll: true });
+    }
+  };
   profilePicker.addEventListener('close', () => {
     profileRequest?.abort();
     profileRequest = undefined;
+    avatarRequest?.abort();
+    avatarRequest = undefined;
   });
+
+  function drawPortraitChoices() {
+    const container = $('profile-portrait-list');
+    window.CineVaultAvatars.mountChoices(document, container, activeProfile.avatarId, changePortrait);
+    return container.querySelector('[aria-pressed="true"]') || container.querySelector('button');
+  }
+
+  async function changePortrait(avatarId) {
+    if (avatarRequest || avatarId === activeProfile.avatarId) return;
+    const request = avatarRequest = new AbortController();
+    $('portrait-message').textContent = 'Saving your picture…';
+    const choices = $('profile-portrait-list');
+    choices.setAttribute('aria-busy', 'true');
+    for (const choice of choices.querySelectorAll('button')) choice.disabled = choice.dataset.avatarId !== avatarId;
+    try {
+      const response = await fetch('/profiles/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: activeProfile.id, avatarId }),
+        signal: request.signal
+      });
+      if (!response.ok) throw Error('Could not save your picture. Try again.');
+      const updated = await response.json();
+      if (request.signal.aborted) return;
+      const profile = updated.profiles?.find(item => item.id === activeProfile.id);
+      if (!profile) throw Error('Your profile could not be found.');
+      householdProfiles = updated.profiles;
+      activeProfile = { ...activeProfile, avatarId: profile.avatarId };
+      updateProfileButton();
+      remoteFocus(drawPortraitChoices(), true);
+      $('portrait-message').textContent = 'Profile picture saved.';
+    } catch (error) {
+      if (!request.signal.aborted) {
+        remoteFocus(drawPortraitChoices(), true);
+        $('portrait-message').textContent = error.message;
+      }
+    } finally {
+      if (avatarRequest === request) avatarRequest = undefined;
+      choices.removeAttribute('aria-busy');
+      for (const choice of choices.querySelectorAll('button')) choice.disabled = false;
+    }
+  }
+
+  profilePicture.onclick = () => {
+    profileRequest?.abort();
+    $('profile-title').textContent = 'Choose a creature';
+    $('profile-picker-view').hidden = true;
+    profilePortraits.hidden = false;
+    $('portrait-message').textContent = '';
+    remoteFocus(drawPortraitChoices(), true);
+  };
 
   function startViewingSync() {
     if (typeof createViewingSync !== 'function') return;
@@ -1597,36 +1708,65 @@
     }
     void viewingSync.migrate(entries);
   }
-  window.addEventListener('focus', () => void viewingSync?.refresh());
-  setInterval(() => { if (viewingSync && !document.hidden) void viewingSync.refresh(); }, 8000);
+  window.addEventListener('focus', () => { if (!$('library').hidden) void viewingSync?.refresh(); });
+  setInterval(() => { if (viewingSync && !document.hidden && !$('library').hidden) void viewingSync.refresh(); }, 8000);
 
-  async function loadLibrary() {
-    function requirePairing() {
-      $('connection').textContent = 'Pairing required';
-      pair.hidden = false;
-    }
+  function requirePairing() {
+    startupProfiles.hidden = true;
+    document.body.classList.remove('choosing-profile');
+    $('connection').textContent = 'Pairing required';
+    pair.hidden = false;
+  }
+
+  async function loadLibrary(handoff) {
     const household = await fetchProfiles();
-    if (!household) {
-      requirePairing();
-      return;
-    }
+    if (!household) return requirePairing();
     householdProfiles = household.profiles;
-    const savedProfile = rememberedProfile();
-    const knownProfile = householdProfiles.find(profile => profile.id === savedProfile);
-    if (savedProfile && !knownProfile) {
-      pair.hidden = true;
-      requireProfileChoice();
+    canEditAvatar = household.available;
+    const next = householdProfiles.find(profile => profile.id === handoff);
+    if (next) await selectStartupProfile(next);
+    else showStartupChooser(handoff ? 'Choose an available profile to open the library.' : '');
+  }
+
+  async function selectStartupProfile(profile) {
+    if (selectingProfile) return;
+    const message = $('startup-profile-message');
+    if (libraryHasLoaded) {
+      chooseProfile(profile, message);
       return;
     }
-    activeProfile = knownProfile || householdProfiles.find(profile => profile.id === household.defaultId) || householdProfiles[0];
-    loadProfileState();
-    const response = await fetch('/catalogue', { headers: profileHeaders(activeProfile.id) });
+    selectingProfile = true;
+    $('startup-profile-list').setAttribute('aria-busy', 'true');
+    message.textContent = 'Opening ' + profile.name + '…';
+    try {
+      await loadSelectedProfile(profile);
+    } catch (error) {
+      showStartupChooser(error instanceof TypeError ? 'Could not reach the CineVault PC. Try again.' : error.message);
+    } finally {
+      $('startup-profile-list').removeAttribute('aria-busy');
+      selectingProfile = false;
+    }
+  }
+
+  async function loadSelectedProfile(profile) {
+    const response = await fetch('/catalogue', { headers: profileHeaders(profile.id) });
     if (response.status === 401) {
       requirePairing();
       return;
     }
+    if (response.status === 404) {
+      const roster = await fetchProfiles();
+      if (!roster) return requirePairing();
+      householdProfiles = roster.profiles;
+      canEditAvatar = roster.available;
+      showStartupChooser('Choose an available profile to open the library.');
+      return;
+    }
     if (!response.ok) throw Error('Could not load the library from your PC.');
     catalogue = (await response.json()).sort((a, b) => a.title.localeCompare(b.title));
+    activeProfile = profile;
+    rememberProfile(profile);
+    loadProfileState();
     catalogueById = new Map(catalogue.map(item => [item.id, item]));
     renderedProgress = undefined;
     renderedSaved = undefined;
@@ -1661,15 +1801,16 @@
     $('connection').textContent = 'Connected to your PC' + (version ? ' · v' + version : '');
     if (version) $('connection').dataset.version = 'v' + version;
     pair.hidden = true;
+    startupProfiles.hidden = true;
+    document.body.classList.remove('choosing-profile');
     $('library').hidden = false;
+    libraryHasLoaded = true;
     layoutSwitch.hidden = false;
-    profileSwitch.textContent = activeProfile.name;
-    profileSwitch.dataset.kids = String(Boolean(activeProfile.kids));
-    profileSwitch.setAttribute('aria-label', 'Switch profile · ' + activeProfile.name);
-    profileSwitch.hidden = !household.available;
+    updateProfileButton();
+    profileSwitch.hidden = !canEditAvatar;
     render();
     startViewingSync();
-    if (document.body.classList.contains('tv-layout')) buttons[0].focus({ preventScroll: true });
+    buttons[0].focus({ preventScroll: true });
   }
 
   $('pair-form').onsubmit = async event => {
@@ -1686,6 +1827,7 @@
   };
 
   try {
+    const handoff = consumeProfileHandoff();
     const key = location.hash.slice(1);
     if (key) {
       history.replaceState(null, '', location.pathname + location.search);
@@ -1693,7 +1835,7 @@
         await connect({ 'X-CineVault-Key': key });
       } catch (error) { $('pair-message').textContent = error.message; }
     }
-    await loadLibrary();
+    await loadLibrary(handoff);
   } catch (error) {
     $('connection').textContent = 'Offline';
     $('failure').hidden = false;

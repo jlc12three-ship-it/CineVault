@@ -42,6 +42,10 @@ async function check(directory) {
   });
   context.householdFilmDetails = context.saved;
   const viewer = vm.runInContext(scripts.join('\n') + '\ndesktopViewing', context);
+  const builtInKids = vm.runInContext("displayViewer({ id: 'kids', name: 'Kids', kids: false, avatarId: 'moon-bunny' })", context);
+  assert.equal(builtInKids.kids, true);
+  assert.equal(builtInKids.avatarId, 'moon-bunny');
+  assert.equal(vm.runInContext("viewerFilmKey('kids')", context), 'cv35:viewer:kids');
   await viewer.updateCatalogue();
   viewer.begin(file, undefined, adult.id);
   const onKids = vm.runInContext('switchDesktopViewer', context);

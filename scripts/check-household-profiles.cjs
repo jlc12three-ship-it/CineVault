@@ -6,6 +6,7 @@ const { mock } = require('node:test');
 const { createHouseholdProfiles } = require('../household-profiles');
 const { createLibraryState } = require('../mobile-library-state');
 const { createMobileStreaming, mobileMediaId } = require('../mobile-streaming');
+const avatars = require('../profile-avatars');
 
 async function check() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-profiles-'));
@@ -20,16 +21,37 @@ async function check() {
   const profiles = createHouseholdProfiles(root);
   let server;
   try {
+    assert.equal(avatars.choices.length, 20);
+    assert.equal(new Set(avatars.choices.map(({ id }) => id)).size, 20);
     assert.equal((await (await profiles.state()).snapshot()).progress[familyId].value.position, 133);
-    const [personal, children] = await Promise.all([profiles.save({ name: 'Josh' }), profiles.save({ name: 'Kids', kids: true })]);
+    const [personal] = await Promise.all([
+      profiles.save({ name: 'Josh', avatarId: 'bubble-axolotl' }),
+      profiles.save({ id: 'kids', name: 'Kids', kids: false })
+    ]);
     const personalId = personal.profiles.find(profile => profile.name === 'Josh').id;
-    const kidsId = children.profiles.find(profile => profile.name === 'Kids').id;
-    assert.deepEqual((await createHouseholdProfiles(root).list()).profiles.map(profile => profile.name), ['Default', 'Josh', 'Kids']);
+    const kidsId = 'kids';
+    assert.deepEqual((await createHouseholdProfiles(root).list()).profiles.map(profile => profile.name), ['Default', 'Kids', 'Josh']);
+    assert.equal((await profiles.get(kidsId)).kids, true);
+    assert.equal((await profiles.get(kidsId)).avatarId, 'moon-bunny');
+    assert.equal((await profiles.get(personalId)).avatarId, 'bubble-axolotl');
     assert.deepEqual((await (await profiles.state(personalId)).snapshot()).progress, {});
     await assert.rejects(profiles.state('../other/profile'), { status: 404 });
     await assert.rejects(profiles.save({ name: 'josh' }), { status: 400 });
     await profiles.save({ id: 'default', name: 'Main', kids: true });
     assert.equal((await profiles.get()).kids, false);
+    assert.equal((await profiles.get()).avatarId, 'moss-fox');
+
+    const legacyRoot = path.join(root, 'legacy-household');
+    await fs.mkdir(legacyRoot);
+    const legacyKidsId = '12345678-1234-4123-8123-123456789abc';
+    await fs.writeFile(path.join(legacyRoot, 'household-profiles.json'), JSON.stringify({ version: 1, profiles: [
+      { id: 'default', name: 'Legacy', kids: false }, { id: legacyKidsId, name: 'Juniors', kids: true }
+    ] }));
+    const legacyProfiles = createHouseholdProfiles(legacyRoot);
+    assert.deepEqual((await legacyProfiles.list()).profiles.map(({ id }) => id), ['default', legacyKidsId]);
+    assert.equal((await legacyProfiles.get()).avatarId, 'moss-fox');
+    await legacyProfiles.save({ id: legacyKidsId, name: 'Juniors', kids: false });
+    assert.equal((await legacyProfiles.get('kids')).kids, true);
 
     mock.method(os, 'networkInterfaces', () => ({ lan: [{ family: 'IPv4', internal: false, address: '192.168.1.2' }] }));
     let searchProfile;
@@ -48,7 +70,12 @@ async function check() {
     assert.equal((await get('/catalogue')).status, 401);
     const tv = await get('/tv?launcher=webos');
     assert.equal(tv.status, 200);
-    assert.match(await tv.text(), /cinevault-version/);
+    assert.match(tv.headers.get('content-security-policy'), /style-src 'self' 'unsafe-inline'/);
+    assert.match(await tv.text(), /cinevault-version.*profile-avatars\.css/);
+    assert.equal((await get('/profile-avatars.js')).status, 200);
+    const creatureImage = await get('/profile-creatures.webp');
+    assert.equal(creatureImage.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await creatureImage.arrayBuffer()).subarray(8, 12).toString(), 'WEBP');
     const paired = await get('/connect', { method: 'POST', headers: { 'X-CineVault-Key': pairingKey } });
     const cookie = paired.headers.get('set-cookie').split(';')[0];
     function pairedGet(route, profileId) {
@@ -56,8 +83,16 @@ async function check() {
     }
     const roster = await (await pairedGet('/profiles')).json();
     assert.equal(roster.defaultId, 'default');
-    assert.deepEqual(roster.profiles.map(profile => profile.name), ['Main', 'Josh', 'Kids']);
+    assert.deepEqual(roster.profiles.map(profile => profile.name), ['Main', 'Kids', 'Josh']);
     assert.equal((await get('/profiles', { method: 'POST', headers: { Cookie: cookie } })).status, 405);
+    const setAvatar = (body, extraHeaders = { Cookie: cookie }) => get('/profiles/avatar', {
+      method: 'POST', headers: { ...extraHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    assert.equal((await setAvatar({ id: kidsId, avatarId: 'mushroom-moth' }, {})).status, 401);
+    assert.equal((await setAvatar({ id: kidsId, avatarId: '/tmp/photo.png' })).status, 400);
+    assert.equal((await setAvatar({ id: kidsId, avatarId: 'a'.repeat(600) })).status, 413);
+    const newRoster = await (await setAvatar({ id: kidsId, avatarId: 'mushroom-moth', name: 'Ignore me', kids: false })).json();
+    assert.deepEqual(newRoster.profiles.find(({ id }) => id === kidsId), { id: kidsId, name: 'Kids', kids: true, avatarId: 'mushroom-moth' });
     assert.equal((await pairedGet('/catalogue', 'forged')).status, 404);
     assert.equal((await pairedGet('/catalogue?profile=default', kidsId)).status, 400);
     assert.deepEqual((await (await pairedGet('/catalogue', kidsId)).json()).map(item => item.id), [familyId]);
@@ -87,7 +122,8 @@ async function check() {
     const restarted = createHouseholdProfiles(root);
     assert.deepEqual(await (await restarted.state(personalId)).snapshot(), personalAfter);
     assert.deepEqual(await (await restarted.state(kidsId)).snapshot(), kidsAfter);
-    console.log('Profile checks passed for legacy history, isolated writes, Kids browsing, pairing and restart.');
+    assert.equal((await restarted.get(kidsId)).avatarId, 'mushroom-moth');
+    console.log('Profile checks passed for legacy history, Kids mode, 20 avatars, isolated viewing state and restart.');
   } finally {
     await server?.stop();
     mock.restoreAll();
