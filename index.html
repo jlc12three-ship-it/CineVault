@@ -793,7 +793,7 @@ let heroPath='',rootHandle=null,pending=null,fileHandles=new Map();
 function compareFilms(a,b){let m=md(a),n=md(b),k={ratingHigh:'vote_average',ratingLow:'vote_average',short:'runtime',long:'runtime',old:'release_date',new:'release_date'}[sort];if(!k)return (sort==='za'?-1:1)*a.title.localeCompare(b.title);if(!m[k]&&!n[k])return a.title.localeCompare(b.title);if(!m[k])return 1;if(!n[k])return -1;return (['ratingHigh','long','new'].includes(sort)?-1:1)*(k==='release_date'?m[k].localeCompare(n[k]):m[k]-n[k]);}
 function db(){return new Promise((res,rej)=>{let r=indexedDB.open('CineVaultLibrary',1);r.onupgradeneeded=()=>r.result.createObjectStore('settings');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function dbGet(k){let d=await db();return new Promise((res,rej)=>{let r=d.transaction('settings').objectStore('settings').get(k);r.onsuccess=()=>{res(r.result);d.close()};r.onerror=()=>{rej(r.error);d.close()}})}
-async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=d.transaction('settings','readwrite');t.objectStore('settings').put(v,k);t.oncomplete=()=>{d.close();if(k==='films'){scheduleMobileLibraryRefresh();invalidateSearchIndex();}res()};t.onerror=()=>{d.close();rej(t.error)}})}
+async function dbPut(k,v){let d=await db();return new Promise((res,rej)=>{let t=d.transaction('settings','readwrite');t.objectStore('settings').put(v,k);t.oncomplete=()=>{d.close();if(k==='films'){scheduleMobileLibraryRefresh();invalidateSearchIndex();setTimeout(()=>void desktopViewing?.updateCatalogue(),0);}res()};t.onerror=()=>{d.close();rej(t.error)}})}
 function mobileCatalogEntries(){
   return films.filter(film=>film.libraryKind!=='misc').map(film=>{
     const episode=tvEpisode(film);
@@ -802,6 +802,7 @@ function mobileCatalogEntries(){
     const season=episode?.label||'';
     return {
       path:film.path,
+      viewingIdentity:film.viewingIdentity,
       title:episode?.show||md(film).title||film.title,
       subtitle:episode?[season,episode.title].filter(Boolean).join(' · ')||film.title:String(md(film).release_date||'').slice(0,4),
       kind:episode||film.libraryKind==='tv'?'tv':'movie',
@@ -972,7 +973,7 @@ async function scanDesktopLibrary(startup=false){
   desktopScanActive=true;
   desktopScanStatus('Checking library folders…');
   const found=[],scanned=new Set(),failures=[];
-  let added=[];
+  let added=[],moved=0;
   const normalize=path=>path.replace(/[\\/]+/g,'\\').toLowerCase();
   const owners=new Map();
   let matchingRoots;
@@ -984,6 +985,16 @@ async function scanDesktopLibrary(startup=false){
     return owners.get(path);
   }
   try{
+    if(await recoverDriveMoveState()){
+      const catalogue=await dbGet('films');
+      if(Array.isArray(catalogue)){
+        films.splice(0,films.length,...catalogue);
+        scheduleMobileLibraryRefresh();
+        invalidateSearchIndex();
+        void desktopViewing?.updateCatalogue();
+        render();
+      }
+    }
     matchingRoots=roots.map(root=>({root,prefix:normalize(root.path).replace(/\\$/,'')+'\\'}))
       .sort((a,b)=>b.root.path.length-a.root.path.length);
     const cachedByRoot=new Map(roots.map(root=>[root.path,[]]));
@@ -1006,25 +1017,46 @@ async function scanDesktopLibrary(startup=false){
     const byPath=new Map(found.map(film=>[film.path.toLowerCase(),film]));
     const existing=new Set(films.map(film=>film.path.toLowerCase()));
     added=found.filter(film=>!existing.has(film.path.toLowerCase()));
-    const missing=films.filter(film=>scanned.has(ownerOf(film.path))&&!byPath.has(film.path.toLowerCase()));
+    let missing=films.filter(film=>scanned.has(ownerOf(film.path))&&!byPath.has(film.path.toLowerCase()));
+    const displaced=new Map(films.flatMap(film=>{
+      const current=byPath.get(film.path.toLowerCase());
+      return current&&driveFingerprint(film)&&driveFingerprint(current)&&film.contentFingerprint!==current.contentFingerprint
+        ? [[film,current]]:[];
+    }));
     let refreshed=0;
     const updated=films.map(film=>{
       const latest=byPath.get(film.path.toLowerCase());
       if(!latest||(film.fileSignature===latest.fileSignature&&film.libraryKind===latest.libraryKind&&
-        film.libraryRoot===latest.libraryRoot&&JSON.stringify(film.localEvidence)===JSON.stringify(latest.localEvidence)))return film;
+        film.libraryRoot===latest.libraryRoot&&film.contentFingerprint===latest.contentFingerprint&&
+        film.fingerprintStamp===latest.fingerprintStamp&&JSON.stringify(film.localEvidence)===JSON.stringify(latest.localEvidence)))return film;
       refreshed++;
       return {...film,fileSignature:latest.fileSignature,localEvidence:latest.localEvidence,
-        libraryRoot:latest.libraryRoot,libraryKind:latest.libraryKind};
+        libraryRoot:latest.libraryRoot,libraryKind:latest.libraryKind,
+        contentFingerprint:latest.contentFingerprint,fingerprintStamp:latest.fingerprintStamp};
     });
-    if(refreshed){
-      await dbPut('films',updated);
-      films.splice(0,films.length,...updated);
+    const moves=scanned.size===roots.length
+      ? await validateSelectedMoves(automaticDriveMoves(added,missing,displaced,found)) : new Map();
+    if(JSON.stringify(assignedLibraryRoots())!==rootSnapshot)return;
+    if(refreshed||moves.size){
+      const next=moves.size?await protectRelocatedViewingIdentities([
+        ...updated.map(film=>moves.get(film.path)||film),
+        ...[...displaced].filter(([film])=>moves.has(film.path)).map(([,replacement])=>replacement)
+      ]):updated;
+      await saveDriveMoves(next,moves);
+      films.splice(0,films.length,...next);
+      if(moves.size){
+        const targets=new Set([...moves.values()].map(film=>film.path));
+        added=added.filter(film=>!targets.has(film.path));
+        missing=missing.filter(film=>!moves.has(film.path));
+        moved=moves.size;
+        void desktopViewing?.updateCatalogue();
+      }
       render();
     }
     driveChanges=added.length||missing.length?{rootSnapshot,added,missing,autoPrompt:true}:null;
-    const summary=driveChanges?[added.length+' new',missing.length+' missing'].join(' · '):
-      refreshed?refreshed+' records refreshed.':'Scanned folders are up to date.';
-    desktopScanStatus([summary,...failures].join(' | '));
+    const summary=driveChanges?added.length+' new · '+missing.length+' missing':
+      moved?'':refreshed?refreshed+' records refreshed.':'Scanned folders are up to date.';
+    desktopScanStatus([moved?moved+' moved or renamed · Saved details kept':'',summary,...failures].filter(Boolean).join(' | '));
   }catch(error){
     desktopScanStatus(error.message);
     return;
@@ -1040,47 +1072,126 @@ async function scanDesktopLibrary(startup=false){
   }
   scheduleIntel();
 }
-function driveMoveCandidates(added,missing){
-  const bySignature=new Map();
-  for(const film of added){
-    if(!film.fileSignature||[saved,meta,queue].some(store=>Object.hasOwn(store,film.path)))continue;
-    const entries=bySignature.get(film.fileSignature)||[];
-    entries.push(film);
-    bySignature.set(film.fileSignature,entries);
+const driveFingerprintPattern=/^media-v1:[a-f0-9]{64}$/;
+function driveFileGroups(entries,keyFor){
+  const groups=new Map();
+  for(const film of entries){
+    const key=keyFor(film);
+    if(!key)continue;
+    const group=groups.get(key)||[];
+    group.push(film);
+    groups.set(key,group);
   }
-  return missing.flatMap(film=>{
-    const options=bySignature.get(film.fileSignature);
-    return options?.length?[{film,options}]:[];
+  return groups;
+}
+function driveFingerprint(film){
+  return driveFingerprintPattern.test(film.contentFingerprint)?film.contentFingerprint:'';
+}
+function driveMoveTargets(added){
+  const occupied=new Set([...Object.keys(saved),...Object.keys(meta),...Object.keys(queue),...Object.values(custom).flat()]
+    .map(path=>path.toLowerCase()));
+  return added.filter(film=>!occupied.has(film.path.toLowerCase()));
+}
+function sameDriveMediaKind(source,target){
+  if((source.libraryKind||'movie')!==(target.libraryKind||'movie'))return false;
+  const from=tvEpisode(source),to=tvEpisode(target);
+  return !from&&!to||from?.key===to?.key&&from?.season===to?.season&&from?.episode===to?.episode&&from?.lastEpisode===to?.lastEpisode;
+}
+function automaticDriveMoves(added,missing,displaced,found){
+  const prior=driveFileGroups(films,driveFingerprint);
+  const current=driveFileGroups(found,driveFingerprint);
+  const eligible=new Set(driveMoveTargets(added));
+  const possibleDuplicate=new Set([...films,...found].filter(film=>!driveFingerprint(film))
+    .map(film=>film.fileSignature?.split(':')[0]).filter(Boolean));
+  return [...missing,...displaced.keys()].flatMap(film=>{
+    const key=driveFingerprint(film),group=current.get(key);
+    if(!key||prior.get(key)?.length!==1||group?.length!==1||possibleDuplicate.has(film.fileSignature?.split(':')[0]))return [];
+    const target=group[0];
+    return eligible.has(target)&&sameDriveMediaKind(film,target)?[[film,target,displaced.get(film)]]:[];
   });
+}
+function driveMoveCandidates(added,missing){
+  const targets=driveMoveTargets(added);
+  const byFingerprint=driveFileGroups(targets,driveFingerprint);
+  const bySignature=driveFileGroups(targets,film=>film.fileSignature);
+  return missing.flatMap(film=>{
+    const key=driveFingerprint(film);
+    const matches=byFingerprint.get(key)||[];
+    const older=(bySignature.get(film.fileSignature)||[]).filter(target=>!key||!driveFingerprint(target));
+    const options=[...new Set([...matches,...older])].filter(target=>sameDriveMediaKind(film,target));
+    return options.length?[{film,options}]:[];
+  });
+}
+async function validateSelectedMoves(pairs){
+  const moves=new Map();
+  if(!pairs.length||!window.desktop?.validateDriveMoves)return moves;
+  for(let start=0;start<pairs.length;start+=64){
+    const batch=pairs.slice(start,start+64);
+    const verified=await window.desktop.validateDriveMoves(batch.map(([from,to,replacement])=>({
+      from:from.path,to:to.path,stamp:to.fingerprintStamp,replacementStamp:replacement?.fingerprintStamp
+    })));
+    batch.forEach(([from,to],i)=>{
+      if(verified[i])moves.set(from.path,{...to,viewingIdentity:from.viewingIdentity||from.path});
+    });
+  }
+  return moves;
+}
+async function protectRelocatedViewingIdentities(catalogue){
+  const reserved=new Set(await dbGet('reservedDriveViewingPaths')||[]);
+  for(const film of catalogue){
+    if(typeof film.viewingIdentity==='string'&&film.viewingIdentity)reserved.add(film.viewingIdentity.toLowerCase());
+  }
+  return catalogue.map(film=>!film.viewingIdentity&&reserved.has(film.path.toLowerCase())
+    ? {...film,viewingIdentity:'replacement:'+crypto.randomUUID()}:film);
 }
 async function saveDriveMoves(next,moves){
   if(!moves.size){await dbPut('films',next);return;}
-  const stores=[['cv35',saved],['cv35meta',meta],['cv35queue',queue]];
-  const changed=[];
-  const movedCollections=Object.fromEntries(Object.entries(custom).map(([name,paths])=>
-    [name,[...new Set(paths.map(path=>moves.get(path)||path))]]));
+  const paths=[...moves].map(([from,to])=>[from,to.path]);
+  const reserved=new Set(await dbGet('reservedDriveViewingPaths')||[]);
+  for(const [from] of paths)reserved.add(from.toLowerCase());
+  const database=await db();
   try{
-    for(const [key,store] of stores){
-      const additions=Object.fromEntries([...moves].filter(([from])=>Object.hasOwn(store,from))
-        .map(([from,to])=>[to,store[from]]));
-      if(!Object.keys(additions).length)continue;
-      const previous=localStorage.getItem(key);
-      localStorage.setItem(key,JSON.stringify({...store,...additions}));
-      changed.push({key,previous,store,additions});
+    // The journal and catalogue commit together. Restarting can complete a partially applied move.
+    await new Promise((resolve,reject)=>{
+      const transaction=database.transaction('settings','readwrite');
+      const store=transaction.objectStore('settings');
+      store.put(next,'films');
+      store.put(paths,'pendingDriveMoves');
+      store.put([...reserved],'reservedDriveViewingPaths');
+      transaction.oncomplete=resolve;
+      transaction.onabort=()=>reject(transaction.error||Error('Could not save library moves.'));
+    });
+  }finally{database.close();}
+  await recoverDriveMoveState();
+  scheduleMobileLibraryRefresh();
+  invalidateSearchIndex();
+}
+async function recoverDriveMoveState(){
+  const pendingMoves=await dbGet('pendingDriveMoves');
+  if(!pendingMoves?.length)return false;
+  const moves=new Map(pendingMoves);
+  function moveState(key,store){
+    if(!pendingMoves.some(([from])=>Object.hasOwn(store,from)))return store;
+    const next={...store};
+    for(const [from,to] of moves){
+      if(!Object.hasOwn(next,from))continue;
+      if(!Object.hasOwn(next,to))next[to]=next[from];
+      delete next[from];
     }
-    const previous=localStorage.getItem('cvCollections');
-    localStorage.setItem('cvCollections',JSON.stringify(movedCollections));
-    changed.push({key:'cvCollections',previous});
-    await dbPut('films',next);
-  }catch(error){
-    for(const {key,previous} of changed.reverse()){
-      if(previous===null)localStorage.removeItem(key);
-      else localStorage.setItem(key,previous);
-    }
-    throw error;
+    localStorage.setItem(key,JSON.stringify(next));
+    return next;
   }
-  for(const {store,additions} of changed)if(store)Object.assign(store,additions);
-  custom=movedCollections;
+  saved=moveState('cv35',saved);
+  meta=moveState('cv35meta',meta);
+  queue=moveState('cv35queue',queue);
+  if(Object.values(custom).some(paths=>paths.some(path=>moves.has(path)))){
+    const next=Object.fromEntries(Object.entries(custom).map(([name,paths])=>
+      [name,[...new Set(paths.map(path=>moves.get(path)||path))]]));
+    localStorage.setItem('cvCollections',JSON.stringify(next));
+    custom=next;
+  }
+  await dbPut('pendingDriveMoves',null);
+  return true;
 }
 function showDriveChanges(automatic=false){
   const changes=driveChanges,dialog=$('driveChangesDialog');
@@ -1091,10 +1202,10 @@ function showDriveChanges(automatic=false){
   const links=candidates.map(({film,options},index)=>`<label>${esc(film.path)}
     <select data-drive-move="${index}">
       <option value="">Keep as separate files</option>
-      ${options.map((candidate,i)=>`<option value="${i}">${esc(candidate.path)}</option>`).join('')}
+      ${options.map((candidate,i)=>`<option value="${i}">${esc(candidate.path)}${!driveFingerprint(film)||!driveFingerprint(candidate)?' · Check this file':''}</option>`).join('')}
     </select></label>`).join('');
   dialog.innerHTML=`<form method="dialog"><button class="dialogExit" value="later" aria-label="Close">✕</button><h2 id="driveChangesTitle">Film folder changes</h2>${group('new files',changes.added)}${group('missing files',changes.missing)}
-    ${links?`<h3>Possible moves or renames</h3><p>Select a new path to carry over the saved match, artwork, and viewing history.</p>${links}`:''}
+    ${links?`<h3>Possible moves or renames</h3><p>Confirm that the new path contains the same video to carry over its match, artwork, and viewing history.</p>${links}`:''}
     ${changes.added.length?`<p>Adding films takes a little while. CineVault will match them and update the AI search index in the background. Anything that needs your input will appear in <strong>Settings → Review matches</strong>.</p>`:''}
     ${changes.missing.length?`<label class="driveKeep"><input id="removeDriveMissing" type="checkbox"> Remove missing entries from the library</label>`:''}
     <div class="settingsActions"><button value="later">Not now</button><button type="button" class="primary" id="applyDriveChanges">Apply changes</button></div></form>`;
@@ -1104,7 +1215,7 @@ function showDriveChanges(automatic=false){
 async function commitDriveChanges(changes,candidates){
   if(driveChanges!==changes||desktopScanActive||JSON.stringify(assignedLibraryRoots())!==changes.rootSnapshot)return;
   const dialog=$('driveChangesDialog');
-  const moves=new Map(),destinations=new Map();
+  const pairs=[],destinations=new Set();
   for(const input of dialog.querySelectorAll('[data-drive-move]')){
     if(input.value==='')continue;
     const {film,options}=candidates[Number(input.dataset.driveMove)];
@@ -1113,24 +1224,32 @@ async function commitDriveChanges(changes,candidates){
       notify('Choose a different destination for each moved film.');
       return;
     }
-    destinations.set(destination.path,destination);
-    moves.set(film.path,destination.path);
+    destinations.add(destination.path);
+    pairs.push([film,destination]);
   }
   const remove=Boolean($('removeDriveMissing')?.checked);
-  const paths=new Set(remove?changes.missing.map(film=>film.path.toLowerCase()):[]);
-  const existing=new Set(films.map(film=>film.path.toLowerCase()));
-  const next=films.flatMap(film=>moves.has(film.path)?[destinations.get(moves.get(film.path))]:
-    paths.has(film.path.toLowerCase())?[]:[film]);
-  next.push(...changes.added.filter(film=>!destinations.has(film.path)&&!existing.has(film.path.toLowerCase())));
   desktopScanActive=true;
   $('applyDriveChanges').disabled=true;
   try{
+    if((await dbGet('pendingDriveMoves'))?.length)throw Error('Scan the library again to finish saving the previous moves.');
+    const moves=await validateSelectedMoves(pairs);
+    if(moves.size!==pairs.length||JSON.stringify(assignedLibraryRoots())!==changes.rootSnapshot){
+      throw Error('One of the selected video paths changed. Scan your library again before applying moves.');
+    }
+    const paths=new Set(remove?changes.missing.map(film=>film.path.toLowerCase()):[]);
+    const existing=new Set(films.map(film=>film.path.toLowerCase()));
+    const next=await protectRelocatedViewingIdentities([
+      ...films.flatMap(film=>moves.has(film.path)?[moves.get(film.path)]:paths.has(film.path.toLowerCase())?[]:[film]),
+      ...changes.added.filter(film=>!destinations.has(film.path)&&!existing.has(film.path.toLowerCase()))
+    ]);
     await saveDriveMoves(next,moves);
     films.splice(0,films.length,...next);
     driveChanges=null;
     $('driveChangesDialog').close();
     render();
-    desktopScanStatus(changes.added.length?'New films added. Matching and indexing run in the background.':'Drive changes reviewed.');
+    void desktopViewing?.updateCatalogue();
+    desktopScanStatus(moves.size?moves.size+' moved or renamed · Saved details kept':
+      changes.added.length?'New films added. Matching and indexing run in the background.':'Drive changes reviewed.');
   }catch(error){
     const message=document.createElement('p');
     message.setAttribute('role','alert');
@@ -1228,12 +1347,12 @@ function refreshContinueWatching(){
   refreshPlaybackPreviews();
 }
 const pendingPreviews=new WeakMap();
-function refreshPlaybackPreviews(onlyFile){
+function refreshPlaybackPreviews(onlyIdentity){
   if(!window.desktop?.playbackPreview)return;
   for(const picture of document.querySelectorAll('#continueWatching [data-preview-index]')){
     const film=films[Number(picture.dataset.previewIndex)];
-    if(!film||(onlyFile&&film.path!==onlyFile))continue;
-    const request=window.desktop.playbackPreview(film.path);
+    if(!film||(onlyIdentity&&(film.viewingIdentity||film.path)!==onlyIdentity))continue;
+    const request=window.desktop.playbackPreview(film.path,film.viewingIdentity);
     pendingPreviews.set(picture,request);
     void request.then(frame=>{
       if(!frame||!picture.isConnected||pendingPreviews.get(picture)!==request)return;
@@ -1256,19 +1375,20 @@ function removePlaybackProgress(i, useCurrentSession=false){
   if(selected===i&&$('modal').open)openFilm(i);
 }
 window.desktop?.onPlaybackProgress?.(progress=>{
-  const i=films.findIndex(film=>film.path===progress.path);
+  const i=films.findIndex(film=>(film.viewingIdentity||film.path)===(progress.viewingIdentity||progress.path));
   if(i<0)return;
   const {position,duration,complete,final}=progress;
+  const film=films[i],file=film.path;
   if(complete){
     const entry=state(i);
-    const film=films[i],movie=film.libraryKind!=='tv'&&!tvEpisode(film);
-    if(movie&&entry.watchlistAt)desktopViewing?.removeFromList(progress.path);
-    saved[progress.path]={...entry,watched:true,watchedAt:entry.watchedAt||Date.now(),progress:null,
+    const movie=film.libraryKind!=='tv'&&!tvEpisode(film);
+    if(movie&&entry.watchlistAt)desktopViewing?.removeFromList(file,progress.viewingIdentity);
+    saved[file]={...entry,watched:true,watchedAt:entry.watchedAt||Date.now(),progress:null,
       ...(movie?{watchlistAt:null,upNext:false}:{})};
   }else if(Number.isFinite(position)&&position>=15){
-    saved[progress.path]={...state(i),progress:{position,duration,updatedAt:Date.now()}};
+    saved[file]={...state(i),progress:{position,duration,updatedAt:Date.now()}};
   }else return;
-  desktopViewing?.progress(progress.path,complete?null:{position,duration:Number.isFinite(duration)?duration:0},{final});
+  desktopViewing?.progress(file,complete?null:{position,duration:Number.isFinite(duration)?duration:0},{final,identity:progress.viewingIdentity});
   try{localStorage.setItem('cv35',JSON.stringify(saved));}catch{}
   if(complete){
     updateStateUI(i);
@@ -1321,12 +1441,13 @@ async function launchCinema(film,position,scene=false){
   cinemaLaunchPending=true;
   try{
     const episode=tvEpisode(film);
-    desktopViewing?.begin(film.path);
+    desktopViewing?.begin(film.path,film.viewingIdentity);
     return await window.desktop.play(film.path,position,{
       title:episode?episode.show:titleOf(film),
       logo:playbackLogo(film,episode),
       kids:kidsMode,
       scene,
+      viewingIdentity:film.viewingIdentity,
       movie:!episode&&film.libraryKind!=='misc'
     });
   }finally{

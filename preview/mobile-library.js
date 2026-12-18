@@ -6,8 +6,7 @@
   const shelves = $('home-shelves');
   const wide = window.matchMedia('(min-width: 800px) and (orientation: landscape)');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const modalFocus = new WeakMap();
-  const catalogueReturn = new WeakMap();
+  const modalReturn = new WeakMap();
   for (const dialog of [details, player]) {
     if (typeof dialog.showModal !== 'function') {
       dialog.dataset.fallback = '';
@@ -23,29 +22,65 @@
     dialog.addEventListener('close', () => {
       if (!details.open && !player.open) {
         $('library').removeAttribute('inert');
-        const anchor = catalogueReturn.get(dialog);
-        if (anchor && !grid.hidden && resultItems[anchor.position]?.id === anchor.id) {
-          const top = grid.getBoundingClientRect().top + window.scrollY;
-          window.scrollTo(0, top + Math.floor(anchor.position / resultColumns) * resultRowHeight - anchor.offset);
-          updateCatalogueWindow(anchor.position)?.focus({ preventScroll: true });
-        } else modalFocus.get(dialog)?.focus({ preventScroll: true });
+        restoreOpener(modalReturn.get(dialog));
       }
     });
   }
 
-  function openDialog(dialog, focus, origin = document.activeElement) {
-    modalFocus.set(dialog, origin);
-    catalogueReturn.delete(dialog);
-    if (grid.contains(origin) && origin.dataset.gridPosition !== undefined) {
-      catalogueReturn.set(dialog, {
-        id: origin.dataset.titleId,
-        position: Number(origin.dataset.gridPosition),
-        offset: origin.offsetTop + grid.getBoundingClientRect().top
-      });
+  function captureOpener(node) {
+    const row = node.closest('.shelf .grid');
+    return {
+      node, view, id: node.dataset.titleId,
+      gridPosition: grid.contains(node) ? Number(node.dataset.gridPosition) : undefined,
+      top: node.getBoundingClientRect().top,
+      scrollTop: window.scrollY,
+      rail: row?.closest('.shelf')?.dataset.shelf,
+      railLeft: row?.scrollLeft,
+      heroAction: node.dataset.heroAction
+    };
+  }
+
+  function restoreOpener(anchor) {
+    if (!anchor || anchor.view !== view) return;
+    let node = anchor.node;
+    if (Number.isInteger(anchor.gridPosition) && !grid.hidden) {
+      const listingRemoved = view === 'list' && !savedTitles[anchor.id] &&
+        !savedTitles['show:' + (catalogueById.get(anchor.id)?.showKey || anchor.id)];
+      if (listingRemoved) render();
+      let position = resultItems.findIndex(item => item.id === anchor.id);
+      if (position < 0 && resultItems.length) position = Math.min(anchor.gridPosition, resultItems.length - 1);
+      if (position >= 0) {
+        if (position >= limit) {
+          limit = Math.ceil((position + 1) / 36) * 36;
+          render(true);
+        }
+        const top = grid.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo(0, top + Math.floor(position / resultColumns) * resultRowHeight - anchor.top);
+        node = updateCatalogueWindow(position);
+      } else node = null;
+    } else {
+      window.scrollTo(0, anchor.scrollTop);
+      if (anchor.rail) {
+        const section = [...document.querySelectorAll('.shelf')].find(shelf => shelf.dataset.shelf === anchor.rail);
+        const row = section?.querySelector('.grid');
+        if (row) {
+          row.scrollLeft = anchor.railLeft;
+          node = [...row.children].find(card => card.dataset.titleId === anchor.id);
+        }
+      } else if (anchor.heroAction && !node.isConnected) {
+        node = [...heroStage.querySelectorAll('.current button')].find(button => button.dataset.heroAction === anchor.heroAction);
+      }
     }
+    if (!node?.isConnected || !node.getClientRects().length) node = buttons.find(button => button.dataset.view === view);
+    node?.focus({ preventScroll: true });
+  }
+
+  function openDialog(dialog, focus, origin = document.activeElement) {
+    modalReturn.set(dialog, origin instanceof HTMLElement ? captureOpener(origin) : origin);
     dialog.showModal();
     $('library').setAttribute('inert', '');
-    focus.focus();
+    dialog.scrollTop = 0;
+    focus.focus({ preventScroll: true });
     scheduleFeature();
   }
   const video = player.querySelector('video');
@@ -126,8 +161,22 @@
 
   function showPlayerStatus(text) {
     const status = $('player-status');
-    status.textContent = text;
+    if (status.textContent !== text) status.textContent = text;
     status.hidden = !text;
+  }
+
+  const retryPlayback = $('retry-playback');
+  const compatiblePlayback = $('compatible-playback');
+  const playbackMode = $('player-stream-mode');
+
+  function showPlaybackMode(mode) {
+    playbackMode.textContent = {
+      direct: 'Original video', remux: 'Original video · Wi-Fi stream',
+      audio: 'Original video · Compatible audio', transcode: 'Compatibility mode'
+    }[mode] || '';
+    playbackMode.hidden = !playbackMode.textContent;
+    compatiblePlayback.hidden = !mode || mode === 'transcode';
+    if (compatiblePlayback.hidden && document.activeElement === compatiblePlayback) $('toggle-play').focus({ preventScroll: true });
   }
 
   let playback;
@@ -252,9 +301,9 @@
   }
   function setProgress(session, finished = false, replace = false) {
     const { id } = session.item;
-    const position = Math.floor(video.currentTime);
-    if (!finished && (session.resume || !Number.isFinite(position) || position < 15)) return;
-    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const position = Math.floor(session.resume ? session.lastPlaybackPosition : video.currentTime);
+    if (!finished && (!Number.isFinite(position) || position < 15)) return;
+    const duration = Number.isFinite(video.duration) ? video.duration : session.playbackDuration || 0;
     const value = finished ? null : { position, duration };
     if (finished) delete progressRecords[id];
     else progressRecords[id] = { ...value, updated: Date.now() };
@@ -268,15 +317,15 @@
   }
   function restoreProgress() {
     const session = playback;
-    if (!session?.resume) return;
+    if (!session?.resume || !session.source?.canRestore()) return;
     for (let index = 0; index < video.seekable.length; index++) {
       if (session.resume >= video.seekable.start(index) && session.resume < video.seekable.end(index)) {
-        video.currentTime = session.resume;
+        try { video.currentTime = session.resume; } catch { return; }
         session.resume = 0;
         showPlayerStatus('');
         if (session.waitForSeek) {
           session.waitForSeek = false;
-          if (session.wantsPlayback) void Promise.resolve(video.play()).catch(() => {});
+          session.source?.playWhenReady();
         }
         return;
       }
@@ -302,19 +351,16 @@
     if (playback?.completed && !video.ended) playback.completed = false;
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelEpisodeCountdown(); });
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', event => {
     cancelEpisodeCountdown();
     if (!playback) return;
     if (!playback.completed && !video.ended) setProgress(playback);
-    release(playback);
+    if (event.persisted) playback.source?.suspend();
+    else playback.source?.stop();
   });
-  function release(session) {
-    const { hls, token } = session;
-    session.hls = null;
-    session.token = null;
-    hls?.destroy();
-    stopStream(token);
-  }
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && playback && !playback.completed) void playback.source?.retry();
+  });
   function stopStream(token) {
     if (token) void fetch('/hls/' + token + '/status', { method: 'DELETE', keepalive: true }).catch(() => {});
   }
@@ -324,11 +370,7 @@
     if (!session.completed && !video.ended) setProgress(session);
     playback = undefined;
     session.abort.abort();
-    video.pause();
-    video.onerror = null;
-    video.removeAttribute('src');
-    video.load();
-    release(session);
+    session.source?.stop();
   }
   player.addEventListener('close', () => {
     cancelEpisodeCountdown();
@@ -339,127 +381,62 @@
   function play(item, resume = true, { advance = false, origin, startAt } = {}) {
     if (player.open && !advance) return;
     if (advance) stopPlaybackSession();
+    const position = startAt ?? (resume ? progressRecords[item.id]?.position || 0 : 0);
     const session = {
-      item, abort: new AbortController(), attempt: 0,
+      item, abort: new AbortController(),
       nextEpisode: nextEpisode(item),
       wantsPlayback: true,
-      resume: startAt ?? (resume ? progressRecords[item.id]?.position || 0 : 0),
+      resume: position,
       fromDialogue: startAt !== undefined,
-      waitForSeek: startAt > 0,
+      waitForSeek: position > 0,
       lastSaved: Date.now(),
       sync: viewingSync ? { action: viewingActionId(), baseRevision: viewingSync.revision('progress', item.id) } : undefined
     };
     if (!resume) setProgress(session, true, true);
     playback = session;
-    const { signal } = session.abort;
-    function current() { return player.open && playback === session && !signal.aborted; }
-    function playWhenReady() {
-      if (session.wantsPlayback && !session.waitForSeek) void Promise.resolve(video.play()).catch(() => {});
-    }
-
-    async function prepare(preference) {
-      if (!current()) return;
-      const attempt = ++session.attempt;
-      const isActive = () => current() && session.attempt === attempt;
-      let fastStream = false;
-      function streamError(message = 'The stream stopped. Close the player and open this title again.') {
-        if (!isActive()) return;
-        if (fastStream) {
-          session.resume = session.resume || (video.currentTime >= 1 ? video.currentTime : 0);
-          void prepare('compatibility');
-        } else {
-          showPlayerStatus(message);
-        }
+    const current = () => player.open && playback === session && !session.abort.signal.aborted;
+    const source = session.source = createMobilePlaybackSource(video, session, {
+      current, loadHls, stopStream,
+      mode: showPlaybackMode,
+      status(message, canRetry = false) {
+        showPlayerStatus(message);
+        const focused = retryPlayback === document.activeElement;
+        retryPlayback.hidden = !canRetry;
+        if (canRetry && document.body.classList.contains('using-remote') &&
+            [document.body, $('toggle-play')].includes(document.activeElement)) retryPlayback.focus();
+        else if (!canRetry && focused) $('toggle-play').focus({ preventScroll: true });
       }
-      video.onerror = null;
-      release(session);
-      showPlayerStatus(preference === 'compatibility' ? 'Preparing a compatible stream…' : 'Preparing this video on your PC…');
-      video.removeAttribute('src');
-      video.load();
-      try {
-        const headers = { 'X-CineVault-Playback': preference };
-        if (session.audioId !== undefined) headers['X-CineVault-Audio'] = String(session.audioId);
-        const response = await fetch('/convert/' + item.id, {
-          method: 'POST', headers
-        });
-        if (!response.ok) throw Error('The PC could not open this video. Check that its drive is connected.');
-        const { token, mode } = await response.json();
-        if (!isActive()) return stopStream(token);
-        if (mode === 'direct') {
-          video.onerror = () => {
-            if (!isActive()) return;
-            session.resume = session.resume || (video.currentTime >= 1 ? video.currentTime : 0);
-            void prepare('hls');
-          };
-          showPlayerStatus('');
-          video.src = '/stream/' + item.id;
-          playWhenReady();
-          return;
-        }
-        session.token = token;
-        fastStream = mode === 'remux' || mode === 'audio';
-        video.onerror = () => streamError();
-        const url = '/hls/' + token + '/';
-        const deadline = Date.now() + (fastStream ? 15_000 : 120_000);
-        while (isActive() && Date.now() < deadline) {
-          const status = await fetch(url + 'status', { signal });
-          if (!isActive()) return;
-          if (status.status === 204) {
-            const manifest = url + 'index.m3u8';
-            if (video.canPlayType('application/vnd.apple.mpegurl')) {
-              video.src = manifest;
-              playWhenReady();
-            } else {
-              const Hls = await loadHls();
-              if (!isActive()) return;
-              if (!Hls?.isSupported()) throw Error('This device could not play the converted stream.');
-              const hls = session.hls = new Hls({ enableWorker: false, startPosition: 0 });
-              hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                if (isActive()) playWhenReady();
-              });
-              hls.on(Hls.Events.ERROR, (_event, details) => {
-                if (details.fatal) streamError();
-              });
-              hls.loadSource(manifest);
-              hls.attachMedia(video);
-            }
-            if (!session.resume) showPlayerStatus('');
-            return;
-          }
-          if (status.status === 422) return streamError(await status.text());
-          if (!status.ok) throw Error('The PC ended this stream. Open the title again to retry.');
-          await new Promise(resolve => setTimeout(resolve, 750));
-        }
-        streamError('The PC took too long to prepare this video. Open the title again to retry.');
-      } catch (error) {
-        if (isActive()) showPlayerStatus(error instanceof TypeError ? 'Connection to the CineVault PC was lost.' : error.message);
-      }
-    }
+    });
 
     $('player-title').textContent = [item.title, item.subtitle].filter(Boolean).join(' · ');
-    showPlayerStatus('');
+    retryPlayback.hidden = true;
+    showPlaybackMode();
+    showPlayerStatus('Opening video…');
     updateEpisodeControls(session.nextEpisode);
     if (player.open) $('toggle-play').focus();
     else openDialog(player, $('toggle-play'), origin);
     void playerControls.begin(session, () => {
       if (!current()) return;
-      session.wantsPlayback = !video.paused || !video.currentSrc;
-      if (!session.resume && video.currentTime > 0) session.resume = video.currentTime;
-      session.waitForSeek = session.resume > 0;
-      void prepare('direct');
-    }).then(() => prepare('direct'));
+      if (video.currentSrc && !session.waitForSeek) session.wantsPlayback = !video.paused;
+      void source.start();
+    }).then(() => source.start());
   }
+
+  retryPlayback.onclick = () => { if (playback) void playback.source.retry(); };
+  compatiblePlayback.onclick = () => { if (playback) void playback.source.retry(true); };
 
   $('close-player').onclick = () => {
     exitPlayerFullscreen();
     player.close();
   };
   $('close-details').onclick = () => details.close();
-  $('toggle-play').onclick = () => {
-    if (playback) playback.wantsPlayback = video.paused;
-    if (video.paused) void Promise.resolve(video.play()).catch(() => {});
+  function requestPlayback(wantsPlayback) {
+    if (!playback) return;
+    playback.wantsPlayback = wantsPlayback;
+    if (wantsPlayback) playback.source.playWhenReady();
     else video.pause();
-  };
+  }
+  $('toggle-play').onclick = () => requestPlayback(video.paused);
   $('seek-back').onclick = () => playerControls.seek(-10);
   $('seek-forward').onclick = () => playerControls.seek(10);
   const fullscreen = $('fullscreen');
@@ -517,20 +494,40 @@
     return [item.subtitle, item.rating ? '★ ' + item.rating.toFixed(1) : '', ...(item.genres || [])].filter(Boolean).join(' · ');
   }
 
+  function listKeyFor(item) {
+    return item.episodes ? 'show:' + (item.showKey || item.id) : item.id;
+  }
+
   function showTitle(item, episodes = [], origin) {
     const layer = $('detail-art');
+    const poster = $('detail-poster');
     layer.replaceChildren();
-    if (item.backdrop) {
-      const image = artwork(item.backdrop, 'detail-art', 'w780');
-      image.onerror = () => image.remove();
+    poster.replaceChildren();
+    const backdrop = item.backdrop || item.poster;
+    details.classList.toggle('has-detail-art', Boolean(backdrop));
+    if (backdrop) {
+      const image = artwork(backdrop, 'detail-art', 'w1280');
+      image.onerror = () => {
+        if (image.isConnected) details.classList.remove('has-detail-art');
+        image.remove();
+      };
       layer.append(image);
     }
+    if (item.poster) {
+      const image = artwork(item.poster, 'detail-poster', 'w342');
+      image.onerror = () => { if (image.isConnected) poster.hidden = true; };
+      poster.append(image);
+    }
+    poster.hidden = !item.poster;
     $('detail-heading').textContent = item.title;
-    $('detail-meta').textContent = episodes.length ? episodes.length + (episodes.length === 1 ? ' episode' : ' episodes') : describe(item);
+    $('detail-meta').textContent = episodes.length ? [
+      episodes.length + (episodes.length === 1 ? ' episode' : ' episodes'),
+      item.rating ? '★ ' + item.rating.toFixed(1) : ''
+    ].filter(Boolean).join(' · ') : describe(item);
     $('detail-overview').textContent = item.overview || '';
     const watch = $('watch-title');
     const save = $('save-title');
-    const listKey = item.episodes ? 'show:' + (item.showKey || item.id) : item.id;
+    const listKey = listKeyFor(item);
     function updateSaveButton() {
       save.textContent = savedTitles[listKey] ? '✓ In My List' : '+ My List';
       save.setAttribute('aria-pressed', String(Boolean(savedTitles[listKey])));
@@ -543,9 +540,10 @@
       try { localStorage.setItem('cv-stream-list', JSON.stringify(savedTitles)); } catch {}
       if (viewingSync) void viewingSync.publish('list', listKey, Boolean(savedTitles[listKey]), { action: viewingActionId(), replace: true });
       updateSaveButton();
+      renderSavedShelf();
     };
     function launch(episode, resume, startAt) {
-      const returnTo = modalFocus.get(details);
+      const returnTo = modalReturn.get(details);
       details.close();
       play(episode, resume, { origin: returnTo, startAt });
     }
@@ -564,10 +562,11 @@
     const restart = $('restart-title');
     const seasons = $('episode-seasons');
     const list = $('episodes');
+    const episodePanel = $('detail-episodes');
     watch.hidden = false;
     seasons.replaceChildren();
     list.replaceChildren();
-    seasons.hidden = list.hidden = !episodes.length;
+    episodePanel.hidden = !episodes.length;
     refreshEpisodeProgress = undefined;
     if (episodes.length) {
       const groups = new Map();
@@ -584,7 +583,7 @@
       let manuallySelectedSeason = false;
       function paintSeason() {
         for (const [key, button] of seasonButtons) button.setAttribute('aria-pressed', String(key === season));
-        const heading = document.createElement('h3');
+        const heading = document.createElement('h4');
         heading.textContent = label(season);
         list.replaceChildren(heading);
         episodeButtons.clear();
@@ -599,7 +598,11 @@
           button.type = 'button';
           button.className = 'episode-button';
           button.onclick = () => launch(episode, true);
-          episodeButtons.set(episode, button);
+          const name = document.createElement('span');
+          const action = document.createElement('small');
+          name.textContent = episode.subtitle || episode.title;
+          button.append(name, action);
+          episodeButtons.set(episode, { button, action });
           list.append(button);
         }
       }
@@ -631,8 +634,8 @@
         watch.onclick = () => launch(suggested, true);
         restart.hidden = !resume;
         restart.onclick = () => launch(suggested, false);
-        for (const [episode, button] of episodeButtons) {
-          button.textContent = (episode.subtitle || episode.title) + (progressRecords[episode.id] ? ' · Resume' : '');
+        for (const [episode, { button, action }] of episodeButtons) {
+          action.textContent = progressRecords[episode.id] ? 'Resume' : 'Play';
           if (episode === suggested) button.setAttribute('aria-current', 'true');
           else button.removeAttribute('aria-current');
         }
@@ -679,7 +682,7 @@
       bar.setAttribute('aria-label', 'Playback progress');
       node.append(bar);
     }
-    node.onclick = () => resume ? play(item) : showTitle(item, item.episodes, node);
+    node.onclick = () => resume ? play(item, true, { origin: node }) : showTitle(item, item.episodes, node);
     return node;
   }
 
@@ -687,6 +690,7 @@
     if (!items.length) return;
     const section = document.createElement('section');
     section.className = landscape ? 'shelf wide' : 'shelf';
+    section.dataset.shelf = title;
     const header = document.createElement('div');
     header.className = 'shelf-heading';
     const heading = document.createElement('h2');
@@ -759,19 +763,37 @@
   window.addEventListener('resize', scheduleCarouselMeasurement);
 
   let renderedProgress;
+  let renderedSaved;
+  function replacePersonalShelf(target, title, items, resume, browse) {
+    const focused = target.contains(document.activeElement) ? document.activeElement : null;
+    const row = target.querySelector('.grid');
+    const offset = row?.scrollLeft || 0;
+    target.replaceChildren();
+    shelf(title, items, resume, target, resume, browse);
+    const replacement = target.querySelector('.grid');
+    if (replacement) replacement.scrollLeft = offset;
+    if (focused) {
+      const match = [...(replacement?.children || [])].find(card => card.dataset.titleId === focused.dataset.titleId);
+      (match || target.querySelector('.shelf-more') || buttons[0]).focus({ preventScroll: true });
+    }
+  }
+
   function renderContinueShelf() {
     if (view !== 'home' || renderedProgress === progressRecords) return;
     renderedProgress = progressRecords;
-    const target = $('continue-shelf');
-    const focus = target.contains(document.activeElement) ? document.activeElement.dataset.titleId : '';
-    target.replaceChildren();
     const items = Object.keys(progressRecords).map(id => catalogueById.get(id)).filter(Boolean)
       .sort((a, b) => progressRecords[b.id].updated - progressRecords[a.id].updated || a.title.localeCompare(b.title));
-    shelf('Continue watching', items, true, target, true);
-    if (focus) {
-      const next = [...target.querySelectorAll('button')].find(button => button.dataset.titleId === focus);
-      (next || buttons[0]).focus({ preventScroll: true });
-    }
+    replacePersonalShelf($('continue-shelf'), 'Continue watching', items, true);
+  }
+
+  function renderSavedShelf() {
+    if (view !== 'home') return;
+    const items = collection.filter(item => savedTitles[listKeyFor(item)])
+      .sort((a, b) => savedTitles[listKeyFor(b)] - savedTitles[listKeyFor(a)]);
+    const keys = items.map(listKeyFor).join('\n');
+    if (keys === renderedSaved) return;
+    renderedSaved = keys;
+    replacePersonalShelf($('saved-shelf'), 'My List', items, false, () => changeView('list', '', true));
   }
 
   function renderFeature(direction = 1) {
@@ -788,23 +810,35 @@
       title.replaceChildren(image);
     }
     const label = document.createElement('p');
+    label.className = 'hero-facts';
     label.textContent = describe(item);
+    const overview = document.createElement('p');
+    overview.className = 'hero-overview';
+    overview.textContent = item.overview || '';
+    overview.hidden = !item.overview;
     const actions = document.createElement('div');
     actions.className = 'hero-actions';
     const watch = document.createElement('button');
     watch.className = 'primary';
-    watch.textContent = '▶︎ Watch';
-    watch.onclick = () => play(item);
+    watch.dataset.heroAction = 'watch';
+    const playable = item.episodes?.length ? recommendedEpisode(item.episodes) : item;
+    const playMark = document.createElement('span');
+    playMark.className = 'play-mark';
+    playMark.setAttribute('aria-hidden', 'true');
+    watch.append(playMark, progressRecords[playable.id] ? 'Resume' : 'Watch');
+    watch.onclick = () => play(playable, true, { origin: watch });
     const info = document.createElement('button');
     info.className = 'secondary';
+    info.dataset.heroAction = 'details';
     info.textContent = 'Details';
-    info.onclick = () => showTitle(item);
+    info.onclick = () => showTitle(item, item.episodes, info);
     actions.append(watch, info);
-    content.append(title, label, actions);
+    content.append(title, label, overview, actions);
     const frame = document.createElement('div');
     frame.className = 'hero-frame current';
     if (direction < 0) frame.dataset.direction = 'previous';
     if (item.backdrop || item.poster) {
+      if (!item.backdrop) frame.classList.add('hero-with-poster');
       const image = artwork(item.backdrop || item.poster, 'hero-art', 'w1280');
       image.onerror = () => image.remove();
       frame.append(image);
@@ -818,7 +852,7 @@
       outgoing.setAttribute('inert', '');
       outgoing.querySelectorAll('button').forEach(button => { button.tabIndex = -1; button.disabled = true; });
       heroStage.append(outgoing);
-      setTimeout(() => outgoing.remove(), 800);
+      setTimeout(() => outgoing.remove(), 1050);
     }
     heroStage.append(frame);
     heroControls.hidden = features.length < 2;
@@ -833,17 +867,17 @@
 
   function moveFeature(direction) {
     if (features.length < 2) return;
-    const actionFocused = heroStage.contains(document.activeElement);
+    const { heroAction } = document.activeElement.dataset;
     featureIndex = (featureIndex + direction + features.length) % features.length;
     renderFeature(direction);
-    if (actionFocused) $('hero-next').focus({ preventScroll: true });
+    if (heroAction) heroStage.querySelector('.current [data-hero-action="' + heroAction + '"]')?.focus({ preventScroll: true });
   }
   $('hero-previous').onclick = () => moveFeature(-1);
   $('hero-next').onclick = () => moveFeature(1);
   $('hero-pause').onclick = () => {
     heroPaused = !heroPaused;
     featured.classList.toggle('is-paused', heroPaused);
-    $('hero-pause').textContent = heroPaused ? '▶︎' : 'Ⅱ';
+    $('hero-pause').textContent = heroPaused ? '' : 'Ⅱ';
     $('hero-pause').setAttribute('aria-label', heroPaused ? 'Play featured films' : 'Pause featured films');
     lastFeatureChange = Date.now();
     scheduleFeature();
@@ -889,7 +923,7 @@
     }
     const focused = grid.contains(document.activeElement) ? Number(document.activeElement.dataset.gridPosition) : undefined;
     const dialog = player.open ? player : details.open ? details : null;
-    const opener = dialog ? catalogueReturn.get(dialog)?.position : undefined;
+    const opener = dialog ? modalReturn.get(dialog)?.gridPosition : undefined;
     for (const position of [focused, opener, reveal]) {
       if (Number.isInteger(position) && position >= 0 && position < count) rows.add(Math.floor(position / resultColumns));
     }
@@ -955,6 +989,7 @@
     $('catalogue-heading').textContent = { movie: 'Films', tv: 'TV shows', search: 'Search', list: 'My List' }[view] || '';
     shelves.hidden = !home;
     $('continue-shelf').hidden = !home;
+    $('saved-shelf').hidden = !home;
     grid.hidden = home;
     $('more').hidden = home;
     const filters = $('genre-filters');
@@ -972,6 +1007,7 @@
       }
       $('catalogue-message').textContent = catalogue.length ? '' : 'Your PC library is empty.';
       renderContinueShelf();
+      renderSavedShelf();
       scheduleCarouselMeasurement();
       scheduleFeature();
       return;
@@ -984,8 +1020,7 @@
     if (view === 'movie') items = genre ? movies.filter(item => item.genres?.includes(genre)) : movies;
     if (view === 'tv') items = [...shows.values()];
     if (view === 'list') {
-      const keyFor = item => item.episodes ? 'show:' + (item.showKey || item.id) : item.id;
-      items = collection.filter(item => savedTitles[keyFor(item)]).sort((a, b) => savedTitles[keyFor(b)] - savedTitles[keyFor(a)]);
+      items = collection.filter(item => savedTitles[listKeyFor(item)]).sort((a, b) => savedTitles[listKeyFor(b)] - savedTitles[listKeyFor(a)]);
     }
     if (rawQuery) items = query ? rankedCatalogue(rawQuery, query) : [];
     $('catalogue-message').textContent = items.length ? '' : view === 'list' ? 'Save a title to find it here.' :
@@ -1067,13 +1102,6 @@
   for (const button of buttons) button.onclick = () => changeView(button.dataset.view);
   details.addEventListener('close', () => {
     dialogue?.cancel();
-    if (view !== 'list' || player.open) return;
-    const focused = document.activeElement.dataset.titleId;
-    if (!focused) return;
-    const item = catalogueById.get(focused);
-    if (!item || savedTitles[focused] || savedTitles['show:' + (item.showKey || item.id)]) return;
-    render();
-    (grid.querySelector('button') || buttons.find(button => button.dataset.view === view))?.focus();
   });
   search.oninput = () => {
     scheduleCompanionSearch(search.value.trim());
@@ -1127,8 +1155,108 @@
   const remoteKeys = { 13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight',
     40: 'ArrowDown', 461: 'BrowserBack', 415: 'MediaPlay', 19: 'MediaPause' };
   function remoteFocus(node, immediate = false) {
+    if (!node) return;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: immediate || reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+
+  const lastTelevisionFocus = new Map();
+  $('library-view').addEventListener('focusin', event => {
+    if (event.target !== $('install-help')) lastTelevisionFocus.set(view, event.target);
+  });
+
+  function visibleShelfRows() {
+    return [...document.querySelectorAll('.shelf .grid')].filter(row => row.getClientRects().length);
+  }
+
+  function entryToTelevisionView() {
+    const last = lastTelevisionFocus.get(view);
+    if (last?.isConnected && last.getClientRects().length) return last;
+    if (view === 'home') return heroStage.querySelector('.current .primary') || visibleShelfRows()[0]?.firstElementChild;
+    if (view === 'search') return search;
+    if (!$('genre-filters').hidden) return $('genre-filters').querySelector('[aria-pressed="true"]');
+    return grid.querySelector('.card');
+  }
+
+  function nearColumnInShelf(row, active) {
+    if (!row) return;
+    const from = active.getBoundingClientRect();
+    const x = (from.left + from.right) / 2;
+    const rail = row.getBoundingClientRect();
+    let nearest;
+    let distance = Infinity;
+    for (const card of row.children) {
+      const bounds = card.getBoundingClientRect();
+      const center = (bounds.left + bounds.right) / 2;
+      if (center < rail.left || center > rail.right) continue;
+      if (Math.abs(center - x) < distance) {
+        distance = Math.abs(center - x);
+        nearest = card;
+      }
+    }
+    return nearest || row.firstElementChild;
+  }
+
+  function navigateTelevision(active, key, immediate) {
+    const [x, y] = offsets[key];
+    const navigation = buttons.find(button => button.dataset.view === view);
+    const inNav = buttons.indexOf(active);
+    let target;
+    if (inNav >= 0) {
+      if (x > 0) {
+        if (active.dataset.view !== view) changeView(active.dataset.view);
+        target = entryToTelevisionView();
+      } else if (y) target = buttons[inNav + y] || (y < 0 ? layoutSwitch : undefined);
+    } else if (active === layoutSwitch) {
+      target = y > 0 ? navigation : undefined;
+    } else if (featured.contains(active)) {
+      if (y < 0) target = layoutSwitch;
+      else if (y > 0) target = visibleShelfRows()[0]?.firstElementChild || $('install-help');
+      else {
+        const actions = [...featured.querySelectorAll('.current button, #hero-controls button')]
+          .filter(button => button.getClientRects().length);
+        target = actions[actions.indexOf(active) + x] || (x < 0 ? navigation : undefined);
+      }
+    } else if (active.closest('.shelf')) {
+      const shelf = active.closest('.shelf');
+      const row = shelf.querySelector('.grid');
+      const rows = visibleShelfRows();
+      const position = rows.indexOf(row);
+      if (row.contains(active)) {
+        if (x < 0) target = active.previousElementSibling || navigation;
+        else if (x > 0) target = active.nextElementSibling || shelf.querySelector('.shelf-more');
+        else if (y < 0) target = nearColumnInShelf(rows[position - 1], active) || heroStage.querySelector('.current .primary') || navigation;
+        else target = nearColumnInShelf(rows[position + 1], active) || $('install-help');
+      } else if (y > 0 || x < 0) target = nearColumnInShelf(row, active);
+      else if (y < 0) target = nearColumnInShelf(rows[position - 1], active) || heroStage.querySelector('.current .primary') || navigation;
+    } else if (grid.contains(active) && active.dataset.gridPosition !== undefined) {
+      const position = Number(active.dataset.gridPosition);
+      const row = Math.floor(position / resultColumns);
+      const next = y ? position + y * resultColumns : position + x;
+      const count = Math.min(limit, resultItems.length);
+      if (next >= 0 && next < count && (y || Math.floor(next / resultColumns) === row)) {
+        target = updateCatalogueWindow(next);
+      } else if (x < 0) target = navigation;
+      else if (y < 0) target = view === 'search' ? search : $('genre-filters').hidden ? layoutSwitch :
+        $('genre-filters').querySelector('[aria-pressed="true"]');
+      else if (y > 0) target = $('more').hidden ? $('install-help') : $('more');
+    } else if (active === search || $('genre-filters').contains(active)) {
+      if (y > 0) target = grid.querySelector('.card') || $('install-help');
+      else if (y < 0) target = layoutSwitch;
+      else if (x < 0) target = active.previousElementSibling || navigation;
+      else target = active.nextElementSibling;
+    } else if (active === $('more') || active === $('install-help')) {
+      if (y < 0) {
+        const rows = visibleShelfRows();
+        if (active === $('install-help') && !$('more').hidden) target = $('more');
+        else if (view === 'home') target = nearColumnInShelf(rows[rows.length - 1], active) || entryToTelevisionView();
+        else if (resultItems.length) target = updateCatalogueWindow(Math.min(limit, resultItems.length) - 1);
+        else target = entryToTelevisionView();
+      } else if (y > 0 && active === $('more')) target = $('install-help');
+      else if (x < 0) target = navigation;
+    } else return false;
+    remoteFocus(target, immediate);
+    return true;
   }
 
   document.addEventListener('mousemove', () => document.body.classList.remove('using-remote'));
@@ -1149,8 +1277,8 @@
     }
     if (player.open && ['MediaPlay','MediaPause','MediaPlayPause'].includes(key)) {
       event.preventDefault();
-      if (key === 'MediaPause') video.pause();
-      else if (key === 'MediaPlay') void Promise.resolve(video.play()).catch(() => {});
+      if (key === 'MediaPause') requestPlayback(false);
+      else if (key === 'MediaPlay') requestPlayback(true);
       else $('toggle-play').click();
       return;
     }
@@ -1163,29 +1291,14 @@
     }
     if (key === 'Enter' && active?.tagName === 'BUTTON') {
       event.preventDefault();
-      active.click();
+      if (!event.repeat) active.click();
       return;
     }
     if (!offsets[key] || (active?.tagName === 'INPUT' && (key === 'ArrowLeft' || key === 'ArrowRight'))) return;
     event.preventDefault();
     document.body.classList.add('using-remote');
-    const insideNav = buttons.includes(active);
     const tv = document.body.classList.contains('tv-layout');
-    if (tv && !modal && active === buttons[0] && key === 'ArrowUp') {
-      remoteFocus(layoutSwitch);
-      return;
-    }
-    if (!modal && active === layoutSwitch && key === 'ArrowDown') {
-      remoteFocus(buttons.find(button => button.dataset.view === view));
-      return;
-    }
-    if (tv && !modal && insideNav && key === 'ArrowRight') {
-      const target = view === 'home' && !featured.hidden ? heroStage.querySelector('.current button') :
-        view === 'search' ? search : view === 'movie' && !$('genre-filters').hidden
-          ? $('genre-filters').querySelector('[aria-pressed="true"]') : grid.querySelector('button');
-      if (target) remoteFocus(target);
-      return;
-    }
+    if (tv && !modal && !$('library').hidden && navigateTelevision(active, key, event.repeat)) return;
     const [x, y] = offsets[key];
     if (!modal && grid.contains(active) && active.dataset.gridPosition !== undefined) {
       const position = Number(active.dataset.gridPosition);
@@ -1219,8 +1332,6 @@
     let nearest;
     let best = Infinity;
     for (const node of nodes) {
-      if (tv && insideNav && y && !buttons.includes(node)) continue;
-      if (tv && !insideNav && y && buttons.includes(node)) continue;
       if (activeRail && x && !activeRail.contains(node) && !buttons.includes(node)) continue;
       const to = node.getClientRects()[0];
       if (!to) continue;
@@ -1277,6 +1388,7 @@
         }
         if (listChanged) {
           savedTitles = list;
+          renderSavedShelf();
           if (details.open) refreshSaveButton?.();
           else if (view === 'list' && !player.open) {
             const focused = document.activeElement.dataset.titleId;
@@ -1293,7 +1405,7 @@
         } catch {}
       }
     });
-    const availableListKeys = new Set(collection.map(item => item.episodes ? 'show:' + (item.showKey || item.id) : item.id));
+    const availableListKeys = new Set(collection.map(listKeyFor));
     const entries = [];
     for (const [key, value] of Object.entries(savedTitles)) {
       if (availableListKeys.has(key)) entries.push({ kind: 'list', key, value: true, updated: value });
@@ -1320,6 +1432,7 @@
     catalogue = (await response.json()).sort((a, b) => a.title.localeCompare(b.title));
     catalogueById = new Map(catalogue.map(item => [item.id, item]));
     renderedProgress = undefined;
+    renderedSaved = undefined;
     movies = catalogue.filter(item => item.kind === 'movie');
     allGenres = [...new Set(movies.flatMap(item => item.genres || []))].sort();
     $('genre-filters').replaceChildren(...['', ...allGenres].map(label => {
@@ -1346,7 +1459,7 @@
     searchIndex = undefined;
     features = movies.filter(item => item.backdrop)
       .sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 12);
-    if (!features.length && catalogue.length) features = [catalogue[0]];
+    if (!features.length && collection.length) features = [collection[0]];
     const version = document.querySelector('meta[name="cinevault-version"]')?.content;
     $('connection').textContent = 'Connected to your PC' + (version ? ' · v' + version : '');
     if (version) $('connection').dataset.version = 'v' + version;

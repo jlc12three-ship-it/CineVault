@@ -89,6 +89,7 @@ async function startDesktop() {
     let folder = library.folder;
     if (folder) localStorage.setItem('cvNativeRoot', folder);
     if (Array.isArray(library.roots)) localStorage.setItem('cvLibraryRoots', JSON.stringify(library.roots));
+    if (typeof recoverDriveMoveState === 'function') await recoverDriveMoveState();
     const cached = await dbGet('films');
     if (Array.isArray(cached)) films.splice(0, films.length, ...cached);
     if (typeof desktopViewing !== 'undefined') void desktopViewing?.updateCatalogue();

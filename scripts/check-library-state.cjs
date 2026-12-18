@@ -2,10 +2,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { webcrypto } = require('node:crypto');
 const { mock } = require('node:test');
 const vm = require('node:vm');
 const { createLibraryState } = require('../mobile-library-state');
-const { createMobileStreaming, mobileMediaId } = require('../mobile-streaming');
+const { createMobileStreaming, mobileMediaId, mobileCatalogueIds } = require('../mobile-streaming');
 
 async function checkClient(directory, key) {
   const source = await fs.readFile(path.join(__dirname, '..', 'viewing-sync.js'), 'utf8');
@@ -57,6 +58,48 @@ async function checkClient(directory, key) {
   assert.equal((await store.snapshot()).list[key].value, true);
 }
 
+async function checkDesktopRelocation(directory, pairingKey) {
+  const store = createLibraryState(path.join(directory, 'desktop-state.json'));
+  const original = path.join(directory, 'Film.mp4');
+  const moved = path.join(directory, 'Renamed.mp4');
+  const id = mobileMediaId(pairingKey, original);
+  const newId = mobileMediaId(pairingKey, 'replacement:fixture');
+  const viewingScripts = await Promise.all(['viewing-sync.js', 'desktop-viewing-sync.js'].map(file =>
+    fs.readFile(path.join(__dirname, '..', file), 'utf8')));
+  const context = {
+    window: {
+      addEventListener() {},
+      desktop: {
+        viewingState: changes => changes ? store.apply(changes) : store.snapshot(),
+        viewingKeys: entries => [...mobileCatalogueIds(pairingKey, entries)]
+      }
+    },
+    localStorage: { getItem: () => null, setItem() {} },
+    films: [{ path: original }],
+    saved: { [original]: { progress: { position: 80, duration: 600, updatedAt: 1 } } },
+    crypto: webcrypto,
+    setInterval() {},
+    $: () => null,
+    tvEpisode: () => null,
+    refreshContinueWatching() {}, refreshWatchlist() {}
+  };
+  const viewer = vm.runInNewContext(viewingScripts.join('\n') + '\ndesktopViewing', context);
+  await viewer.updateCatalogue();
+  viewer.begin(original);
+  const before = await store.snapshot();
+  await store.apply([{ kind: 'progress', key: id, value: null, baseRevision: before.progress[id].revision, action: 'start-over' }]);
+  context.films = [{ path: moved, viewingIdentity: original }, { path: original, viewingIdentity: 'replacement:fixture' }];
+  context.saved = { [moved]: context.saved[original] };
+  await viewer.updateCatalogue();
+  viewer.progress(moved, { position: 105, duration: 600 }, { identity: original, final: true });
+  assert.equal((await store.snapshot()).progress[id].value, null, 'a moved file must retain its existing session revision');
+  viewer.progress(moved, { position: 120, duration: 600 }, { identity: original, fresh: true, final: true });
+  const after = await store.snapshot();
+  assert.equal(after.progress[id].value?.position, 120);
+  assert.equal(after.progress[newId], undefined);
+  assert.equal(context.saved[original], undefined);
+}
+
 async function check() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-library-state-'));
   const file = path.join(directory, 'state.json');
@@ -69,6 +112,7 @@ async function check() {
   let server;
   try {
     await checkClient(directory, filmId);
+    await checkDesktopRelocation(directory, pairingKey);
     const initial = await store.snapshot();
     assert.deepEqual(initial, { revision: 0, progress: {}, list: {} });
     const progress = (position, baseRevision, action, extra = {}) => ({
@@ -111,7 +155,8 @@ async function check() {
       test: [{ family: 'IPv4', internal: false, address: '192.168.1.2' }]
     }));
     server = createMobileStreaming(async media => media, directory, 'ffmpeg', {
-      loadKey: async () => pairingKey, libraryState: store
+      loadKey: async () => pairingKey, libraryState: store,
+      search: () => [path.join(directory, 'Other drive', 'Renamed movie.mp4')]
     });
     const { urls } = await server.start([
       { path: film, title: 'Movie' }, { path: show, title: 'Show', kind: 'tv', showKey: 'show-title' }
@@ -149,6 +194,32 @@ async function check() {
     const persisted = await createLibraryState(file).snapshot();
     assert.ok(persisted.list['show:show-title']);
     assert.equal(persisted.list[oldId].value, true);
+
+    const renamed = path.join(directory, 'Other drive', 'Renamed movie.mp4');
+    const relocated = { path: renamed, title: 'Renamed movie', viewingIdentity: film };
+    const replacement = { path: film, title: 'Another movie' };
+    await fs.mkdir(path.dirname(renamed));
+    await fs.writeFile(renamed, 'same video at the new path');
+    await fs.writeFile(film, 'a different video');
+    const followed = await (await post([progress(420, reset.progress[filmId].revision, 'after-reset')])).json();
+    const identities = mobileCatalogueIds(pairingKey, [replacement, relocated]);
+    const replacementId = identities.get(film);
+    assert.equal(identities.get(renamed), filmId);
+    assert.notEqual(replacementId, filmId);
+    server.update([replacement, relocated]);
+    const catalogue = await (await fetch(origin + '/catalogue', { headers })).json();
+    assert.equal(catalogue.find(item => item.title === relocated.title).id, filmId);
+    assert.equal(catalogue.find(item => item.title === replacement.title).id, replacementId);
+    assert.ok(catalogue.every(item => !Object.hasOwn(item, 'viewingIdentity')));
+    assert.equal(await (await fetch(`${origin}/stream/${filmId}`, { headers })).text(), 'same video at the new path');
+    assert.equal(await (await fetch(`${origin}/stream/${replacementId}`, { headers })).text(), 'a different video');
+    assert.deepEqual(await (await fetch(origin + '/search?q=renamed', { headers })).json(), { ids: [filmId] });
+    const afterMove = await (await fetch(endpoint, { headers })).json();
+    assert.deepEqual(afterMove.progress[filmId], followed.progress[filmId]);
+    assert.equal(afterMove.progress[filmId].value.position, 420);
+    assert.equal(afterMove.list[filmId].value, true);
+    assert.equal(afterMove.progress[replacementId], undefined);
+    assert.equal(afterMove.list[replacementId], undefined);
 
     const invalidFile = path.join(directory, 'invalid.json');
     await fs.writeFile(invalidFile, '{"version":99}');

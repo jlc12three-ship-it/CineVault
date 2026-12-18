@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint');
 
 (async () => {
   const elements = new Map();
@@ -93,6 +94,9 @@ async function checkScanRoot() {
   vm.runInNewContext(source.slice(start, end), {
     path,
     ipcMain: { handle: (_channel, fn) => { handler = fn; } },
+    verifiedLibraryScans: new Map(),
+    fingerprintPattern, fingerprintStamp,
+    mediaFingerprint: async () => undefined,
     libraryRoots: [{ path: root, kind: 'movie' }],
     configuredRoot: value => value === root ? { path: root, kind: 'movie' } : undefined,
     filmExtension: /\.mp4$/,

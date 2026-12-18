@@ -44,6 +44,28 @@ function mobileMediaId(key, file) {
   return createHmac('sha256', key).update(file).digest('hex');
 }
 
+function viewingMediaIdentity(file, identity) {
+  return typeof identity === 'string' && identity.length > 0 && identity.length <= 32767 &&
+    !identity.includes('\0') ? identity : file;
+}
+
+function mobileCatalogueIds(key, entries) {
+  const ids = new Map();
+  const used = new Set();
+  function assign(file, identity) {
+    if (ids.has(file)) return;
+    // A returning path cannot take the viewing history of the film that moved away.
+    ids.set(file, mobileMediaId(key, used.has(identity) ? '\0path\0' + file : identity));
+    used.add(identity);
+  }
+  for (const { path: file, viewingIdentity } of entries) {
+    const identity = viewingMediaIdentity(file, viewingIdentity);
+    if (identity !== file) assign(file, identity);
+  }
+  for (const { path: file } of entries) assign(file, file);
+  return ids;
+}
+
 async function readLibraryStateChanges(req) {
   if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new LibraryStateError('Expected JSON library state changes.', 415);
@@ -108,9 +130,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   function update(entries) {
     if (!active) return status();
     const items = new Map();
-    for (const entry of entries) {
-      if (typeof entry?.path !== 'string' || typeof entry.title !== 'string') continue;
-      const id = mobileMediaId(active.key, entry.path);
+    const library = entries.filter(entry => typeof entry?.path === 'string' && typeof entry.title === 'string');
+    const ids = mobileCatalogueIds(active.key, library);
+    for (const entry of library) {
+      const id = ids.get(entry.path);
       const kind = entry.kind === 'tv' ? 'tv' : 'movie';
       const showKey = typeof entry.showKey === 'string' ? entry.showKey.slice(0, 250) : '';
       items.set(id, {
@@ -137,6 +160,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (metadata.kind === 'tv') showListKeys.add('show:' + (metadata.showKey || metadata.id));
     }
     active.items = items;
+    active.paths = ids;
     active.showListKeys = showListKeys;
     active.catalogue = null;
     return status();
@@ -252,6 +276,11 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         if (audio !== undefined && !/^\d{1,6}$/.test(audio)) return res.writeHead(400).end();
         const playback = await transcode.start(entry.file, req.headers['x-cinevault-playback'],
           audio === undefined ? undefined : Number(audio));
+        if (res.destroyed) {
+          if (playback?.token) await transcode.stop(playback.token);
+          return;
+        }
+        if (playback?.busy) return res.writeHead(503).end();
         if (!playback) return res.writeHead(400).end();
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(playback));
         return;
@@ -266,11 +295,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         const query = new URL(route, 'http://localhost').searchParams.get('q')?.trim();
         if (!query || query.length > 240) return res.writeHead(400).end();
         const paths = req.method === 'HEAD' ? [] : await options.search?.(query) ?? [];
-        const ids = paths.flatMap(file => {
-          if (typeof file !== 'string') return [];
-          const id = mobileMediaId(state.key, file);
-          return state.items.has(id) ? [id] : [];
-        });
+        const ids = paths.map(file => state.paths.get(file)).filter(Boolean);
         return textAsset(JSON.stringify({ ids }), 'application/json; charset=utf-8')(req, res);
       }
       if (route?.startsWith('/scene-search?') && req.method === 'GET') {
@@ -390,4 +415,4 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   return { start, status, stop, update, isRunning: () => Boolean(active || opening) };
 }
 
-module.exports = { createMobileStreaming, mobileMediaId };
+module.exports = { createMobileStreaming, mobileMediaId, mobileCatalogueIds, viewingMediaIdentity };

@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/windows.yml'
       - 'main.js'
+      - 'media-fingerprint.js'
       - 'preload.js'
       - 'index.html'
       - 'desktop-ui.js'
@@ -53,6 +54,8 @@ jobs:
       - run: node scripts/check-search.cjs
       - run: node scripts/check-film-matching.cjs
       - run: node scripts/check-library-state.cjs
+      - run: node scripts/check-companion-playback.cjs
+      - run: node scripts/check-relocation.cjs
       - run: node node_modules/electron/install.js
       - name: Measure large-library navigation
         shell: pwsh

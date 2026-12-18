@@ -1,3 +1,254 @@
+async function fetchPlayback(url, options, timeout = 10_000) {
+  const abort = new AbortController();
+  const signal = options.signal;
+  const cancel = () => abort.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, timeout);
+  try {
+    return await fetch(url, { ...options, signal: abort.signal });
+  } catch (error) {
+    if (!signal?.aborted) throw new TypeError('The CineVault PC did not respond.');
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    clearTimeout(timer);
+  }
+}
+
+function createMobilePlaybackSource(video, session, { current, status, mode, loadHls, stopStream }) {
+  const delays = [700, 1600, 3200];
+  let attempt;
+  let backend;
+  let player;
+  let reconnects = 0;
+  let reconnectTimer;
+  let waitingTimer;
+  let connectionLost = false;
+  let preference = 'direct';
+  function recordPosition() {
+    if (current() && attempt?.attached && !session.waitForSeek && !video.error && Number.isFinite(video.currentTime)) {
+      session.lastPlaybackPosition = video.currentTime;
+      if (Number.isFinite(video.duration)) session.playbackDuration = video.duration;
+    }
+  }
+
+  function rememberPosition() {
+    if (!session.resume && attempt?.attached) {
+      session.resume = Number.isFinite(video.currentTime) && (video.currentTime > 0 || !video.error)
+        ? video.currentTime : session.lastPlaybackPosition || 0;
+      if (session.resume) session.lastPlaybackPosition = session.resume;
+    }
+    session.waitForSeek = session.resume > 0;
+  }
+
+  function clear(keepStream) {
+    clearTimeout(reconnectTimer);
+    clearTimeout(waitingTimer);
+    waitingTimer = null;
+    attempt?.abort.abort();
+    attempt = null;
+    video.onerror = null;
+    player?.destroy();
+    player = null;
+    if (!keepStream) {
+      stopStream(backend?.token);
+      backend = null;
+    }
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+
+  function playWhenReady() {
+    if (!current() || !attempt?.attached || session.waitForSeek || !session.wantsPlayback) return;
+    const active = attempt;
+    void Promise.resolve(video.play()).catch(error => {
+      if (attempt === active && current() && error?.name === 'NotAllowedError') {
+        status('Press Play to continue.');
+      }
+    });
+  }
+
+  function reconnect() {
+    rememberPosition();
+    clear(true);
+    connectionLost = true;
+    if (reconnects >= delays.length) {
+      status('The connection to your PC was lost. Check the Wi-Fi and that CineVault is open, then retry.', true);
+      return;
+    }
+    status('Reconnecting to your PC…');
+    reconnectTimer = setTimeout(() => void prepare(preference, true), delays[reconnects++]);
+  }
+
+  function unavailable(message) {
+    rememberPosition();
+    clear(false);
+    status(message, true);
+  }
+
+  function responseError(response) {
+    if (response.status === 401) return 'Pair this device with CineVault again, then retry.';
+    if (response.status === 503) return 'Your PC is preparing streams for two devices. Retry when one finishes.';
+    if (response.status === 404) return 'This video is unavailable. Check that its drive is connected, then retry.';
+    return 'Your PC could not open this video. Retry or use compatibility mode.';
+  }
+
+  async function prepare(nextPreference, reuse = false) {
+    if (!current()) return;
+    rememberPosition();
+    clear(reuse);
+    preference = nextPreference;
+    const active = attempt = { abort: new AbortController() };
+    const { signal } = active.abort;
+    const isActive = () => current() && attempt === active && !signal.aborted;
+    status(connectionLost ? 'Reconnecting to your PC…' : 'Opening video…');
+
+    function failed(network, message) {
+      if (!isActive()) return;
+      if (network) reconnect();
+      else if (backend?.mode === 'direct') void prepare('hls');
+      else if (backend && backend.mode !== 'transcode') void prepare('compatibility');
+      else unavailable(message || 'This device could not play the stream. Retry to reconnect.');
+    }
+
+    try {
+      const retained = Boolean(backend);
+      if (!backend || backend.mode === 'direct') {
+        // Negotiating direct playback again validates the file after a PC/server restart.
+        const headers = { 'X-CineVault-Playback': preference };
+        if (session.audioId !== undefined) headers['X-CineVault-Audio'] = String(session.audioId);
+        const response = await fetchPlayback('/convert/' + session.item.id, { method: 'POST', headers, signal });
+        if (!response.ok) {
+          if (isActive()) unavailable(responseError(response));
+          return;
+        }
+        const started = await response.json();
+        if (!isActive()) return stopStream(started.token);
+        if (started.mode !== 'direct' && !started.token) return unavailable('Your PC returned an invalid stream. Retry to reconnect.');
+        backend = started;
+      }
+      const { token, mode: streamMode } = backend;
+      mode(streamMode);
+      video.onerror = () => failed(video.error?.code === 2 || navigator.onLine === false);
+      if (streamMode === 'direct') {
+        active.attached = true;
+        video.src = '/stream/' + session.item.id;
+        connectionLost = false;
+        status(session.resume ? 'Restoring your playback position…' : '');
+        return playWhenReady();
+      }
+      const url = '/hls/' + token + '/';
+      const converting = streamMode === 'transcode';
+      status(converting ? 'Your PC is converting this video for your device…' : 'Your PC is preparing the video stream…');
+      const deadline = Date.now() + (converting ? 120_000 : 15_000);
+      while (isActive() && Date.now() < deadline) {
+        const response = await fetchPlayback(url + 'status', { signal });
+        if (!isActive()) return;
+        if (response.status === 204) {
+          const manifest = url + 'index.m3u8';
+          if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            active.attached = true;
+            video.src = manifest;
+            playWhenReady();
+          } else {
+            const Hls = await loadHls();
+            if (!isActive()) return;
+            if (!Hls?.isSupported()) return unavailable('This browser could not open the converted stream.');
+            const hls = player = new Hls({ enableWorker: false, startPosition: 0 });
+            hls.on(Hls.Events.MANIFEST_PARSED, () => { if (isActive()) playWhenReady(); });
+            hls.on(Hls.Events.ERROR, (_event, details) => {
+              if (details.fatal) failed(details.type === Hls.ErrorTypes.NETWORK_ERROR);
+            });
+            active.attached = true;
+            hls.loadSource(manifest);
+            hls.attachMedia(video);
+          }
+          if (isActive()) {
+            connectionLost = false;
+            status(session.resume ? 'Restoring your playback position…' : '');
+          }
+          return;
+        }
+        if (response.status === 404 && retained) return void prepare(preference);
+        if (response.status === 422) return failed(false, await response.text());
+        if (!response.ok) return unavailable(responseError(response));
+        await new Promise(resolve => setTimeout(resolve, 600));
+      }
+      failed(false, 'Your PC took too long to prepare this video. Retry to continue.');
+    } catch (error) {
+      if (isActive()) failed(error instanceof TypeError, error.message);
+    }
+  }
+
+  function playing() {
+    if (!current() || !attempt?.attached || session.waitForSeek) return;
+    session.wantsPlayback = true;
+    reconnects = 0;
+    clearTimeout(waitingTimer);
+    waitingTimer = null;
+    status('');
+  }
+
+  function paused() {
+    if (current() && attempt?.attached && !session.waitForSeek && !video.ended && !video.error) session.wantsPlayback = false;
+    clearTimeout(waitingTimer);
+    waitingTimer = null;
+  }
+
+  function waiting() {
+    if (!current() || !attempt?.attached || video.paused || waitingTimer) return;
+    const active = attempt;
+    const stillWaiting = () => current() && attempt === active && !video.paused && video.readyState < 3;
+    waitingTimer = setTimeout(() => {
+      waitingTimer = null;
+      if (!stillWaiting()) return;
+      status('Buffering video from your PC…');
+      waitingTimer = setTimeout(() => {
+        waitingTimer = null;
+        if (stillWaiting()) reconnect();
+      }, 13_500);
+    }, 1_500);
+  }
+
+  function online() {
+    if (connectionLost && current()) {
+      reconnects = 0;
+      void prepare(preference, true);
+    }
+  }
+
+  video.addEventListener('playing', playing);
+  video.addEventListener('pause', paused);
+  video.addEventListener('timeupdate', recordPosition);
+  video.addEventListener('waiting', waiting);
+  window.addEventListener('online', online);
+  return {
+    start() { return prepare(preference); },
+    retry(compatible = false) {
+      if (compatible && preference === 'compatibility' && attempt) return;
+      reconnects = 0;
+      connectionLost = false;
+      return prepare(compatible ? 'compatibility' : preference, !compatible && Boolean(backend));
+    },
+    playWhenReady,
+    canRestore: () => Boolean(current() && attempt?.attached),
+    suspend() {
+      rememberPosition();
+      clear(true);
+    },
+    stop() {
+      clear(false);
+      video.removeEventListener('playing', playing);
+      video.removeEventListener('pause', paused);
+      video.removeEventListener('timeupdate', recordPosition);
+      video.removeEventListener('waiting', waiting);
+      window.removeEventListener('online', online);
+    }
+  };
+}
+
 function createMobilePlayerControls(video, player) {
   const find = id => player.querySelector('#' + id);
   const timeline = find('player-timeline');
@@ -167,7 +418,7 @@ function createMobilePlayerControls(video, player) {
   }
 
   function loadTracks(state) {
-    state.loading ??= fetch('/tracks/' + encodeURIComponent(state.session.item.id), {
+    state.loading ??= fetchPlayback('/tracks/' + encodeURIComponent(state.session.item.id), {
       signal: state.session.abort.signal
     }).then(async response => {
       if (!response.ok) throw Error('Track metadata unavailable');

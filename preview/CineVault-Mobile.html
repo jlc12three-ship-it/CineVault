@@ -191,6 +191,104 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 .tv-layout .virtualCatalogue .card strong{line-height:24px}
 .tv-layout .virtualCatalogue .card small{line-height:20px}
 .catalogue-spacer{grid-column:1/-1;pointer-events:none}
+
+/* Living-room layout and phone title sheet. */
+.hero-frame.current{animation:feature-next .95s cubic-bezier(.22,.65,.2,1) both}
+.hero-frame.current[data-direction="previous"]{animation-name:feature-previous}
+.hero-frame.outgoing{animation:feature-out 1s ease both}
+.hero-frame .hero-facts{color:#e2cba6;letter-spacing:.02em}
+.hero-frame .hero-overview{color:#f2ebe0;max-width:55ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0 0 22px;line-height:1.45}
+.hero .hero-frame.hero-with-poster .hero-art{width:68%;object-position:center 28%}
+.hero-actions .primary,.hero-actions .secondary{padding-inline:20px}
+.hero-actions .primary{display:inline-flex;align-items:center;gap:9px}
+.play-mark,.hero-controls #hero-pause[aria-label="Play featured films"]::before{content:"";display:inline-block;width:0;height:0;border-top:.48em solid transparent;border-bottom:.48em solid transparent;border-left:.7em solid currentColor}
+.hero-controls #hero-pause[aria-label="Play featured films"]::before{font-size:16px}
+.shelf-heading h2{color:#f6eee1;font-family:Georgia,serif;font-weight:700;letter-spacing:-.025em}
+.shelf .grid{overscroll-behavior-inline:contain}
+.using-remote .card:focus{outline:2px solid #f0d7a7;outline-offset:3px;transform:scale(1.025);background:#252220}
+.using-remote .card:focus .poster{border-color:#f0d7a7}
+.using-remote button:focus{box-shadow:0 0 0 2px #181614,0 0 14px #efc98950}
+.using-remote .hero .primary:focus,.using-remote .detail-actions .primary:focus{background:#f3d7a7;color:#231b10}
+.tv-layout{--tv-rail:clamp(145px,13.8vw,224px)}
+.tv-layout header{margin-left:var(--tv-rail);padding:10px 3vw;min-height:57px;border-color:#35302b;background:#141415}
+.tv-layout .shell{padding-left:calc(var(--tv-rail) + 3vw)}
+.tv-layout .shell nav{width:var(--tv-rail);background:#151618;padding:clamp(78px,7vw,105px) 12px 24px;gap:7px}
+.tv-layout .shell nav button{padding:10px 11px;font-weight:600;gap:10px}
+.tv-layout .shell nav button[aria-pressed="true"]{background:#31291f;border-color:#69573b}
+.tv-layout .brand{left:18px;top:14px}
+.tv-layout .brand strong{font-size:clamp(20px,2.05vw,32px)}
+.tv-layout .brand img{width:28px;height:28px}
+.tv-layout .hero{height:min(61vh,650px);min-height:330px;border-radius:0;margin:-15px -3vw 20px;padding:0}
+.tv-layout .hero-frame{padding-left:3vw;padding-right:3vw;padding-bottom:clamp(38px,6vh,72px)}
+.tv-layout .hero-frame::before{background:linear-gradient(90deg,#101113 2%,#111214d6 30%,#11121422 76%),linear-gradient(0deg,#101113 0%,#10111338 32%,transparent 72%)}
+.tv-layout .hero-copy{max-width:min(61%,710px)}
+.tv-layout .hero-copy h1{font-size:clamp(39px,5.1vw,89px)}
+.tv-layout .hero-copy p{font-size:clamp(14px,1.4vw,22px)}
+.tv-layout .hero-controls{right:3vw;bottom:24px}
+.tv-layout .shelf{margin-bottom:29px}
+.tv-layout .shelf .grid{gap:clamp(13px,1.65vw,27px);padding-block:9px 12px}
+.tv-layout .shelf .card{flex-basis:clamp(120px,12.4vw,216px)}
+.tv-layout .shelf.wide .card{flex-basis:clamp(205px,24vw,380px)}
+.tv-layout .shelf .rail-controls{display:none}
+.tv-layout .grid .card{scroll-margin-top:77px}
+.tv-layout #search,.tv-layout .genre-filters button{min-height:52px}
+
+#title-details{width:min(820px,96vw);max-width:none;max-height:94vh;padding:0;overscroll-behavior:contain;border-color:#61513d;background:#19191c}
+.tv-layout #title-details{width:min(990px,89vw);padding:0}
+.detail-marquee{position:relative;isolation:isolate;overflow:hidden;background:#18181b}
+#title-details #detail-art{position:absolute;inset:0;z-index:-2;margin:0;background:none}
+#title-details .detail-art{width:100%;height:100%;max-height:none;border-radius:0;object-fit:cover;object-position:50% 32%}
+.detail-marquee::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#19191c 0%,#19191cbb 48%,#19191c16 100%),linear-gradient(0deg,#19191c,transparent 69%)}
+.detail-content{padding:0 clamp(20px,4vw,48px) 26px}
+.detail-top{min-height:clamp(250px,41vh,450px);display:flex;align-items:flex-end;gap:clamp(18px,3vw,32px);padding:64px clamp(20px,4vw,48px) 24px}
+#detail-poster{width:clamp(95px,15vw,182px);flex:none}
+.detail-poster{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border:1px solid #917c59;border-radius:8px;box-shadow:0 8px 22px #0008}
+.detail-copy{min-width:0;flex:1}
+#detail-heading{margin:0;color:#fbedd5;font-size:clamp(28px,4vw,55px);letter-spacing:-.035em;line-height:1.03;text-shadow:0 3px 14px #0009;overflow-wrap:anywhere}
+#detail-meta{margin:10px 0;color:#ddc6a2;font-size:.82em}
+#detail-overview{max-width:63ch;margin:10px 0 18px;color:#eee6da;font-size:.9em}
+.detail-actions{gap:8px}
+.detail-actions button{border-radius:8px}
+#close-details{position:absolute;right:16px;top:15px;z-index:1;background:#171719e8;border-color:#75644d;font-size:.83em;min-height:44px}
+#detail-episodes h3{margin:0 0 8px;color:#f6eee1;font:700 1.15em Georgia,serif}
+.episodes{margin:10px 0 18px}
+.episodes h4{margin:4px 0 2px;color:#ddc6a2;font-size:.86em}
+.episode-button{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:50px}
+.episode-button small{color:#eed3a5;font-weight:650;flex:none}
+#title-dialogue .dialogue-search{border-top:1px solid #494039;padding-top:10px;margin-bottom:0}
+#title-dialogue .dialogue-search summary{color:#e8d7bc}
+
+@media(max-width:700px){
+  body:not(.tv-layout) main{padding:6px 16px calc(95px + env(safe-area-inset-bottom))}
+  body:not(.tv-layout) header{padding-inline:16px;padding-top:max(14px,env(safe-area-inset-top));padding-bottom:9px}
+  body:not(.tv-layout) .shell nav{position:fixed;z-index:3;inset:auto 0 0;justify-content:center;margin:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border:0;border-top:1px solid #514535;background:#181719;box-shadow:0 -6px 20px #0007;gap:4px}
+  body:not(.tv-layout) .shell nav button{flex:1;max-width:126px;min-height:52px;border:0;line-height:1.1;padding:6px 2px;font-size:11px}
+  body:not(.tv-layout) .shell nav button[aria-pressed="true"]{background:#382c1e;color:#f5d6a3}
+  body:not(.tv-layout) .nav-symbol{display:block;font-size:19px;line-height:1.2;margin-bottom:4px}
+  body:not(.tv-layout) .hero{min-height:346px;height:min(55vh,480px);border-radius:14px;margin:0 -4px 24px}
+  body:not(.tv-layout) .hero-frame{padding:20px 18px 65px}
+  body:not(.tv-layout) .hero-frame::before{background:linear-gradient(0deg,#101113 4%,#101113cf 37%,#10111314 100%)}
+  body:not(.tv-layout) .hero .hero-frame.hero-with-poster .hero-art{width:100%;object-position:50% 26%}
+  body:not(.tv-layout) .hero-overview{display:none}
+  body:not(.tv-layout) .hero-copy{max-width:100%}
+  body:not(.tv-layout) .hero-copy h1{margin-bottom:6px;font-size:clamp(27px,8vw,49px)}
+  body:not(.tv-layout) .hero-copy p{margin-bottom:10px}
+  body:not(.tv-layout) .hero-controls{left:auto;right:10px;transform:none;bottom:8px}
+  body:not(.tv-layout) .hero-controls button{width:44px;height:44px}
+  body:not(.tv-layout) .shelf .rail-controls{display:none}
+  body:not(.tv-layout) #search{width:100%;margin-bottom:14px}
+  body:not(.tv-layout) #title-details{width:100%;max-height:91vh;max-height:91dvh;margin:auto 0 0;border-radius:20px 20px 0 0;padding:0}
+  body:not(.tv-layout) .detail-marquee::after{background:linear-gradient(0deg,#19191c 0%,#19191c 48%,#19191c89 74%,#19191c0d 100%)}
+  body:not(.tv-layout) .detail-top{display:block;min-height:0;padding:clamp(100px,21vh,170px) 18px 16px}
+  body:not(.tv-layout) #title-details:not(.has-detail-art) .detail-top{padding-top:66px}
+  body:not(.tv-layout) .detail-copy{max-width:60ch}
+  body:not(.tv-layout) #detail-poster{display:none}
+  body:not(.tv-layout) #detail-meta{margin:8px 0}
+  body:not(.tv-layout) #detail-overview{font-size:.86em;line-height:1.45;margin:8px 0 14px}
+  body:not(.tv-layout) .detail-actions button{min-height:45px;white-space:nowrap}
+  body:not(.tv-layout) .detail-content{padding:0 18px calc(22px + env(safe-area-inset-bottom))}
+}
+
 #player{max-height:95vh;overflow-y:auto}
 #player video{max-height:60vh;object-fit:contain}
 #player-surface:fullscreen{width:100vw;height:100vh;padding:16px 24px;overflow-y:auto;background:#101113}
@@ -198,6 +296,10 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 #player-surface:-webkit-full-screen{width:100vw;height:100vh;padding:16px 24px;overflow-y:auto;background:#101113}
 #player-surface:-webkit-full-screen video{max-height:calc(100vh - 200px)}
 .player-timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;margin-top:12px}
+.player-stream-info{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-top:10px}
+#player-stream-mode,#player-status{margin:0;color:var(--muted)}
+#player-status{flex:1 0 100%}
+.player-stream-info button{min-height:44px}
 .player-time{font-variant-numeric:tabular-nums;font-weight:650;color:#f4dfbd;min-width:3ch}
 #player-timeline{width:100%;height:36px;min-height:36px;padding:0;border:0;accent-color:#e9ca96}
 #player-timeline:focus{outline-offset:2px}
@@ -238,6 +340,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 </div>
 </section>
 <div id="continue-shelf"></div>
+<div id="saved-shelf"></div>
 <div id="home-shelves"></div>
 <h2 id="catalogue-heading">Your library</h2>
 <input type="search" id="search" maxlength="240" placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" hidden>
@@ -245,26 +348,44 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 <p id="catalogue-message" role="status"></p>
 <div id="catalogue-grid" class="grid virtualCatalogue"></div>
 <button id="more" type="button" class="secondary" hidden>Load more</button>
-<details><summary>Add CineVault to your device</summary><p>On iPhone, tap Safari’s Share button and choose Add to Home Screen. On Android, open Chrome’s menu and choose Add to home screen. On a TV, bookmark this page in its browser.</p></details>
+<details><summary id="install-help">Add CineVault to your device</summary><p>On iPhone, tap Safari’s Share button and choose Add to Home Screen. On Android, open Chrome’s menu and choose Add to home screen. On a TV, bookmark this page in its browser.</p></details>
 </div>
 </section>
 <p id="failure" role="status" hidden></p>
 </main>
 <dialog id="title-details" aria-labelledby="detail-heading">
+<div class="detail-marquee">
 <div id="detail-art"></div>
+<button id="close-details" class="secondary" type="button">‹ Back</button>
+<div class="detail-top">
+<div id="detail-poster" hidden></div>
+<div class="detail-copy">
 <h2 id="detail-heading"></h2>
 <p id="detail-meta"></p>
 <p id="detail-overview"></p>
-<div class="detail-actions"><button id="watch-title" class="primary">Watch</button><button id="restart-title" class="secondary" hidden>Start over</button><button id="save-title" class="secondary" aria-pressed="false">Add to My List</button><button id="close-details" class="secondary">Back</button></div>
+<div class="detail-actions"><button id="watch-title" class="primary">Watch</button><button id="restart-title" class="secondary" hidden>Start over</button><button id="save-title" class="secondary" aria-pressed="false">Add to My List</button></div>
+</div>
+</div>
+</div>
+<div class="detail-content">
+<section id="detail-episodes" aria-labelledby="detail-episodes-heading" hidden>
+<h3 id="detail-episodes-heading">Episodes</h3>
+<div id="episode-seasons" class="episode-season-nav" role="group" aria-label="Seasons"></div>
+<div id="episodes" class="episodes"></div>
+</section>
 <div id="title-dialogue"></div>
-<div id="episode-seasons" class="episode-season-nav" role="group" aria-label="Seasons" hidden></div>
-<div id="episodes" class="episodes" hidden></div>
+</div>
 </dialog>
 <dialog id="player" aria-labelledby="player-title">
 <div id="player-surface">
 <div class="player-head"><h2 id="player-title"></h2><button id="close-player" class="secondary">Back</button></div>
 <video controls playsinline preload="metadata"></video>
-<p id="player-status" role="status" hidden></p>
+<div class="player-stream-info">
+  <p id="player-status" role="status" hidden></p>
+  <small id="player-stream-mode" hidden></small>
+  <button id="retry-playback" type="button" class="secondary" hidden>Retry playback</button>
+  <button id="compatible-playback" type="button" class="secondary" hidden>Use compatibility mode</button>
+</div>
 <div class="player-timeline">
   <span id="player-elapsed" class="player-time">0:00</span>
   <input id="player-timeline" type="range" min="0" max="0" value="0" step="0.01" aria-label="Seek" disabled>

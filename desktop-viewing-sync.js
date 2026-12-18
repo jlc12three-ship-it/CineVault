@@ -3,6 +3,8 @@ const desktopViewing = (() => {
   if (!bridge?.viewingState || !bridge.viewingKeys) return null;
 
   let keys = new Map();
+  let identities = new Map();
+  let identityByPath = new Map();
   let listKeys = new Map();
   let catalogueRevision = 0;
   const sessions = new Map();
@@ -20,8 +22,10 @@ const desktopViewing = (() => {
       return staged.has(local) ? staged.get(local) : snapshot[kind][key]?.value;
     }
     const represented = new Set();
+    const currentPaths = new Map(films.map(film => [film.path, film.viewingIdentity || film.path]));
     let changed = false;
     for (const [file, id] of keys) {
+      if (currentPaths.get(file) !== identityByPath.get(file)) continue;
       const entry = saved[file] || {};
       const next = { ...entry };
       const progress = valueFor('progress', id);
@@ -56,11 +60,16 @@ const desktopViewing = (() => {
 
   async function updateCatalogue() {
     const revision = ++catalogueRevision;
-    const entries = films.map(film => ({ path: film.path }));
+    const entries = films.map(({ path, viewingIdentity }) => ({ path, viewingIdentity }));
     try {
       const next = new Map(await bridge.viewingKeys(entries));
       if (revision !== catalogueRevision) return;
       keys = next;
+      identityByPath = new Map(entries.map(entry => [entry.path, entry.viewingIdentity || entry.path]));
+      identities = new Map(next);
+      for (const { path, viewingIdentity } of entries) {
+        if (viewingIdentity && next.has(path)) identities.set(viewingIdentity, next.get(path));
+      }
       listKeys = new Map();
       const seeds = [];
       for (const film of films) {
@@ -107,23 +116,23 @@ const desktopViewing = (() => {
     };
   }
 
-  function begin(file) {
-    const id = keys.get(file);
+  function begin(file, identity) {
+    const id = identity ? identities.get(identity) : keys.get(file);
     if (!id) return;
-    sessions.set(file, { action: viewingActionId(), baseRevision: client.revision('progress', id) });
+    sessions.set(id, { action: viewingActionId(), baseRevision: client.revision('progress', id) });
   }
 
-  function progress(file, value, { final = false, fresh = false, replace = false } = {}) {
-    const id = keys.get(file);
+  function progress(file, value, { final = false, fresh = false, replace = false, identity } = {}) {
+    const id = identity ? identities.get(identity) : keys.get(file);
     if (!id) return;
-    if (fresh || !sessions.has(file)) begin(file);
-    const session = sessions.get(file);
+    if (fresh || !sessions.has(id)) begin(file, identity);
+    const session = sessions.get(id);
     void client.publish('progress', id, value, { ...session, replace });
-    if (final) sessions.delete(file);
+    if (final) sessions.delete(id);
   }
 
-  function removeFromList(file) {
-    const key = listKeys.get(file);
+  function removeFromList(file, movieIdentity) {
+    const key = movieIdentity ? identities.get(movieIdentity) : listKeys.get(file);
     if (key) void client.publish('list', key, false, { action: viewingActionId(), replace: true });
   }
 

@@ -6,6 +6,7 @@ const net = require('node:net');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { hasReachedMovieCredits } = require('./playback-progress');
+const { fingerprintPattern, fingerprintStamp, mediaFingerprint } = require('./media-fingerprint');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
 const model = 'qwen2.5:7b';
@@ -14,6 +15,7 @@ const runtime = app.isPackaged ? path.join(process.resourcesPath, 'runtime') : p
 let window;
 let libraryRoots = [];
 const rootLimits = { movie: 4, tv: 4, misc: 1 };
+const verifiedLibraryScans = new Map();
 
 function configuredRoot(directory) {
   return libraryRoots.find(root => root.path.toLowerCase() === directory.toLowerCase());
@@ -206,6 +208,7 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   const rootSnapshot = libraryRoots;
   const original = await fs.stat(base);
   if (!original.isDirectory()) throw new Error('The selected film folder is unavailable.');
+  verifiedLibraryScans.delete(root.path);
   async function verifyRoot() {
     let current;
     try {
@@ -262,6 +265,13 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
         const stat = await fs.stat(film.path);
         film.fileSignature = stat.size + ':' + stat.mtimeMs;
         const old = previous.get(film.path.toLowerCase());
+        const stamp = fingerprintStamp(stat);
+        film.fingerprintStamp = stamp;
+        if (old?.fingerprintStamp === stamp && fingerprintPattern.test(old.contentFingerprint)) {
+          film.contentFingerprint = old.contentFingerprint;
+        } else {
+          film.contentFingerprint = await mediaFingerprint(await libraryFilmPath(film.path), stat).catch(() => undefined);
+        }
         if (old?.fileSignature === film.fileSignature && Number.isFinite(old.localEvidence?.runtime) && old.localEvidence.runtime > 0) {
           film.localEvidence = old.localEvidence;
         } else {
@@ -277,6 +287,7 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
   }
   await Promise.all(Array.from({ length: Math.min(4, films.length) }, scanEvidence));
   await verifyRoot();
+  verifiedLibraryScans.set(root.path, { rootSnapshot, original });
   return films;
 });
 
@@ -291,7 +302,51 @@ async function libraryFilmPath(requestedPath) {
   return file;
 }
 
-const { createMobileStreaming, mobileMediaId } = require('./mobile-streaming');
+async function stillScanned(root) {
+  const scan = verifiedLibraryScans.get(root.path);
+  if (scan?.rootSnapshot !== libraryRoots) return false;
+  const current = await fs.stat(root.path).catch(() => null);
+  return current?.isDirectory() && current.dev === scan.original.dev && current.ino === scan.original.ino;
+}
+
+ipcMain.handle('validate-drive-moves', async (event, moves) => {
+  verifyMobileSender(event);
+  if (!Array.isArray(moves) || moves.length > 64) throw Error('Invalid library moves.');
+  async function verify(move) {
+    const { from, to, stamp, replacementStamp } = move || {};
+    if (typeof from !== 'string' || typeof to !== 'string' || typeof stamp !== 'string' ||
+        (replacementStamp !== undefined && typeof replacementStamp !== 'string') ||
+        from.toLowerCase() === to.toLowerCase() || !filmExtension.test(from) || !filmExtension.test(to)) return false;
+    const source = rootForFile(from), destination = rootForFile(to);
+    if (!source || !destination || source.kind !== destination.kind) return false;
+    try {
+      if (!await stillScanned(source) || !await stillScanned(destination)) return false;
+      const target = await fs.stat(await libraryFilmPath(to));
+      if (!target.isFile() || fingerprintStamp(target) !== stamp) return false;
+      if (replacementStamp) {
+        const replacement = await fs.stat(await libraryFilmPath(from));
+        if (!replacement.isFile() || fingerprintStamp(replacement) !== replacementStamp) return false;
+      } else {
+        try {
+          await fs.lstat(from);
+          return false;
+        } catch (error) {
+          if (error.code !== 'ENOENT') return false;
+        }
+      }
+      return Boolean(await stillScanned(source) && await stillScanned(destination));
+    } catch {
+      return false;
+    }
+  }
+  const checked = [];
+  for (let start = 0; start < moves.length; start += 4) {
+    checked.push(...await Promise.all(moves.slice(start, start + 4).map(verify)));
+  }
+  return checked;
+});
+
+const { createMobileStreaming, mobileCatalogueIds, viewingMediaIdentity } = require('./mobile-streaming');
 const { createMobileTranscode } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
 const streamingFfmpeg = path.join(runtime, 'ffmpeg', 'ffmpeg.exe');
@@ -360,7 +415,7 @@ ipcMain.handle('search-dialogue', (event, files, query) => {
 ipcMain.handle('viewing-keys', async (event, entries) => {
   verifyMobileSender(event);
   const key = await loadStreamingKey();
-  return allowedMobileEntries(entries).map(entry => [entry.path, mobileMediaId(key, entry.path)]);
+  return [...mobileCatalogueIds(key, allowedMobileEntries(entries))];
 });
 ipcMain.handle('viewing-state', (event, changes) => {
   verifyMobileSender(event);
@@ -514,12 +569,12 @@ ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
 
 const playbackSessions = new Map();
 
-function observePlayback(proc, pipe, webContents, filmPath, markBeforeCredits) {
+function observePlayback(proc, pipe, webContents, filmPath, viewingIdentity, markBeforeCredits) {
   let socket, retry, stopped = false, attempts = 0, position, duration, lastSent = 0, ended = false, reachedCredits = false;
   const report = (complete = false, final = false) => {
-    if (playbackSessions.get(filmPath) !== proc || webContents.isDestroyed()) return;
+    if (playbackSessions.get(viewingIdentity) !== proc || webContents.isDestroyed()) return;
     if (!complete && !Number.isFinite(position)) return;
-    webContents.send('playback-progress', { path: filmPath, position, duration, complete, final });
+    webContents.send('playback-progress', { path: filmPath, viewingIdentity, position, duration, complete, final });
     lastSent = Date.now();
   };
   function connect() {
@@ -564,9 +619,9 @@ function observePlayback(proc, pipe, webContents, filmPath, markBeforeCredits) {
     clearTimeout(retry);
     socket?.destroy();
     if (!ended) report(reachedCredits, true);
-    if (playbackSessions.get(filmPath) === proc) playbackSessions.delete(filmPath);
+    if (playbackSessions.get(viewingIdentity) === proc) playbackSessions.delete(viewingIdentity);
   }
-  playbackSessions.set(filmPath, proc);
+  playbackSessions.set(viewingIdentity, proc);
   proc.once('error', stop);
   // Give the IPC stream time to deliver a final end-file event after process exit.
   proc.once('exit', () => setTimeout(stop, 200));
@@ -626,9 +681,10 @@ function playbackPreviewPath(file) {
   return path.join(app.getPath('userData'), 'playback-previews', hash + '.jpg');
 }
 
-ipcMain.handle('playback-preview', async (_event, file) => {
+ipcMain.handle('playback-preview', async (event, file, viewingIdentity) => {
+  verifyMobileSender(event);
   if (typeof file !== 'string' || !rootForFile(file)) return null;
-  const preview = nativeImage.createFromPath(playbackPreviewPath(file));
+  const preview = nativeImage.createFromPath(playbackPreviewPath(viewingMediaIdentity(file, viewingIdentity)));
   return preview.isEmpty() ? null : 'data:image/jpeg;base64,' + preview.toJPEG(80).toString('base64');
 });
 
@@ -749,6 +805,7 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   }
 
   const pipe = '\\\\.\\pipe\\cinevault-' + randomUUID();
+  const viewingIdentity = viewingMediaIdentity(requestedPath, presentation?.viewingIdentity);
   const scene = presentation?.scene === true;
   const start = Number.isFinite(resumeAt) && (scene ? resumeAt > 0 : resumeAt >= 15)
     ? ['--start=' + (scene ? resumeAt.toFixed(3) : Math.floor(resumeAt))] : [];
@@ -773,10 +830,10 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
       try {
         const still = nativeImage.createFromPath(capture);
         if (!still.isEmpty()) {
-          const destination = playbackPreviewPath(requestedPath);
+          const destination = playbackPreviewPath(viewingIdentity);
           await fs.mkdir(path.dirname(destination), { recursive: true });
           await fs.writeFile(destination, still.resize({ width: 640 }).toJPEG(84));
-          if (!event.sender.isDestroyed()) event.sender.send('playback-preview-saved', requestedPath);
+          if (!event.sender.isDestroyed()) event.sender.send('playback-preview-saved', viewingIdentity);
         }
       } catch { /* Artwork is optional. */ }
       await fs.rm(workspace, { recursive: true, force: true }).catch(() => {});
@@ -786,7 +843,8 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
       if (event.sender === window?.webContents) window.focus();
     }
   });
-  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath, presentation?.movie === true && root.kind !== "tv" && root.kind !== "misc");
+  if (event.sender === window?.webContents) observePlayback(proc, pipe, event.sender, requestedPath, viewingIdentity,
+    presentation?.movie === true && root.kind !== 'tv' && root.kind !== 'misc');
   const failed = await new Promise(resolve => {
     const timer = setTimeout(() => finish(false), 1200);
     function finish(result) {

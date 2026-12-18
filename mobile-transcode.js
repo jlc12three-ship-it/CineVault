@@ -121,7 +121,7 @@ async function findSidecars(file) {
 }
 
 function createMobileTranscode(executable, resolveFile) {
-  let current;
+  const streams = new Map();
   let pending = Promise.resolve();
   const inputCache = new Map();
   const probing = new Set();
@@ -231,11 +231,11 @@ function createMobileTranscode(executable, resolveFile) {
     await fs.rm(job.directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
   }
 
-  function touch(job) {
+  function touch(job, waiting = false) {
     clearTimeout(job.idle);
     job.idle = setTimeout(() => {
       void stop(job.token).catch(() => {});
-    }, 10 * 60_000);
+    }, waiting ? 90_000 : 10 * 60_000);
     job.idle.unref();
   }
 
@@ -248,10 +248,9 @@ function createMobileTranscode(executable, resolveFile) {
   function stop(token) {
     if (!token) controller.abort();
     return serialize(async () => {
-      if (!current || (token && current.token !== token)) return;
-      const job = current;
-      current = undefined;
-      await clear(job);
+      const stopped = token ? [streams.get(token)].filter(Boolean) : [...streams.values()];
+      for (const job of stopped) streams.delete(job.token);
+      await Promise.all(stopped.map(clear));
     });
   }
 
@@ -264,11 +263,7 @@ function createMobileTranscode(executable, resolveFile) {
       if (audioId !== undefined && !selectedAudio) return null;
       const mode = playbackMode(file, info, selectedAudio, preference);
       if (mode === 'direct') return { mode };
-      if (current) {
-        const previous = current;
-        current = undefined;
-        await clear(previous);
-      }
+      if (streams.size >= 2) return { busy: true };
       const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-mobile-'));
       const videoOptions = mode === 'transcode' ? [
         '-vf', 'scale=w=min(1920\\,iw):h=min(1080\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2',
@@ -295,15 +290,15 @@ function createMobileTranscode(executable, resolveFile) {
           resolve();
         });
       });
-      current = job;
-      touch(job);
+      streams.set(job.token, job);
+      touch(job, true);
       return { token: job.token, mode };
     });
   }
 
   async function asset(token, name, checkOnly = false) {
-    const job = current;
-    if (job?.token !== token) return null;
+    const job = streams.get(token);
+    if (!job) return null;
     touch(job);
     if (job.error) return { error: job.error };
     const file = path.join(job.directory, name);

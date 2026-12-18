@@ -171,6 +171,23 @@ async function check() {
     await checkHls(audioItem, 'audio');
     await checkHls(convert, 'transcode');
     await checkHls(remuxItem, 'transcode', 'compatibility');
+    const concurrent = await Promise.all([prepare(remuxItem), prepare(audioItem)]);
+    assert.deepEqual(concurrent.map(response => response.status), [200, 200]);
+    const running = await Promise.all(concurrent.map(response => response.json()));
+    assert.notEqual(running[0].token, running[1].token);
+    const streamStatus = stream => origin + '/hls/' + stream.token + '/status';
+    assert.equal((await prepare(convert)).status, 503);
+    assert.equal((await prepare(direct)).status, 200, 'Direct play remains available at the conversion limit');
+    for (const stream of running) {
+      let response;
+      for (let i = 0; i < 100; i++) {
+        response = await fetch(streamStatus(stream), { headers });
+        if (response.status !== 202) break;
+        await pause(100);
+      }
+      assert.equal(response.status, 204, 'Each converted stream remains available when another device plays');
+      assert.equal((await fetch(streamStatus(stream), { method: 'DELETE', headers })).status, 204);
+    }
     const tracksUrl = origin + '/tracks/' + multiItem.id;
     assert.equal((await fetch(tracksUrl)).status, 401);
     const tracks = await (await fetch(tracksUrl, { headers })).json();
