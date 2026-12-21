@@ -17,9 +17,10 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   const films = [];
   const calls = [];
   let onUpdate;
-  let assignedFolder;
+  let readCatalogue = false;
+  let finishLibraryLookup;
   const desktop = {
-    library: async () => ({ version: '0.24.2', folder: assignedFolder }),
+    library: () => new Promise(resolve => { finishLibraryLookup = resolve; }),
     choose: async () => 'C:\\Films',
     scan: async () => [{ title: 'Test film' }],
     onUpdate: callback => { onUpdate = callback; },
@@ -30,7 +31,7 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   const context = vm.createContext({
     window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { dataset: {}, classList: { toggle() {} } } },
     localStorage: { getItem: key => settings.get(key), setItem: (key, value) => settings.set(key, value) },
-    $: element, films, token: 'test-key', dbGet: async () => undefined, dbPut: async () => calls.push('save'),
+    $: element, films, token: 'test-key', dbGet: async () => { readCatalogue = true; }, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), scanDesktopLibrary: startup => calls.push(['startup scan', startup]), go: page => calls.push(page), notify: assert.fail, render() {}
   });
   vm.runInContext(fs.readFileSync('desktop-profiles.js', 'utf8') + '\n' + fs.readFileSync('desktop-ui.js', 'utf8'), context);
@@ -40,6 +41,8 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   let streamingStarted = false;
   context.changeMobileStreaming = () => { streamingStarted = true; };
   const boot = vm.runInContext('startDesktop()', context);
+  assert.equal(readCatalogue, true, 'The cached catalogue should load alongside the library settings');
+  finishLibraryLookup({ version: '0.24.2' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(streamingStarted, true, 'The shared TV catalogue must start while the desktop picker is open');
   assert.ok(!element('firstRun').open, 'Library setup must wait for profile selection');
@@ -72,7 +75,7 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   assert.equal(films.length, 1);
   assert.deepEqual(calls, ['save', 'Home', 'metadata']);
 
-  assignedFolder = 'C:\\Films';
+  desktop.library = async () => ({ version: '0.24.2', folder: 'C:\\Films' });
   await vm.runInContext('startDesktop()', context);
   assert.deepEqual(calls.at(-1), ['startup scan', true]);
 
@@ -107,13 +110,20 @@ async function checkScanRoot() {
   const root = 'D:\\Films';
   const file = path.join(root, 'Fixture.mp4');
   const original = { dev: 1, ino: 7, isDirectory: () => true };
+  const fingerprint = 'media-v1:' + 'a'.repeat(64);
   let handler, current = original, failureMode = '';
+  let fileStat = { dev: 1, ino: 8, size: 9, mtimeMs: 10, ctimeMs: 11, isFile: () => true };
+  let now = 1000;
+  let pathReads = 0, fingerprintReads = 0, evidenceReads = 0;
+  let evidence = { runtime: 105 };
+  let changeDuringProbe = false;
   vm.runInNewContext(source.slice(start, end), {
     path,
+    Date: { now: () => now },
     ipcMain: { handle: (_channel, fn) => { handler = fn; } },
     verifiedLibraryScans: new Map(),
     fingerprintPattern, fingerprintStamp,
-    mediaFingerprint: async () => undefined,
+    mediaFingerprint: async () => { fingerprintReads++; return fingerprint; },
     libraryRoots: [{ path: root, kind: 'movie' }],
     configuredRoot: value => value === root ? { path: root, kind: 'movie' } : undefined,
     filmExtension: /\.mp4$/,
@@ -127,18 +137,57 @@ async function checkScanRoot() {
         }
         if (failureMode === 'disconnect') current = null;
         if (failureMode === 'replacement') current = { ...original, dev: 2 };
-        return { size: 9, mtimeMs: 10 };
+        return fileStat;
       }
     },
-    libraryFilmPath: async value => value,
-    probeFilmEvidence: () => assert.fail('An unchanged film should reuse its cached evidence')
+    libraryFilmPath: async value => { pathReads++; return value; },
+    probeFilmEvidence: async () => {
+      evidenceReads++;
+      if (evidence instanceof Error) throw evidence;
+      if (changeDuringProbe) fileStat = { ...fileStat, ctimeMs: fileStat.ctimeMs + 1 };
+      return evidence;
+    }
   });
-  const cached = [{ path: file, fileSignature: '9:10', localEvidence: { runtime: 80 } }];
-  assert.equal((await handler(null, root, cached))[0].localEvidence.runtime, 80);
+  const scan = cached => handler(null, root, cached);
+  const cached = [{ path: file, fileSignature: '9:10', fingerprintStamp: fingerprintStamp(fileStat),
+    contentFingerprint: fingerprint, localEvidence: { runtime: 80, tagYear: '1980' } }];
+  assert.equal((await scan(cached))[0].localEvidence.runtime, 80);
+  assert.deepEqual([pathReads, fingerprintReads, evidenceReads], [0, 0, 0]);
+  fileStat = { ...fileStat, ino: 9 };
+  let found = await scan(cached);
+  assert.equal(found[0].fileSignature, '9:10');
+  assert.equal(found[0].localEvidence.runtime, 105);
+  assert.equal(found[0].localEvidence.tagYear, undefined);
+  assert.deepEqual([pathReads, fingerprintReads, evidenceReads], [1, 1, 1]);
+  fileStat = { ...fileStat, ctimeMs: 12 };
+  evidence = { title: 'Partial tags' };
+  found = await scan(found);
+  const retryAfter = found[0].evidenceRetryAfter;
+  assert.equal(retryAfter, now + 15 * 60 * 1000);
+  assert.equal((await scan(found))[0].evidenceRetryAfter, retryAfter);
+  assert.deepEqual([pathReads, fingerprintReads, evidenceReads], [2, 2, 2]);
+  now = retryAfter;
+  evidence = new Error('Probe unavailable');
+  found = await scan(found);
+  assert.equal(found[0].localEvidence.title, 'Partial tags');
+  assert.ok(found[0].evidenceRetryAfter > retryAfter);
+  assert.deepEqual([pathReads, fingerprintReads, evidenceReads], [3, 2, 3]);
+  fileStat = { ...fileStat, ctimeMs: 13 };
+  evidence = { runtime: 115 };
+  found = await scan(found);
+  assert.equal(found[0].evidenceRetryAfter, undefined);
+  assert.equal(found[0].localEvidence.runtime, 115);
+  assert.deepEqual([pathReads, fingerprintReads, evidenceReads], [4, 3, 4]);
+  changeDuringProbe = true;
+  const [unstable] = await scan([]);
+  assert.equal(unstable.localEvidence, undefined);
+  assert.equal(unstable.contentFingerprint, undefined);
+  assert.equal(unstable.evidenceRetryAfter, undefined);
+  changeDuringProbe = false;
   for (const mode of ['disconnect', 'replacement']) {
     current = original;
     failureMode = mode;
-    await assert.rejects(handler(null, root, cached), /changed or disconnected/);
+    await assert.rejects(scan(found), /changed or disconnected/);
   }
 }
 checkScanRoot().catch(error => {

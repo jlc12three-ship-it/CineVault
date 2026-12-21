@@ -56,12 +56,19 @@ const { hasReachedMovieCredits } = require('../playback-progress');
   assert.equal(writes, 1);
 
   const main = fs.readFileSync('main.js', 'utf8');
-  const presentationSource = main.match(/^function playerPresentationOptions\(scriptPath\) \{[\s\S]*?^\}/m)?.[0];
+  const presentationSource = main.match(/^function playerPresentationOptions\(scriptPath, quality\) \{[\s\S]*?^\}/m)?.[0];
   assert.ok(presentationSource, 'Player presentation options were not found');
-  const presentation = vm.runInNewContext(presentationSource + '\nplayerPresentationOptions()');
+  const presentationOptions = vm.runInNewContext(presentationSource + '\nplayerPresentationOptions');
+  const presentation = presentationOptions();
+  const highQuality = presentationOptions(undefined, 'high');
+  const softwareDecoding = presentationOptions(undefined, 'software');
   assert.ok(presentation.includes('--fullscreen'));
   assert.ok(presentation.includes('--hwdec=auto'));
   assert.ok(presentation.includes('--video-sync=display-resample'));
+  assert.equal(highQuality[0], '--profile=high-quality');
+  assert.ok(softwareDecoding.includes('--hwdec=no'));
+  assert.ok(softwareDecoding.includes('--video-sync=audio'));
+  assert.deepEqual(presentationOptions(undefined, '--invalid'), presentation);
   assert.match(presentation.find(option => option.startsWith('--script-opts=')), /custom_button_1_mbtn_left_command=script-binding stats\/display-stats-toggle/);
   if (process.argv[2]) {
     const path = require('node:path');
@@ -74,13 +81,15 @@ const { hasReachedMovieCredits } = require('../playback-progress');
         Buffer.from('YUV4MPEG2 W32 H24 F24:1 Ip A1:1 C420jpeg\nFRAME\n'),
         Buffer.alloc(32 * 24 * 3 / 2, 128)
       ]));
-      const result = spawnSync(process.argv[2], [
-        '--no-config', ...presentation, '--osc=no', '--script=' + path.resolve('cinema-player.lua'), '--ao=null', '--vo=null', '--frames=1', '--', fixture
-      ], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
-      if (result.error) throw result.error;
-      const log = result.stdout + result.stderr;
-      assert.equal(result.status, 0, log);
-      assert.doesNotMatch(log, /ignoring unknown key|unknown option|Lua error|Error loading script/i);
+      for (const options of [presentation, highQuality, softwareDecoding]) {
+        const result = spawnSync(process.argv[2], [
+          '--no-config', ...options, '--osc=no', '--script=' + path.resolve('cinema-player.lua'), '--ao=null', '--vo=null', '--frames=1', '--', fixture
+        ], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+        if (result.error) throw result.error;
+        const log = result.stdout + result.stderr;
+        assert.equal(result.status, 0, log);
+        assert.doesNotMatch(log, /ignoring unknown key|unknown option|Unknown profile|Lua error|Error loading script/i);
+      }
     } finally {
       fs.rmSync(temporary, { recursive: true, force: true });
     }
@@ -96,18 +105,23 @@ const { hasReachedMovieCredits } = require('../playback-progress');
   decorateTrailer(trailer, result => assert.equal(result.requestHeaders.Referer, 'https://local.cinevault.desktop/'));
   decorateTrailer({ ...trailer, webContentsId: 8, requestHeaders: {} }, result => assert.equal(result.requestHeaders.Referer, undefined));
 
-  const source = html.match(/^async function watchFilm\(i,fromStart=false\).*$/m)?.[0];
+  const source = html.match(/^async function startDesktopPlayback\([\s\S]+?^async function watchFilm\(i,fromStart=false\).*$/m)?.[0];
   assert.ok(source, 'Watch film action was not found');
   const file = 'C:\\Films\\Test Film.mkv';
   const played = [];
   const offsets = [];
+  const scenes = [];
   const errors = [];
   const recovery = [];
+  let retry;
   const context = {
-    window: { desktop: { play: async (path, offset) => { played.push(path); offsets.push(offset); } } },
-    films: [{ path: file }], launchCinema: (film, offset) => context.window.desktop.play(film.path, offset), resumePosition: () => 120, visibleInKidsMode: () => true, removePlaybackProgress() {}, notify: message => errors.push(message),
-    showPlaybackRecovery: (film, status) => recovery.push([film.path, status])
+    window: { desktop: { play: async (path, offset, scene) => { played.push(path); offsets.push(offset); scenes.push(scene); } } },
+    activeViewer: { id: 'main' }, films: [{ path: file }],
+    launchCinema: (film, offset, scene) => context.window.desktop.play(film.path, offset, scene),
+    resumePosition: () => 120, visibleInKidsMode: () => true, removePlaybackProgress() {}, notify: message => errors.push(message),
+    showPlaybackRecovery: (film, status, action) => { recovery.push([film.path, status]); retry = action; }
   };
+  const recordPlayback = context.window.desktop.play;
   await vm.runInNewContext(source + '\nwatchFilm(0)', context);
   assert.deepEqual(played, [file]);
   await vm.runInNewContext(source + '\nwatchFilm(0, true)', context);
@@ -118,6 +132,20 @@ const { hasReachedMovieCredits } = require('../playback-progress');
     await vm.runInNewContext(source + '\nwatchFilm(0)', context);
   }
   assert.deepEqual(recovery, ['offline', 'missing', 'folder', 'player'].map(status => [file, status]));
+  await vm.runInNewContext(source + '\nwatchFilm(0, true)', context);
+  context.window.desktop.play = recordPlayback;
+  await retry();
+  assert.equal(offsets.at(-1), 0, 'Retry should preserve play-from-start');
+  context.window.desktop.play = async () => ({ status: 'player' });
+  await vm.runInNewContext(source + '\nstartDesktopPlayback(films[0], 27.75, {scene:true})', context);
+  context.window.desktop.play = recordPlayback;
+  await retry();
+  assert.equal(offsets.at(-1), 27.75, 'Retry should preserve a dialogue timestamp');
+  assert.equal(scenes.at(-1), true);
+  context.activeViewer.id = 'kids';
+  const playbackCount = played.length;
+  await retry();
+  assert.equal(played.length, playbackCount, 'Retry belongs to the originating profile');
 
   context.window.desktop.play = async () => { throw new Error('Film is outside the selected library.'); };
   await vm.runInNewContext(source + '\nwatchFilm(0)', context);

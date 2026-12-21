@@ -28,6 +28,41 @@ async function fetchPlayback(url, options, timeout = 10_000) {
   }
 }
 
+function originalCodecCapabilities(video) {
+  const candidates = [
+    ['avc4k', 'video/mp4; codecs="avc1.640033, mp4a.40.2"'],
+    ['hvc1', 'video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"'],
+    ['hev1', 'video/mp4; codecs="hev1.1.6.L120.B0, mp4a.40.2"'],
+    ['hvc110', 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"'],
+    ['hev110', 'video/mp4; codecs="hev1.2.4.L153.B0, mp4a.40.2"'],
+    ['av1', 'video/mp4; codecs="av01.0.08M.08, mp4a.40.2"']
+  ];
+  for (const codec of ['vp8', 'vp9']) {
+    for (const audio of ['', 'opus', 'vorbis']) {
+      candidates.push([audio ? `${codec}-${audio}` : codec, `video/webm; codecs="${[codec, audio].filter(Boolean).join(', ')}"`]);
+    }
+  }
+  const supported = candidates.filter(([, mime]) => video.canPlayType(mime) === 'probably').map(([codec]) => codec);
+  if (window.matchMedia?.('(video-dynamic-range: high)').matches) supported.push('hdr');
+  return supported.join(',');
+}
+
+function mobileRestorePoint(video, position, duration, direct) {
+  const ranges = video.seekable;
+  if (!ranges.length) return null;
+  const end = ranges.end(ranges.length - 1);
+  const fullDuration = direct && Number.isFinite(video.duration) ? video.duration : duration;
+  // Event playlists advertise only the portion already processed. Wait for the saved timestamp.
+  if (position >= end) {
+    if (!(fullDuration > 0 && end + 1 >= fullDuration)) return null;
+    position = Math.max(0, end - 5);
+  }
+  for (let index = 0; index < ranges.length; index++) {
+    if (position < ranges.end(index)) return Math.max(position, ranges.start(index));
+  }
+  return null;
+}
+
 function createMobilePlaybackSource(video, session, { current, status, mode, loadHls, stopStream }) {
   const delays = [700, 1600, 3200];
   let attempt;
@@ -38,6 +73,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   let waitingTimer;
   let connectionLost = false;
   let preference = 'direct';
+  const codecs = originalCodecCapabilities(video);
   function recordPosition() {
     if (current() && attempt?.attached && !session.waitForSeek && !video.error && Number.isFinite(video.currentTime)) {
       session.lastPlaybackPosition = video.currentTime;
@@ -63,13 +99,14 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     video.onerror = null;
     player?.destroy();
     player = null;
+    const released = keepStream ? undefined : stopStream(backend?.token);
     if (!keepStream) {
-      stopStream(backend?.token);
       backend = null;
     }
     video.pause();
     video.removeAttribute('src');
     video.load();
+    return released;
   }
 
   function playWhenReady() {
@@ -110,7 +147,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   async function prepare(nextPreference, reuse = false) {
     if (!current()) return;
     rememberPosition();
-    clear(reuse);
+    const released = clear(reuse);
     preference = nextPreference;
     const active = attempt = { abort: new AbortController() };
     const { signal } = active.abort;
@@ -126,10 +163,13 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     }
 
     try {
+      if (released) await released;
+      if (!isActive()) return;
       const retained = Boolean(backend);
       if (!backend || backend.mode === 'direct') {
         // Negotiating direct playback again validates the file after a PC/server restart.
         const headers = profileHeaders(session.profileId, { 'X-CineVault-Playback': preference });
+        if (preference === 'direct' && codecs) headers['X-CineVault-Codecs'] = codecs;
         if (session.audioId !== undefined) headers['X-CineVault-Audio'] = String(session.audioId);
         const response = await fetchPlayback('/convert/' + session.item.id, { method: 'POST', headers, signal });
         if (!response.ok) {
@@ -142,7 +182,8 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
         backend = started;
       }
       const { token, mode: streamMode } = backend;
-      mode(streamMode);
+      if (Number.isFinite(backend.duration)) session.sourceDuration = backend.duration;
+      mode(streamMode, backend.quality);
       video.onerror = () => failed(video.error?.code === 2 || navigator.onLine === false);
       if (streamMode === 'direct') {
         active.attached = true;
@@ -238,14 +279,17 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   window.addEventListener('online', online);
   return {
     start() { return prepare(preference); },
-    retry(compatible = false) {
-      if (compatible && preference === 'compatibility' && attempt) return;
+    retry(nextPreference = preference) {
+      const switching = nextPreference !== preference;
       reconnects = 0;
       connectionLost = false;
-      return prepare(compatible ? 'compatibility' : preference, !compatible && Boolean(backend));
+      return prepare(nextPreference, !switching && Boolean(backend));
     },
     playWhenReady,
-    canRestore: () => Boolean(current() && attempt?.attached),
+    restorePoint() {
+      if (!current() || !attempt?.attached || !session.resume) return null;
+      return mobileRestorePoint(video, session.resume, session.sourceDuration, backend?.mode === 'direct');
+    },
     suspend() {
       rememberPosition();
       clear(true);
@@ -438,6 +482,7 @@ function createMobilePlayerControls(video, player) {
         subtitles: Array.isArray(data.subtitles) ? data.subtitles : [],
         duration: Number.isFinite(data.duration) ? data.duration : 0
       };
+      if (state.tracks.duration > 0) state.session.sourceDuration = state.tracks.duration;
       const audioMatches = preferredTracks(state.tracks.audio, preferences.audio);
       state.session.audioId = (audioMatches.find(entry => entry.default) || audioMatches[0])?.id;
       const matches = preferredTracks(state.tracks.subtitles, preferences.subtitle);

@@ -1,11 +1,16 @@
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { mock } = require('node:test');
 const { setTimeout: pause } = require('node:timers/promises');
 const { createMobileStreaming } = require('../mobile-streaming');
+
+function inputLog(ffmpeg, file) {
+  const result = spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' });
+  return result.stderr;
+}
 
 async function check() {
   const ffmpeg = process.argv[2] ? path.resolve(process.argv[2]) : 'ffmpeg';
@@ -15,6 +20,8 @@ async function check() {
   const remux = path.join(directory, 'Remux.mkv');
   const audio = path.join(directory, 'Audio.mkv');
   const multi = path.join(directory, 'Multi.mkv');
+  const webm = path.join(directory, 'Browser.webm');
+  const hdr = path.join(directory, 'HDR.mp4');
   const embedded = path.join(directory, 'embedded.srt');
   const sidecar = path.join(directory, 'Multi.es.forced.srt');
   const key = 'ef'.repeat(24);
@@ -36,7 +43,16 @@ async function check() {
     execFileSync(ffmpeg, [
       '-v', 'error', '-i', mp4,
       '-map', '0:v', '-map', '0:a', '-c', 'copy', remux,
-      '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-c:a', 'ac3', audio
+      '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-c:a', 'ac3', audio,
+      '-map', '0:v', '-map', '0:a', '-c:v', 'libvpx', '-b:v', '200k', '-c:a', 'libopus', webm
+    ]);
+    execFileSync(ffmpeg, [
+      '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=48', '-i', mp4, '-t', '2',
+      '-map', '0:v', '-map', '1:a', '-c:a', 'copy',
+      '-c:v', 'libx265', '-x265-params',
+      'pools=none:frame-threads=1:log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc',
+      '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1', '-color_primaries', 'bt2020',
+      '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', hdr
     ]);
     await fs.writeFile(embedded, '1\n00:00:00,250 --> 00:00:02,250\nEmbedded caption\n');
     await fs.writeFile(sidecar, '1\n00:00:00,500 --> 00:00:02,500\nExternal caption\n');
@@ -47,6 +63,7 @@ async function check() {
       '-c:v', 'copy', '-c:a:0', 'aac', '-c:a:1', 'ac3', '-c:s', 'srt',
       '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn',
       '-metadata:s:a:1', 'title=Commentary', '-metadata:s:s:0', 'language=eng', '-disposition:s:0', 'forced',
+      '-disposition:a:0', '0', '-disposition:a:1', 'default',
       multi
     ]);
     mock.method(os, 'networkInterfaces', () => ({
@@ -58,9 +75,15 @@ async function check() {
         backdrop: 'https://elsewhere.invalid/still.jpg' },
       { path: remux, title: 'Remux' },
       { path: audio, title: 'Audio' },
-      { path: multi, title: 'Multi' }
+      { path: multi, title: 'Multi' },
+      { path: webm, title: 'Browser' },
+      { path: hdr, title: 'HDR' }
     ];
-    const { urls, code } = await server.start(entries);
+    const starting = server.start([]);
+    const alsoStarting = server.start(entries.slice(0, 1));
+    server.update(entries);
+    const [{ urls, code, count }] = await Promise.all([starting, alsoStarting]);
+    assert.equal(count, entries.length, 'Publish the latest catalogue received during startup');
     const link = new URL(urls[0]);
     const origin = 'http://127.0.0.1:' + link.port;
     const page = await (await fetch(origin)).text();
@@ -98,7 +121,7 @@ async function check() {
     const cookie = connect.headers.get('set-cookie').split(';')[0];
     const headers = { Cookie: cookie };
     const catalogue = await (await fetch(origin + '/catalogue', { headers })).json();
-    const [direct, convert, remuxItem, audioItem, multiItem] = catalogue;
+    const [direct, convert, remuxItem, audioItem, multiItem, webmItem, hdrItem] = catalogue;
     assert.equal(direct.direct, true);
     assert.equal(direct.backdrop, '/still.jpg');
     assert.equal(direct.logo, '/title.png');
@@ -131,19 +154,22 @@ async function check() {
     // The muxer can shift timestamps slightly to account for AAC priming.
     assert.ok(time >= 0.25 && time < 0.3);
     assert.ok(Math.abs(end - time - 2) < 0.002);
-    const prepare = (item, preference = 'direct', selectedAudio) => fetch(origin + '/convert/' + item.id, {
+    const prepare = (item, preference = 'direct', selectedAudio, codecs) => fetch(origin + '/convert/' + item.id, {
       method: 'POST', headers: { ...headers, 'X-CineVault-Playback': preference,
-        ...(selectedAudio === undefined ? {} : { 'X-CineVault-Audio': String(selectedAudio) }) }
+        ...(selectedAudio === undefined ? {} : { 'X-CineVault-Audio': String(selectedAudio) }),
+        ...(codecs ? { 'X-CineVault-Codecs': codecs } : {}) }
     });
     assert.deepEqual(await (await prepare(direct)).json(), { mode: 'direct' });
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);
     assert.equal((await clip.arrayBuffer()).byteLength, 2);
-    async function checkHls(item, expectedMode, preference, selectedAudio) {
-      const response = await prepare(item, preference, selectedAudio);
+    async function checkHls(item, expectedMode, preference, selectedAudio, codecs) {
+      const response = await prepare(item, preference, selectedAudio, codecs);
       assert.equal(response.status, 200);
-      const { token, mode } = await response.json();
+      const { token, mode, duration, quality } = await response.json();
       assert.equal(mode, expectedMode);
+      assert.ok(duration > 0);
+      assert.equal(quality, preference === 'low-bandwidth' ? preference : undefined);
       const track = origin + '/hls/' + token + '/';
       let status;
       for (let i = 0; i < 100; i++) {
@@ -170,7 +196,18 @@ async function check() {
     await checkHls(remuxItem, 'remux');
     await checkHls(audioItem, 'audio');
     await checkHls(convert, 'transcode');
-    await checkHls(remuxItem, 'transcode', 'compatibility');
+    const compatibleOutput = await checkHls(remuxItem, 'transcode', 'compatibility');
+    assert.match(inputLog(ffmpeg, compatibleOutput), /Audio: aac \(LC\).* stereo\b/);
+    assert.deepEqual(await (await prepare(webmItem, 'direct', undefined, 'vp8-opus')).json(), { mode: 'direct' });
+    assert.equal((await fetch(origin + '/stream/' + webmItem.id, { headers })).headers.get('content-type'), 'video/webm');
+    await checkHls(webmItem, 'transcode');
+    assert.deepEqual(await (await prepare(hdrItem, 'direct', undefined, 'hvc110,hdr')).json(), { mode: 'direct' });
+    const sdrOutput = await checkHls(hdrItem, 'transcode', 'direct', undefined, 'hvc110');
+    assert.match(inputLog(ffmpeg, sdrOutput), /Video: h264.* yuv420p\([^)]*bt709[^)]*\).*48 fps/);
+    assert.match(inputLog(ffmpeg, sdrOutput), /Audio: aac \(LC\).* mono\b/);
+    const lowerBandwidth = await checkHls(hdrItem, 'transcode', 'low-bandwidth');
+    assert.match(inputLog(ffmpeg, lowerBandwidth), /Video: h264.* 160x90 .*30 fps/);
+    assert.equal((await prepare(direct, 'direct', undefined, 'invalid;codec')).status, 400);
     const concurrent = await Promise.all([prepare(remuxItem), prepare(audioItem)]);
     assert.deepEqual(concurrent.map(response => response.status), [200, 200]);
     const running = await Promise.all(concurrent.map(response => response.json()));
@@ -209,8 +246,9 @@ async function check() {
     }
     assert.equal((await prepare(multiItem, 'direct', 99)).status, 400);
     assert.equal((await prepare(multiItem, 'direct', '2,1')).status, 400);
-    await checkHls(multiItem, 'remux');
-    const selectedAudio = await checkHls(multiItem, 'audio', 'direct', tracks.audio[1].id);
+    assert.equal(tracks.audio[1].default, true);
+    await checkHls(multiItem, 'remux', 'direct', tracks.audio[0].id);
+    const selectedAudio = await checkHls(multiItem, 'audio');
     const pcm = execFileSync(ffmpeg, [
       '-v', 'error', '-ss', '0.5', '-i', selectedAudio, '-t', '0.25', '-vn', '-ac', '1', '-ar', '8000',
       '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'

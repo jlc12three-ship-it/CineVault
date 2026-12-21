@@ -11,6 +11,8 @@ const inputOptions = [
   '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpeg,mpegts,flv'
 ];
 const directContainer = /\.(mp4|m4v|mov)$/i;
+const mp4Container = /\.(mp4|m4v)$/i;
+const streamThreads = String(Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2))));
 const textSubtitles = new Set(['subrip', 'ass', 'ssa', 'webvtt', 'mov_text', 'text']);
 const sidecarFormats = new Map([['.srt', 'srt'], ['.vtt', 'webvtt'], ['.ass', 'ass'], ['.ssa', 'ass']]);
 const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
@@ -44,7 +46,7 @@ function readInputInfo(log) {
     const layout = /\bHz, ([^,]+)/.exec(stream.details)?.[1];
     const label = trackLabel('Audio', index + 1, stream.language, stream.title);
     return {
-      id: stream.id, language: stream.language,
+      id: stream.id, language: stream.language, codec,
       label: [label, codec?.toUpperCase(), layout].filter(Boolean).join(' · '),
       default: stream.details.includes('(default)'),
       compatible: /^aac \(LC\)/.test(stream.details) && /, (mono|stereo),/.test(stream.details)
@@ -61,7 +63,13 @@ function readInputInfo(log) {
     });
   const video = videos[0]?.details || '';
   const resolution = /, (\d+)x(\d+)(?:[\s,]|$)/.exec(video);
+  const width = Number(resolution?.[1]);
+  const height = Number(resolution?.[2]);
   const frameRate = Number(/, (\d+(?:\.\d+)?) fps\b/.exec(video)?.[1]);
+  const hdr = /\b(?:smpte2084|arib-std-b67)\b/.test(video);
+  const interlaced = /\b(?:top first|bottom first|interlaced)\b/.test(video);
+  const yuv420 = /, yuvj?420p(?:\(|,)/.test(video);
+  const hevcTag = /\((hvc1|hev1) \/ /.exec(video)?.[1];
   const durationLine = /^\s*Duration: ([^,]+), [^\r\n]+/m.exec(log);
   const bitrate = Number(/bitrate: (\d+) kb\/s/.exec(durationLine?.[0] || '')?.[1]);
   const time = /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(durationLine?.[1] || '');
@@ -69,10 +77,11 @@ function readInputInfo(log) {
   return {
     container: container.split(','),
     videos: videos.length,
-    audio, subtitles, duration,
-    compatibleVideo: /^h264\b/.test(video) && /, yuv420p(?:\(|,)/.test(video) &&
-      resolution && Number(resolution[1]) <= 1920 && Number(resolution[2]) <= 1080 &&
-      frameRate > 0 && frameRate <= 60 && bitrate > 0 && bitrate <= 12000
+    audio, subtitles, duration, hdr, interlaced, frameRate, width, height, yuv420, hevcTag,
+    hevc10: /^hevc \(Main 10\)/.test(video) && /, yuv420p10le(?:\(|,)/.test(video),
+    videoCodec: /^\w+/.exec(video)?.[0],
+    compatibleVideo: /^h264\b/.test(video) && yuv420 && !hdr && !interlaced &&
+      width <= 1920 && height <= 1080 && frameRate > 0 && frameRate <= 60 && bitrate > 0 && bitrate <= 12000
   };
 }
 
@@ -120,6 +129,46 @@ async function findSidecars(file) {
   return found.sort((a, b) => a.file.localeCompare(b.file));
 }
 
+function canPlayOriginal(file, info, audio, capabilities) {
+  if (!info) return directContainer.test(file);
+  if (info.videos !== 1 || info.audio.length > 1) return false;
+  if (directContainer.test(file) && info.container.includes('mp4') && (!audio || audio.compatible)) {
+    if (info.compatibleVideo) return true;
+    if (!mp4Container.test(file) || info.interlaced || !(info.width <= 3840 && info.height <= 2160 &&
+      info.frameRate > 0 && info.frameRate <= 60)) return false;
+    if (info.videoCodec === 'hevc') return Boolean(info.hevcTag && capabilities.has(info.hevcTag + (info.yuv420 ? '' : '10')) &&
+      (info.yuv420 || info.hevc10) && (!info.hdr || capabilities.has('hdr')));
+    if (info.hdr || !info.yuv420) return false;
+    if (info.videoCodec === 'h264') return capabilities.has('avc4k');
+    if (info.videoCodec === 'av1') return capabilities.has('av1');
+  }
+  if (!/\.webm$/i.test(file) || !info.container.includes('webm') || !info.yuv420 || info.hdr || info.interlaced) return false;
+  if (info.videoCodec !== 'vp8' && info.videoCodec !== 'vp9') return false;
+  const format = audio ? `${info.videoCodec}-${audio.codec}` : info.videoCodec;
+  return capabilities.has(format);
+}
+
+function videoConversion(info, lowBandwidth) {
+  const height = lowBandwidth ? 720 : 1080;
+  const width = lowBandwidth ? 1280 : 1920;
+  const maxFrameRate = lowBandwidth ? 30 : 60;
+  const filters = [];
+  if (info?.interlaced) filters.push('yadif=mode=send_frame:deint=interlaced');
+  if (info?.frameRate > maxFrameRate) filters.push('fps=' + maxFrameRate);
+  filters.push(`scale=w=min(${width}\\,iw):h=min(${height}\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2`);
+  if (info?.hdr) {
+    // Downscale in the source color space before converting to linear RGB for tone mapping.
+    filters.push('zscale=transfer=linear:npl=100', 'format=gbrpf32le', 'zscale=primaries=bt709',
+      'tonemap=tonemap=hable', 'zscale=transfer=bt709:matrix=bt709:range=limited');
+  }
+  return [
+    '-vf', filters.join(','), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-threads:v', streamThreads,
+    '-preset', 'veryfast', '-crf', lowBandwidth ? '24' : '21',
+    '-maxrate', lowBandwidth ? '2M' : '8M', '-bufsize', lowBandwidth ? '4M' : '16M',
+    '-force_key_frames', 'expr:gte(t,n_forced*4)'
+  ];
+}
+
 function createMobileTranscode(executable, resolveFile) {
   const streams = new Map();
   let pending = Promise.resolve();
@@ -151,16 +200,6 @@ function createMobileTranscode(executable, resolveFile) {
     const info = await cached.info;
     if (!info && inputCache.get(file) === cached) inputCache.delete(file);
     return { info, stamp };
-  }
-
-  function playbackMode(file, info, audio, preference) {
-    if (preference === 'compatibility') return 'transcode';
-    const compatibleAudio = !audio || audio.compatible;
-    if (preference === 'direct' && directContainer.test(file) && (!info ||
-        (info.compatibleVideo && compatibleAudio && info.container.includes('mp4') &&
-          info.videos === 1 && info.audio.length <= 1))) return 'direct';
-    if (!info?.compatibleVideo) return 'transcode';
-    return compatibleAudio ? 'remux' : 'audio';
   }
 
   async function trackInfo(requestedFile) {
@@ -254,26 +293,28 @@ function createMobileTranscode(executable, resolveFile) {
     });
   }
 
-  function start(requestedFile, preference, audioId) {
+  async function start(requestedFile, preference, audioId, capabilities = new Set()) {
+    const file = await fs.realpath(await resolveFile(requestedFile));
+    const { info } = await inputInfo(file);
+    if (controller.signal.aborted) return null;
+    const selectedAudio = audioId === undefined ? info?.audio.find(track => track.default) || info?.audio[0]
+      : info?.audio.find(track => track.id === audioId);
+    if (audioId !== undefined && !selectedAudio) return null;
+    if (preference === 'direct' && canPlayOriginal(file, info, selectedAudio, capabilities)) return { mode: 'direct' };
+    const lowBandwidth = preference === 'low-bandwidth';
+    const convertVideo = lowBandwidth || preference === 'compatibility' || !info?.compatibleVideo;
+    const copyAudio = !lowBandwidth && preference !== 'compatibility' &&
+      (selectedAudio ? selectedAudio.compatible : Boolean(info));
+    const mode = convertVideo ? 'transcode' : copyAudio ? 'remux' : 'audio';
     return serialize(async () => {
-      const file = await resolveFile(requestedFile);
-      const info = preference === 'compatibility' && audioId === undefined ? null : (await inputInfo(file)).info;
       if (controller.signal.aborted) return null;
-      const selectedAudio = audioId === undefined ? info?.audio[0] : info?.audio.find(track => track.id === audioId);
-      if (audioId !== undefined && !selectedAudio) return null;
-      const mode = playbackMode(file, info, selectedAudio, preference);
-      if (mode === 'direct') return { mode };
       if (streams.size >= 2) return { busy: true };
       const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-mobile-'));
-      const videoOptions = mode === 'transcode' ? [
-        '-vf', 'scale=w=min(1920\\,iw):h=min(1080\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2',
-        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '22',
-        '-maxrate', '6M', '-bufsize', '12M', '-force_key_frames', 'expr:gte(t,n_forced*4)'
-      ] : ['-c:v', 'copy'];
-      const audioOptions = mode === 'remux' ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', '160k'];
+      const videoOptions = convertVideo ? videoConversion(info, lowBandwidth) : ['-c:v', 'copy'];
+      const audioOptions = copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', lowBandwidth ? '96k' : '160k'];
       const child = spawn(executable, [
-        ...inputOptions, '-loglevel', 'error',
-        '-i', file, '-map', '0:V:0', '-map', audioId === undefined ? '0:a:0?' : '0:' + audioId,
+        ...inputOptions, '-loglevel', 'error', '-threads:v', streamThreads, '-filter_threads', streamThreads,
+        '-i', file, '-map', '0:V:0', '-map', selectedAudio ? '0:' + selectedAudio.id : '0:a:0?',
         ...videoOptions, ...audioOptions,
         '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'event',
         '-hls_flags', 'independent_segments+temp_file', '-hls_segment_filename', 'part-%06d.ts', 'index.m3u8'
@@ -292,7 +333,8 @@ function createMobileTranscode(executable, resolveFile) {
       });
       streams.set(job.token, job);
       touch(job, true);
-      return { token: job.token, mode };
+      return { token: job.token, mode, duration: info?.duration ?? null,
+        ...(lowBandwidth ? { quality: 'low-bandwidth' } : {}) };
     });
   }
 

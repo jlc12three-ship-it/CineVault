@@ -170,6 +170,10 @@ async function checkCatalogue() {
   assert.equal(review.moves.length, 0);
   assert.equal(vm.runInContext('driveMoveCandidates(driveChanges.added,driveChanges.missing).length', review), 1);
 
+  const partialRead = await scan([{ ...original, evidenceRetryAfter: 1000 }]);
+  assert.equal(partialRead.moves.length, 0);
+  assert.equal((await partialRead.dbGet('films'))[0].evidenceRetryAfter, 1000);
+
   const interrupted = await scan([moved], { interrupt: true });
   assert.equal(interrupted.saved[moved.path].fav, true);
   assert.equal(interrupted.meta[original.path].id, 91);

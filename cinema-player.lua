@@ -12,6 +12,8 @@ local logo_checked_at = -1
 local capture_path = os.getenv("CINEVAULT_CAPTURE")
 local logo_geometry
 local volume_until = 0
+local next_render = 0
+local chapters = {}
 local track_menu, track_page = nil, 1
 local observed_audio = {}
 local kids_intro = os.getenv("CINEVAULT_KIDS") == "1"
@@ -185,19 +187,21 @@ local function volume_bar(parts, x, y, muted, volume)
 end
 
 local function render()
+    if not ready then return end
+    local now = mp.get_time()
+    if now < next_render then return end
     local width, height = mp.get_osd_size()
-    if not ready or width <= 0 or height <= 0 then return end
+    if width <= 0 or height <= 0 then return end
     if pending_intro then
         pending_intro=false
         intro=true
-        intro_start=mp.get_time()
+        intro_start=now
         local was_paused=mp.get_property_bool("pause",false)
         mp.set_property_bool("pause",true)
         if not was_paused then mp.add_timeout(intro_duration,function() mp.set_property_bool("pause",false) end) end
     end
     local scale = math.min(width / 960, height / 540)
     local w, h = math.floor(width / scale), math.floor(height / scale)
-    local now = mp.get_time()
     local mouse = mp.get_property_native("mouse-pos", {})
     local x, y = (mouse.x or -1) / scale, (mouse.y or -1) / scale
     if x ~= prior_x or y ~= prior_y then
@@ -206,6 +210,7 @@ local function render()
     end
     local visible = track_menu or mouse.hover and (now - last_move < 2.4 or y >= h - 76) or mp.get_property_bool("pause", false)
     local volume_feedback = now < volume_until
+    next_render = (intro or visible or volume_feedback) and 0 or now + .12
     local parts = {}
     if (intro or not visible) and logo_geometry then
         mp.commandv("overlay-remove", 1)
@@ -264,7 +269,7 @@ local function render()
         if progress>1 then parts[#parts+1]=rect(left,track-math.floor(stroke/2),progress,stroke,gold) end
         if duration>0 then
             local previous_marker=left
-            for _,chapter in ipairs(mp.get_property_native("chapter-list", {})) do
+            for _,chapter in ipairs(chapters) do
                 if type(chapter.time)=="number" and chapter.time>0 and chapter.time<duration then
                     local marker=left+(right-left)*chapter.time/duration
                     if marker-previous_marker>=5 then
@@ -362,6 +367,7 @@ end}},panel,"force")
 mp.disable_key_bindings(panel)
 mp.register_event("file-loaded",function()
     ready=true
+    next_render=0
     pending_intro=mp.get_property("options/vo","")~="null"
     render()
 end)
@@ -370,11 +376,15 @@ mp.add_forced_key_binding("MBTN_LEFT_DBL", "cinevault-double-click-home", functi
     if not input_enabled then return_home() end
 end)
 mp.observe_property("pause", "bool", function(_, paused)
+    next_render=0
     if ready and paused then save_frame() end
 end)
+mp.observe_property("mouse-pos", "native", function() next_render=0 end)
+mp.observe_property("chapter-list", "native", function(_, value) chapters=value or {} end)
 local function on_audio_change(name, value)
     if ready and observed_audio[name] ~= nil and observed_audio[name] ~= value then
         volume_until = mp.get_time() + 1.4
+        next_render=0
     end
     observed_audio[name] = value
 end

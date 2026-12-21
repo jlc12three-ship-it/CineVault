@@ -40,7 +40,7 @@ function registerLibrarySearch(getWindow) {
     if (!owner || event.sender !== owner || event.senderFrame !== owner.mainFrame ||
         !Number.isSafeInteger(targetRevision)) return null;
     const indexWorker = unavailable ? null : await (workerReady ??= makeWorker());
-    if (!indexWorker) return null;
+    if (!indexWorker || (action === 'candidates' && pending.size >= 16)) return null;
     return new Promise(resolve => {
       const id = ++nextId;
       pending.set(id, resolve);
@@ -58,7 +58,10 @@ function registerLibrarySearch(getWindow) {
     return request(event, 'rebuild', documents, revision);
   });
   ipcMain.handle('search-index-candidates', (event, hints, revision) => {
-    if (!Array.isArray(hints?.titles) || !Array.isArray(hints?.concepts)) return null;
+    const term = value => typeof value === 'string' && value.length <= 240 && /^[a-z0-9 ]+$/.test(value);
+    if (!Array.isArray(hints?.titles) || hints.titles.length > 3 || !hints.titles.every(term) ||
+        !Array.isArray(hints.concepts) || hints.concepts.length > 48 ||
+        !hints.concepts.every(group => Array.isArray(group) && group.length > 0 && group.length <= 16 && group.every(term))) return null;
     return request(event, 'candidates', hints, revision);
   });
 }

@@ -256,29 +256,47 @@ ipcMain.handle('scan', async (_event, requestedPath, cached) => {
       for (let index = item.children.length - 1; index >= 0; index--) pending.push(item.children[index]);
     }
   }
-  const previous = new Map((Array.isArray(cached) ? cached : []).map(film => [film?.path?.toLowerCase(), film]));
+  const previous = new Map();
+  for (const film of Array.isArray(cached) ? cached : []) {
+    if (typeof film?.path === 'string') previous.set(film.path.toLowerCase(), film);
+  }
+  const now = Date.now();
+  const evidenceRetryDelay = 15 * 60 * 1000;
+  const hasRuntime = evidence => Number.isFinite(evidence?.runtime) && evidence.runtime > 0;
   let next = 0;
   async function scanEvidence() {
-    while (next < films.length) {
+    while (next < films.length && libraryRoots === rootSnapshot) {
       const film = films[next++];
       try {
         const stat = await fs.stat(film.path);
+        if (!stat.isFile()) continue;
         film.fileSignature = stat.size + ':' + stat.mtimeMs;
-        const old = previous.get(film.path.toLowerCase());
         const stamp = fingerprintStamp(stat);
         film.fingerprintStamp = stamp;
-        if (old?.fingerprintStamp === stamp && fingerprintPattern.test(old.contentFingerprint)) {
-          film.contentFingerprint = old.contentFingerprint;
-        } else {
-          film.contentFingerprint = await mediaFingerprint(await libraryFilmPath(film.path), stat).catch(() => undefined);
-        }
-        if (old?.fileSignature === film.fileSignature && Number.isFinite(old.localEvidence?.runtime) && old.localEvidence.runtime > 0) {
+        const old = previous.get(film.path.toLowerCase());
+        const unchanged = old?.fingerprintStamp === stamp;
+        if (unchanged) {
+          if (fingerprintPattern.test(old.contentFingerprint)) film.contentFingerprint = old.contentFingerprint;
           film.localEvidence = old.localEvidence;
-        } else {
-          const evidence = await probeFilmEvidence(await libraryFilmPath(film.path));
-          film.localEvidence = old?.fileSignature === film.fileSignature
-            ? { ...old.localEvidence, ...evidence }
-            : evidence;
+          if (!hasRuntime(film.localEvidence) && Number.isFinite(old.evidenceRetryAfter) &&
+              old.evidenceRetryAfter > now && old.evidenceRetryAfter <= now + evidenceRetryDelay) {
+            film.evidenceRetryAfter = old.evidenceRetryAfter;
+          }
+        }
+        const needsEvidence = !hasRuntime(film.localEvidence) && !film.evidenceRetryAfter;
+        if (!needsEvidence && film.contentFingerprint) continue;
+        const file = await libraryFilmPath(film.path);
+        if (!film.contentFingerprint) film.contentFingerprint = await mediaFingerprint(file, stat).catch(() => undefined);
+        if (needsEvidence) {
+          const evidence = await probeFilmEvidence(file).catch(() => undefined);
+          const current = await fs.stat(film.path).catch(() => null);
+          if (!current?.isFile() || fingerprintStamp(current) !== stamp) {
+            delete film.contentFingerprint;
+            delete film.localEvidence;
+            continue;
+          }
+          if (evidence) film.localEvidence = { ...film.localEvidence, ...evidence };
+          if (!hasRuntime(film.localEvidence)) film.evidenceRetryAfter = Date.now() + evidenceRetryDelay;
         }
       } catch {
         // Keep unreadable files in the catalogue for a later retry.
@@ -537,7 +555,7 @@ async function readMovieEvidence(file) {
 }
 
 async function probeFilmEvidence(file) {
-  const evidence = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieEvidence(file) || {} : {};
+  const evidence = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieEvidence(file).catch(() => null) || {} : {};
   if (evidence.runtime) return evidence;
   try {
     const { stdout, stderr } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
@@ -652,7 +670,7 @@ function prepareCinemaScript() {
   return cinemaScriptPath;
 }
 
-function playerPresentationOptions(scriptPath) {
+function playerPresentationOptions(scriptPath, quality) {
   const controls = {
     layout: 'bottombar',
     seekbarstyle: 'knob',
@@ -673,11 +691,13 @@ function playerPresentationOptions(scriptPath) {
     custom_button_2_mbtn_left_command: 'cycle-values video-sync audio display-resample'
   };
   const scriptOptions = Object.entries(controls).map(([key, value]) => `osc-${key}=${value}`);
+  const softwareDecoding = quality === 'software';
   return [
+    ...(quality === 'high' ? ['--profile=high-quality'] : []),
     '--fullscreen',
     '--cursor-autohide=2500',
-    '--hwdec=auto',
-    '--video-sync=display-resample',
+    softwareDecoding ? '--hwdec=no' : '--hwdec=auto',
+    softwareDecoding ? '--video-sync=audio' : '--video-sync=display-resample',
     '--title=${media-title} — CineVault',
     '--autofit-larger=90%x85%',
     ...(scriptPath ? ['--osc=no', '--osd-bar=no', '--script=' + scriptPath] : ['--script-opts=' + scriptOptions.join(',')])
@@ -826,7 +846,7 @@ ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   const title = typeof presentation?.title === 'string' ? presentation.title.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 160) : '';
   const proc = spawn(path.join(runtime, 'mpv', 'mpv.exe'), [
     '--force-window=yes', '--no-resume-playback', '--input-ipc-server=' + pipe,
-    ...playerPresentationOptions(scriptPath), ...start,
+    ...playerPresentationOptions(scriptPath, presentation?.quality), ...start,
     ...(title ? ['--force-media-title=' + title] : []),
     '--screenshot-format=jpg', '--', file
   ], { stdio: 'ignore', windowsHide: true, env: { ...process.env, CINEVAULT_LOGO: logo, CINEVAULT_CAPTURE: capture,

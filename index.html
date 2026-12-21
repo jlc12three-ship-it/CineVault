@@ -468,10 +468,14 @@ function visibleFilmArtwork(f){
 }
 function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleMobileLibraryRefresh();scheduleIntel()}function setToken(){token=$('tmdbToken').value.trim();try{localStorage.setItem('cv35token',token)}catch{};status(token?'Credential saved locally.':'Credential cleared.')}function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}async function api(endpoint,params={}){if(!token)throw Error('Enter a TMDB API key or read access token in Settings first.');let url=new URL('https://api.themoviedb.org/3/'+endpoint);Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));let headers={Accept:'application/json'};if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);else headers.Authorization='Bearer '+token;for(let attempt=0;attempt<3;attempt++){let r=await fetch(url,{headers,signal:AbortSignal.timeout(20000)});if(r.status===429){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue}if(!r.ok)throw Error('TMDB returned HTTP '+r.status);return r.json()}throw Error('TMDB rate limit reached. Try again later.')}async function testToken(){setToken();try{await api('configuration');status('Connected to TMDB successfully.')}catch(e){status(e.message)}}function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
 const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,manualLookup,tvEpisodeIdentity,findMatches}=window.CineVaultFilmMatching;
-async function lookup(film){
+async function lookup(film,retry=false){
   return findMatches(film,{
     api,
-    readEvidence:f=>f.localEvidence?.runtime||f.localEvidence?.title?f.localEvidence:localEvidence(f),
+    readEvidence:f=>{
+      const cached=f.localEvidence;
+      if(cached?.runtime||!retry&&(cached?.title||f.evidenceRetryAfter>Date.now()))return cached||{};
+      return localEvidence(f);
+    },
     readTitleCard:deepEvidence,
     isStopped:()=>stop,
     onVisualError:error=>status('Title card scan unavailable: '+error.message)
@@ -501,7 +505,7 @@ async function scanMeta(retry=false,eligible=()=>true){
         matchProgress.done=++done;
         continue;
       }
-      const results=await lookup(film);
+      const results=await lookup(film,retry);
       if(stop)break;
       if(md(film).id){
         matchProgress.done=++done;
@@ -550,17 +554,18 @@ function storeFilmMatch(film,movie){
 }
 const reviewProbes=new WeakSet();
 function reviewRuntime(f){
-  if(!window.desktop?.probeFilm||f.localEvidence||reviewProbes.has(f))return;
+  if(!window.desktop?.probeFilm||f.localEvidence||f.evidenceRetryAfter>Date.now()||reviewProbes.has(f))return;
   reviewProbes.add(f);
   void localEvidence(f).then(evidence=>{
     if(!f.localEvidence?.runtime)f.localEvidence=evidence;
     if(page==='Match review'&&!$('search').value)render();
   });
 }
-function reviewCandidate(f,{r,filename,tagged,weak,visual,conflicts}){
+function reviewCandidate(f,{r,filename,tagged,weak,visual,identified,conflicts}){
   const {id,title,release_date,poster_path,runtime}=r;
   const evidence=f.localEvidence||{};
   const reasons=[];
+  if(identified)reasons.push('Movie ID matches the filename');
   if(filename)reasons.push('Title match');
   if(weak&&!filename)reasons.push('Possible filename title');
   if(tagged)reasons.push('Embedded title matches');
@@ -581,7 +586,7 @@ function reviewGroup(f,candidates){
   if(householdFilmDetails[f.path]?.reviewSkipped)return 'skipped';
   if(!candidates.length)return 'empty';
   const strong=candidate=>!candidate.conflicts?.length&&Boolean(candidate.reasons?.some(reason=>
-    ['Title match','Title card match','Embedded title matches'].includes(reason)&&
+    reason==='Movie ID matches the filename'||['Title match','Title card match','Embedded title matches'].includes(reason)&&
     candidate.reasons.some(signal=>['Release year matches','Same runtime'].includes(signal))));
   return strong(candidates[0])&&!candidates.slice(1).some(strong)?'strong':'uncertain';
 }
@@ -820,8 +825,8 @@ function mobileCatalogEntries(){
       path:film.path,
       viewingIdentity:film.viewingIdentity,
       kidsAllowed:isKidsFilm(film),
-      title:episode?.show||md(film).title||film.title,
-      subtitle:episode?[season,episode.title].filter(Boolean).join(' · ')||film.title:String(md(film).release_date||'').slice(0,4),
+      title:episode?.show||movie.title||film.title,
+      subtitle:episode?[season,episode.title].filter(Boolean).join(' · ')||film.title:filmSearchYear(film),
       kind:episode||film.libraryKind==='tv'?'tv':'movie',
       showKey:episode?.key,
       season:episode?.season,
@@ -877,7 +882,6 @@ async function changeMobileStreaming(action){
       :action==='stop'?await window.desktop.stopMobileStreaming():await window.desktop.mobileStatus();
     if(action==='start')localStorage.removeItem('cvMobileAutoStart');
     if(action==='stop')localStorage.setItem('cvMobileAutoStart','off');
-    if(action==='auto')scheduleMobileLibraryRefresh();
     showMobileStreaming(status);
   }catch(error){if(action!=='auto')notify(error.message);}
 }
@@ -899,14 +903,17 @@ function refreshMatchProgress(){
   const tvRemaining=$('tvMatchReviewCount');
   if(tvRemaining)tvRemaining.textContent=unmatchedTVShows().length+' TV shows to review';
 }
+function desktopPlaybackQuality(){return localStorage.getItem('cvDesktopPlaybackQuality')||'balanced';}
 function desktopSettings(){
   const overview=desktopSettingsTab==='overview';
+  const playbackQuality=desktopPlaybackQuality();
   if(overview&&window.desktop.mobileStatus) queueMicrotask(()=>changeMobileStreaming('status'));
   return `<div class="settingsHeader"><h2>Settings</h2><div class="settingsActions" aria-label="Settings sections"><button aria-pressed="${overview}" onclick="openDesktopSettings('overview')">Overview</button><button aria-pressed="${!overview}" onclick="openDesktopSettings('advanced')">Advanced</button>${window.desktop.profiles?'<button type="button" onclick="openDesktopProfilePicker()">Household profiles</button>':''}</div></div>
   <div class="settingsGrid">${overview?`
     <section class="panel settingsCard"><h3>Library folders</h3>${libraryLocationSettings()}<progress id="driveProgress" aria-label="Checking film folder" hidden></progress><p id="driveStatus" class="muted" role="status"></p><div class="settingsActions"><button onclick="scanDrive()">Scan all folders</button><button id="reviewMissing" hidden onclick="showDriveChanges()">Review drive changes</button></div></section>
     <section class="panel settingsCard"><h3>Film and TV matching</h3><progress id="matchProgress" aria-label="Film matching progress" max="1" value="0"></progress><p class="muted"><span id="matchReviewCount"></span> · <span id="tvMatchReviewCount"></span><span id="metaStatus" role="status">${scanStatus?' · '+esc(scanStatus):''}</span></p><div class="settingsActions"><button onclick="go('Match review')">Review matches</button><button onclick="retryQueue()">Retry film matches</button><button onclick="retryTVMatches()">Retry TV matches</button><button onclick="stop=true">Stop matching</button></div></section>
     <section class="panel settingsCard"><h3>Appearance &amp; updates</h3>${artworkPreference()}<label>Theme <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label><div class="settingsActions"><button onclick="showDesktopUpdate({phase:'open'})">Check for updates</button></div></section>
+    <section class="panel settingsCard"><h3>Windows player</h3><label>Playback quality <select onchange="localStorage.setItem('cvDesktopPlaybackQuality',this.value)">${Object.entries({balanced:'Balanced',high:'High quality',software:'Software decoding'}).map(([value,label])=>`<option value="${value}" ${value===playbackQuality?'selected':''}>${label}</option>`).join('')}</select></label><p class="muted">Try software decoding if a video stutters or shows a black screen.</p></section>
     <section class="panel settingsCard"><h3>Phone &amp; TV streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
     ${intelPanel()}
   `:`
@@ -1053,23 +1060,25 @@ async function scanDesktopLibrary(startup=false){
     const existing=new Set(films.map(film=>film.path.toLowerCase()));
     added=found.filter(film=>!existing.has(film.path.toLowerCase()));
     let missing=films.filter(film=>scanned.has(ownerOf(film.path))&&!byPath.has(film.path.toLowerCase()));
-    const displaced=new Map(films.flatMap(film=>{
-      const current=byPath.get(film.path.toLowerCase());
-      return current&&driveFingerprint(film)&&driveFingerprint(current)&&film.contentFingerprint!==current.contentFingerprint
-        ? [[film,current]]:[];
-    }));
+    const displaced=new Map();
+    const canMove=added.length>0&&scanned.size===roots.length;
     let refreshed=0;
     const updated=films.map(film=>{
       const latest=byPath.get(film.path.toLowerCase());
-      if(!latest||(film.fileSignature===latest.fileSignature&&film.libraryKind===latest.libraryKind&&
+      if(!latest)return film;
+      if(canMove&&film.contentFingerprint!==latest.contentFingerprint&&driveFingerprint(film)&&driveFingerprint(latest)){
+        displaced.set(film,latest);
+      }
+      if(film.fileSignature===latest.fileSignature&&film.libraryKind===latest.libraryKind&&
         film.libraryRoot===latest.libraryRoot&&film.contentFingerprint===latest.contentFingerprint&&
-        film.fingerprintStamp===latest.fingerprintStamp&&JSON.stringify(film.localEvidence)===JSON.stringify(latest.localEvidence)))return film;
+        film.fingerprintStamp===latest.fingerprintStamp&&film.evidenceRetryAfter===latest.evidenceRetryAfter&&
+        JSON.stringify(film.localEvidence)===JSON.stringify(latest.localEvidence))return film;
       refreshed++;
-      return {...film,fileSignature:latest.fileSignature,localEvidence:latest.localEvidence,
+      return {...film,fileSignature:latest.fileSignature,localEvidence:latest.localEvidence,evidenceRetryAfter:latest.evidenceRetryAfter,
         libraryRoot:latest.libraryRoot,libraryKind:latest.libraryKind,
         contentFingerprint:latest.contentFingerprint,fingerprintStamp:latest.fingerprintStamp};
     });
-    const moves=scanned.size===roots.length
+    const moves=canMove&&(missing.length||displaced.size)
       ? await validateSelectedMoves(automaticDriveMoves(added,missing,displaced,found)) : new Map();
     if(JSON.stringify(assignedLibraryRoots())!==rootSnapshot)return;
     if(refreshed||moves.size){
@@ -1447,12 +1456,12 @@ window.desktop?.onPlaybackProgress?.(progress=>{
   if(final&&page==='TV Shows'&&tvEpisode(films[i]))renderTV();
 });
 window.addEventListener('focus',refreshContinueWatching);
-function showPlaybackRecovery(film,status){
+function showPlaybackRecovery(film,status,retry){
   const recovery={
     offline:['Drive offline','Reconnect the movie drive, then try again.','Try again'],
     missing:['Film file missing','The file may have moved or been renamed. Scan for changes to find its new path.','Scan for changes'],
     folder:['Film folder unavailable','Check the assigned film folder in Settings.','Open Settings'],
-    player:['Unable to play this file','MPV could not start playback. Check that the file opens in another player, then try again.','Try again']
+    player:['Unable to play this file','Try again, or select Software decoding under Windows player in Settings.','Try again']
   };
   const [title,message,label]=recovery[status]||recovery.player;
   const dialog=$('appPrompt');
@@ -1466,10 +1475,7 @@ function showPlaybackRecovery(film,status){
       $('modal').close();
       go('Settings');
       if(status==='missing')void scanDrive();
-    }else{
-      const index=films.findIndex(item=>item.path===film.path);
-      if(index>=0)void watchFilm(index);
-    }
+    }else void retry();
   };
   dialog.showModal();
 }
@@ -1496,6 +1502,7 @@ async function launchCinema(film,position,scene=false){
       kids:kidsMode,
       profileId,
       scene,
+      quality:desktopPlaybackQuality(),
       viewingIdentity:film.viewingIdentity,
       movie:!episode&&film.libraryKind!=='misc'
     });
@@ -1503,16 +1510,37 @@ async function launchCinema(film,position,scene=false){
     cinemaLaunchPending=false;
   }
 }
-async function watchFilm(i,fromStart=false){try{let film=films[i];if(!visibleInKidsMode(film))return;if(window.desktop?.play){const result=await launchCinema(film,fromStart?0:resumePosition(film));if(result?.alreadyLaunching)return;if(result?.status)showPlaybackRecovery(film,result.status);else if(fromStart&&resumePosition(film)){const index=films.indexOf(film);if(index>=0)removePlaybackProgress(index,true);}return;}if(!rootHandle)throw Error('Connect your movie folder in Settings first.');if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission was not granted.');let h=fileHandles.get(film.path);if(!h){let parts=film.path.split('\\').slice(2),dir=rootHandle;for(let p of parts.slice(0,-1))dir=await dir.getDirectoryHandle(p);h=await dir.getFileHandle(parts.at(-1))}let f=await h.getFile();stopPlayer();objectUrl=URL.createObjectURL(f);let d=$('cinemaPlayer');d.querySelector('h2').textContent=film.title;let v=d.querySelector('video');d.querySelector('.playStatus').textContent='';v.onerror=()=>{d.querySelector('.playStatus').textContent='This file or its audio/video codec is not supported by your browser. Try an H.264/AAC MP4.'};v.src=objectUrl;d.showModal();v.play().catch(()=>{if(!v.error)d.querySelector('.playStatus').textContent='Press play to begin.'})}catch(e){notify(e.message)}}
+async function startDesktopPlayback(film,position,{scene=false,fromStart=false}={}){
+  const profileId=activeViewer.id;
+  try{
+    const result=await launchCinema(film,position,scene);
+    if(result?.alreadyLaunching||profileId!==activeViewer.id)return;
+    if(result?.status){
+      showPlaybackRecovery(film,result.status,()=>{
+        if(profileId!==activeViewer.id)return;
+        const current=films.find(item=>item.path===film.path&&item.viewingIdentity===film.viewingIdentity);
+        if(current&&visibleInKidsMode(current))return startDesktopPlayback(current,position,{scene,fromStart});
+      });
+    }else if(fromStart&&resumePosition(film)){
+      const index=films.indexOf(film);
+      if(index>=0)removePlaybackProgress(index,true);
+    }
+  }catch(error){notify(error.message);}
+}
+async function watchFilm(i,fromStart=false){try{let film=films[i];if(!visibleInKidsMode(film))return;if(window.desktop?.play){await startDesktopPlayback(film,fromStart?0:resumePosition(film),{fromStart});return;}if(!rootHandle)throw Error('Connect your movie folder in Settings first.');if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission was not granted.');let h=fileHandles.get(film.path);if(!h){let parts=film.path.split('\\').slice(2),dir=rootHandle;for(let p of parts.slice(0,-1))dir=await dir.getDirectoryHandle(p);h=await dir.getFileHandle(parts.at(-1))}let f=await h.getFile();stopPlayer();objectUrl=URL.createObjectURL(f);let d=$('cinemaPlayer');d.querySelector('h2').textContent=film.title;let v=d.querySelector('video');d.querySelector('.playStatus').textContent='';v.onerror=()=>{d.querySelector('.playStatus').textContent='This file or its audio/video codec is not supported by your browser. Try an H.264/AAC MP4.'};v.src=objectUrl;d.showModal();v.play().catch(()=>{if(!v.error)d.querySelector('.playStatus').textContent='Press play to begin.'})}catch(e){notify(e.message)}}
 function stopPlayer(){let v=$('cinemaPlayer').querySelector('video');v.pause();v.removeAttribute('src');v.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
 $('cinemaPlayer').addEventListener('close',stopPlayer);
 function manualReview(i){
   openFilm(i);
   const film=films[i];
-  $('detail').insertAdjacentHTML('beforeend',`<section class="matchEditor"><form class="metadata-controls" onsubmit="event.preventDefault();matchFilm(${i})"><input id="matchQuery" aria-label="Movie title, TMDB ID, IMDb ID or link" placeholder="Title, TMDB or IMDb ID or link" value="${esc(md(film).title||parseTitle(film.title).query)}"><button>Search</button></form><div id="matchResults" aria-live="polite"></div></section>`);
+  const parsed=parseTitle(film.title);
+  const title=md(film).title||parsed.query;
+  const reference=parsed.references.length===1?parsed.references[0]:null;
+  const query=title||(reference?`${reference.provider}:${reference.id}`:'');
+  $('detail').insertAdjacentHTML('beforeend',`<section class="matchEditor"><form class="metadata-controls" onsubmit="event.preventDefault();matchFilm(${i})"><input id="matchQuery" aria-label="Movie title, TMDB ID, IMDb ID or link" placeholder="Title, TMDB or IMDb ID or link" value="${esc(query)}"><button>Search</button></form><div id="matchResults" aria-live="polite"></div></section>`);
   revealFilmEditor($('matchQuery').closest('.matchEditor'));
   $('matchQuery').focus({preventScroll:true});
-  void matchFilm(i,true);
+  if(query)void matchFilm(i,Boolean(title));
 }
 function dismissFilmEditor(panel){
   if(!panel)return;
@@ -1917,7 +1945,7 @@ function tvSeries(query=''){
   const groups=new Map();
   const {normalizeTitle,titleKeys,titleMatchScore}=CineVaultTitleSearch;
   const search=normalizeTitle(query);
-  const words=search.split(' ').filter(Boolean);
+  const words=search.split(' ').map(word=>' '+word);
   const showMatches=new Map();
   for(const [i,f] of films.entries()){
     const episode=tvEpisode(f);
@@ -1925,11 +1953,11 @@ function tvSeries(query=''){
     const label=episode.label||'Episode';
     if(search&&!showMatches.has(episode.key)){
       const aliases=titleKeys(seriesTitleAliases(episode,storedTVArtwork(episode.key)));
-      showMatches.set(episode.key,titleMatchScore(aliases,search));
+      showMatches.set(episode.key,{aliases,score:titleMatchScore(aliases,search)});
     }
     if(!groups.has(episode.key))groups.set(episode.key,{key:episode.key,title:episode.show,year:episode.year,index:i,episodes:[]});
-    const titlesMatch=!search||showMatches.get(episode.key)>0;
-    const text=titlesMatch?'':normalizeTitle([episode.show,episode.title,f.title,label,'season '+episode.season,'episode '+episode.episode].join(' '));
+    const titlesMatch=!search||showMatches.get(episode.key).score>0;
+    const text=titlesMatch?'':' '+normalizeTitle([episode.show,episode.title,f.title,label,'season '+episode.season,'episode '+episode.episode].join(' '))+' ';
     const matches=titlesMatch||words.every(word=>text.includes(word));
     groups.get(episode.key).episodes.push({...episode,i,label,matches});
   }
@@ -1941,9 +1969,9 @@ function tvSeries(query=''){
       show.episodes=show.episodes.filter(episode=>episode.matches);
       show.index=show.episodes[0].i;
     }
-    return matches.sort((a,b)=>showMatches.get(b.key)-showMatches.get(a.key)||a.title.localeCompare(b.title));
+    return matches.sort((a,b)=>showMatches.get(b.key).score-showMatches.get(a.key).score||a.title.localeCompare(b.title));
   }
-  return shows.map(show=>({show,score:titleMatchScore(titleKeys(seriesTitleAliases(show,storedTVArtwork(show.key))),search,true)}))
+  return shows.map(show=>({show,score:titleMatchScore(showMatches.get(show.key).aliases,search,true)}))
     .filter(({score})=>score>0)
     .sort((a,b)=>b.score-a.score||a.show.title.localeCompare(b.show.title))
     .map(({show})=>show);
@@ -2552,7 +2580,7 @@ function preferredBackdrop(images){
   const score=item=>(item.iso_639_1?0:4)+((item.vote_average||5)*Math.min(item.vote_count||0,15)+50)/(Math.min(item.vote_count||0,15)+10)+Math.min(item.width,3840)/1920;
   return candidates.sort((a,b)=>score(b)-score(a))[0]?.file_path||null;
 }
-function compact(r){r.feature_backdrop=preferredBackdrop(r.images?.backdrops);r.logo_path=(r.images?.logos||[]).filter(x=>x.iso_639_1==='en'||!x.iso_639_1).sort((a,b)=>(b.vote_average||0)-(a.vote_average||0))[0]?.file_path||null;r.search_data=[...(r.credits?.cast||[]).slice(0,15).map(x=>x.name),...(r.credits?.crew||[]).filter(x=>x.job==='Director').map(x=>x.name),...(r.keywords?.keywords||[]).map(x=>x.name)].join(' ');r.search_aliases=metadataTitleAliases(r);r.enriched=true;return Object.fromEntries(["id","title","release_date","poster_path","backdrop_path","feature_backdrop","overview","vote_average","vote_count","runtime","genres","original_language","production_countries","origin_country","adult","release_dates","logo_path","search_data","enriched","keywords","credits","tagline","original_title","search_aliases","alternative_titles"].map(k=>[k,r[k]]))}
+function compact(r){r.feature_backdrop=preferredBackdrop(r.images?.backdrops);r.logo_path=(r.images?.logos||[]).filter(x=>x.iso_639_1==='en'||!x.iso_639_1).sort((a,b)=>(b.vote_average||0)-(a.vote_average||0))[0]?.file_path||null;r.search_data=[...(r.credits?.cast||[]).slice(0,15).map(x=>x.name),...(r.credits?.crew||[]).filter(x=>x.job==='Director').map(x=>x.name),...(r.keywords?.keywords||[]).map(x=>x.name)].join(' ');r.search_aliases=metadataTitleAliases(r);r.enriched=true;return Object.fromEntries(["id","imdb_id","title","release_date","poster_path","backdrop_path","feature_backdrop","overview","vote_average","vote_count","runtime","genres","original_language","production_countries","origin_country","adult","release_dates","logo_path","search_data","enriched","keywords","credits","tagline","original_title","search_aliases","alternative_titles"].map(k=>[k,r[k]]))}
 
 // Local evidence: bounded reads, never upload video bytes.
 const evidenceCache=new Map();
@@ -3070,7 +3098,7 @@ let judgeQueue=Promise.resolve();
 function serializedCompletion(engine,args){let job=judgeQueue.then(()=>engine.chat.completions.create(args));judgeQueue=job.catch(()=>{});return job}
 const conceptSets=[['monkey','ape','gorilla','chimpanzee','orangutan','primate','capuchin'],['ghost','spirit','apparition','haunting','haunted','specter','spectre'],['scary','frightening','terrifying','eerie','horror','creepy','unsettling'],['funny','comedy','humorous','comic','satire','hilarious'],['future','futuristic','dystopian','utopian'],['kid','child','children','teenager','teen','youngster'],['fighting','fight','combat','battle','martial arts','wrestling'],['city','urban','metropolis','town'],['destroyed','destruction','destroy','devastation','devastated','collapse','demolished'],['alien','extraterrestrial','martian'],['dinosaur','tyrannosaurus','velociraptor','triceratops']];
 const normIndex=t=>searchWords(t).map(intelStem).join(' ');
-const {normalizeTitle:titleSearchKey,titleKeys,titleMatchScore}=CineVaultTitleSearch;
+const {normalizeTitle:titleSearchKey,titleKeys,titleMatchScore,splitTitleYear}=CineVaultTitleSearch;
 
 function metadataTitleAliases(metadata){
   const response=metadata?.alternative_titles;
@@ -3084,6 +3112,11 @@ function filmTitleAliases(film,metadata=md(film)){
   const {query,aliases=[]}=parseTitle(film.title);
   return [metadata.title,metadata.original_title,query,...aliases,
     ...metadataTitleAliases(metadata)].filter(Boolean);
+}
+
+function filmSearchYear(film){
+  const year=String(md(film).release_date||'').slice(0,4);
+  return /^(?:18|19|20)\d{2}$/.test(year)?year:parseTitle(film.title).year||'';
 }
 
 function seriesTitleAliases(episode,artwork){
@@ -3186,7 +3219,7 @@ function matchIndexed(f,q){
   }else if(!blocked&&title){
     const titleScore=titleMatchScore(titles,title);
     if(titleScore>0){
-      Object.assign(result,{score:titleScore,reason:titleScore===10000?'Title match':'Title starts with these words'});
+      Object.assign(result,{score:titleScore,reason:'Title match'});
     }else if(concepts.length){
       let joint;
       const hits=new Array(concepts.length);
@@ -3232,7 +3265,7 @@ function parseFilmFilters(query){
   }).replace(/\b(before|after|from)\s+((?:18|19|20)\d{2})\b/gi,(_,operator,num)=>{
     const mode=operator.toLowerCase(),bound=Number(num);
     return add(mode+' '+bound,f=>{
-      const year=Number(md(f).release_date?.slice(0,4));
+      const year=Number(filmSearchYear(f));
       return year>0&&(mode==='before'?year<bound:mode==='after'?year>bound:year===bound);
     });
   }).replace(/\b(unwatched|watched|favou?rites)\b/gi,(_,value)=>{
@@ -3259,11 +3292,13 @@ function scoreFilmQuery(f,query,parsed,viewerState=saved){
 // The worker holds only a rebuildable index. The library and its scoring rules remain authoritative.
 let searchIndexRevision=0, searchIndexTimer, searchIndexSnapshot, cachedSearchCandidates;
 let searchIndexDisabled=false;
+const searchCandidateRequests=new Map();
 function invalidateSearchIndex(){
   if(!window.desktop?.rebuildSearchIndex||searchIndexDisabled)return;
   searchIndexRevision++;
   searchIndexSnapshot=undefined;
   cachedSearchCandidates=undefined;
+  searchCandidateRequests.clear();
   clearTimeout(searchIndexTimer);
   searchIndexTimer=setTimeout(rebuildSearchIndex,850);
 }
@@ -3295,32 +3330,46 @@ function rebuildSearchIndex(){
 
 function searchCandidateHints(query){
   // Queries with only filters or exclusions can legitimately match the entire library.
-  if(query.trim().length<3)return null;
+  if(query.trim().length<3||query.length>240)return null;
   const parsed=parseFilmFilters(query);
   if(parsed.filters.length&&!parsed.terms)return null;
   const {title,concepts}=prepareIndexedQuery(parsed.filters.length?parsed.terms:query);
   // Avoid assumptions about Unicode word boundaries in the SQL tokenizer.
   if(!title||!/^[a-z0-9 ]+$/.test(parsed.title)||!/^[a-z0-9 ]+$/.test(title))return null;
+  const dated=splitTitleYear(parsed.title);
   return {
-    titles:[...new Set([title,parsed.title])],
+    titles:[...new Set([title,parsed.title,dated?.title].filter(Boolean))],
     concepts:concepts.map(concept=>concept.terms)
   };
 }
 
-async function indexedCandidateFilms(query){
+function indexedCandidateFilms(query){
+  const key=query.trim();
+  const old=searchCandidateRequests.get(key);
+  if(old)return old;
   const snapshot=searchIndexSnapshot;
   const revision=searchIndexRevision;
-  const hints=snapshot&&searchCandidateHints(query);
+  const hints=snapshot&&searchCandidateHints(key);
   if(!hints)return;
-  // A slow or unavailable worker cannot hold up the normal search.
-  let timer;
-  try{
-    const candidates=await Promise.race([
-      window.desktop.searchIndexCandidates(hints,revision),
-      new Promise(resolve=>{timer=setTimeout(()=>resolve(null),65);})
-    ]);
-    if(Array.isArray(candidates)&&revision===searchIndexRevision)return new Set(candidates.map(index=>snapshot[index]));
-  }catch{}finally{clearTimeout(timer);}
+  const request=(async()=>{
+    // A slow or unavailable worker cannot hold up the normal search.
+    let timer;
+    try{
+      const candidates=await Promise.race([
+        window.desktop.searchIndexCandidates(hints,revision),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),65);})
+      ]);
+      if(Array.isArray(candidates)&&revision===searchIndexRevision&&candidates.length<snapshot.length/2){
+        return new Set(candidates.map(index=>snapshot[index]));
+      }
+    }catch{}finally{clearTimeout(timer);}
+  })();
+  if(searchCandidateRequests.size>=8)searchCandidateRequests.delete(searchCandidateRequests.keys().next().value);
+  searchCandidateRequests.set(key,request);
+  void request.then(result=>{
+    if(!result&&searchCandidateRequests.get(key)===request)searchCandidateRequests.delete(key);
+  });
+  return request;
 }
 
 async function renderIndexedSearch(){
@@ -3346,6 +3395,16 @@ function rankFilms(entries,q,{present=true,candidates=cachedSearchCandidates?.qu
     return exact.sort((a,b)=>compareFilms(a.f,b.f));
   }
   const parsed=parseFilmFilters(q);
+  const dated=splitTitleYear(title);
+  if(dated&&!parsed.filters.some(filter=>!filter.genre)&&!/\bwithout\b/i.test(q)){
+    const named=eligible.map(entry=>({entry,score:titleMatchScore(titleKeysForFilm(entry.f),dated.title)}))
+      .filter(result=>result.score>0);
+    const matchingYear=named.filter(({entry})=>filmSearchYear(entry.f)===dated.year);
+    if(matchingYear.length||named.some(result=>result.score===10000)){
+      if(present)exactTitleSearch=q;
+      return matchingYear.sort(order).map(({entry})=>entry);
+    }
+  }
   const ranked=eligible.map(entry=>({entry,score:scoreFilmQuery(entry.f,q,parsed,viewerState).score}))
     .filter(({score})=>score>=50)
     .sort(order)
@@ -3544,10 +3603,7 @@ function openDesktopDialogue(film){
     async play(_entry,time){
       dialog.close();
       if(!films.includes(film)||!visibleInKidsMode(film))return;
-      try{
-        const result=await launchCinema(film,time,true);
-        if(result?.status)showPlaybackRecovery(film,result.status);
-      }catch(error){notify(error.message);}
+      await startDesktopPlayback(film,time,{scene:true});
     }
   });
   dialog.addEventListener('close',()=>{dialogue.cancel();dialog.remove();},{once:true});

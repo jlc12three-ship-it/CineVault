@@ -23,6 +23,11 @@ async function run() {
   assert.equal(parseTitle('[REC] (2007) [1080p].mkv').year, '2007');
   assert.equal(parseTitle('[REC] (2007).mkv').query, '[REC]');
   assert.equal(parseTitle('1917 (2019).mkv').query, '1917');
+  const referenced = parseTitle('Alien (1979) {tmdb-348} [imdb-tt0078748].mkv');
+  assert.deepEqual(referenced.aliases, ['Alien']);
+  assert.deepEqual(referenced.references, [{ provider: 'tmdb', id: 348 }, { provider: 'imdb', id: 'tt0078748' }]);
+  assert.equal(parseTitle('tt0078748.mkv').query, '');
+  assert.deepEqual(parseTitle('1917.mkv').references, []);
   const deathRace = parseTitle('Death.Race.2000.1080p.mkv');
   assert.equal(deathRace.query, 'Death Race 2000');
   assert.equal(deathRace.possibleYear, '2000');
@@ -43,9 +48,20 @@ async function run() {
   assert.equal(match(file('Alien (1979)', { title: 'Alien: The Eighth Passenger', runtime: 117 }), [
     { ...alien, alternative_titles: { titles: [{ title: 'Alien: The Eighth Passenger' }] } }
   ]).id, alien.id);
+  assert.equal(match(file('Amelie (2001)'), [{ id: 1, title: 'Amélie', release_date: '2001-04-25' }]).id, 1);
+  assert.equal(match(file('ゴジラ (1954)'), [{ id: 1, title: 'コシラ', release_date: '1954-11-03' }]), null);
+  assert.equal(match(file('エイリアン (1979)'), [
+    { ...alien, alternative_titles: { results: [{ title: 'エイリアン' }] } }
+  ]).id, alien.id);
+  assert.equal(match(file('Alien {tmdb-348}'), [otherAlien, alien]).id, alien.id);
+  assert.equal(match(file('Alien {tmdb-348} {tmdb-9000}'), [otherAlien, alien]), null);
+  assert.equal(match(file('Alien 2015 {tmdb-348}'), [alien]), null);
+  assert.equal(match(file('Aliens {tmdb-348}'), [alien]), null);
+  assert.equal(match(file('Alien {tmdb-9000}'), [alien]), null);
   assert.deepEqual(bindingIssues(file('Alien (1979)'), alien), []);
   assert.ok(bindingIssues(file('Alien (1979)', { runtime: 117 }), aliens).includes('Release year disagrees'));
   assert.ok(bindingIssues(file('Alien (1979)', { runtime: 117 }), aliens).includes('Runtime differs by more than 18 min'));
+  assert.ok(bindingIssues(file('Alien {tmdb-9000}'), alien).includes('Movie ID disagrees with the filename'));
   assert.match(page, /if\(md\(f\)\.id\)|md\(film\)\.id/);
   assert.match(page, /Check saved matches/);
   assert.match(page, /Use match/);
@@ -72,7 +88,29 @@ async function run() {
   });
   assert.equal(match(resolved, fromFilename).id, alien.id);
 
+  const metadataRequests = [];
+  const find = film => findMatches(film, {
+    readEvidence: async () => ({}),
+    readTitleCard: () => assert.fail('Strong file evidence does not need OCR'),
+    api: async (route, params) => {
+      metadataRequests.push(route);
+      if (route === 'movie/348') return { ...alien, imdb_id: 'tt0078748' };
+      if (route === 'find/tt0078748') return { movie_results: [alien] };
+      if (route === 'search/movie' && params.year === '1979') return { results: [alien, aliens, { id: 2, title: 'Alien Attack' }] };
+      assert.fail('Unexpected metadata request ' + route);
+    }
+  });
+  const exact = file('Alien (1979) {tmdb-348}');
+  assert.equal(match(exact, await find(exact)).id, alien.id);
+  assert.deepEqual(metadataRequests.splice(0), ['movie/348']);
+  const imdbFilename = file('tt0078748.mkv');
+  assert.equal(match(imdbFilename, await find(imdbFilename)).id, alien.id);
+  assert.deepEqual(metadataRequests.splice(0), ['find/tt0078748', 'movie/348']);
+  assert.equal(match(resolved, await find(resolved)).id, alien.id);
+  assert.deepEqual(metadataRequests, ['search/movie', 'movie/348']);
+
   assert.deepEqual(parseReference('tmdb:348'), { provider: 'tmdb', id: 348 });
+  assert.deepEqual(parseReference('imdb:TT0078748'), { provider: 'imdb', id: 'tt0078748' });
   assert.deepEqual(parseReference('https://www.themoviedb.org/movie/348-alien?language=en'), { provider: 'tmdb', id: 348 });
   assert.deepEqual(parseReference('https://www.imdb.com/title/tt0078748/?ref_=test'), { provider: 'imdb', id: 'tt0078748' });
   assert.deepEqual(parseReference('tmdb.org/en-AU/tv/2316-the-office', 'tv'), { provider: 'tmdb', id: 2316 });
@@ -107,6 +145,10 @@ async function run() {
   assert.equal(tv('The.Office (2001).S01E01.Pilot', 'The Office (2005)').year, '2001');
   assert.equal(tv('Doctor Who 1x04 - 1963', 'Doctor Who').title, '1963');
   assert.equal(tv('E03 Episode three', 'Bluey').season, 1);
+  const nestedEpisode = (title, folder) => tvEpisodeIdentity({ title, path: `/TV/Bluey (2018)/${folder}/${title}.mkv`, libraryKind: 'tv', libraryRoot: '/TV' });
+  assert.equal(nestedEpisode('E03 Episode three', 'S01/1080p').key, 'bluey (2018)');
+  assert.equal(nestedEpisode('E03 Episode three', 'Series 2').label, 'S02E03');
+  assert.equal(nestedEpisode('E03 Episode three', 'Specials').label, 'S00E03');
   console.log('Film matching and TV identity checks passed.');
 }
 

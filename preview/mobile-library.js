@@ -92,7 +92,7 @@
   const playerControls = createMobilePlayerControls(video, player);
   const buttons = [...document.querySelectorAll('[data-view]')];
   const search = $('search');
-  const { normalizeTitle, titleKeys, titleMatchScore } = CineVaultTitleSearch;
+  const { normalizeTitle, titleKeys, titleMatchScore, splitTitleYear } = CineVaultTitleSearch;
   const grid = $('catalogue-grid');
   let resultItems = [];
   let resultColumns = 1;
@@ -120,6 +120,7 @@
   let movies = [];
   let collection = [];
   let searchIndex;
+  let catalogueSearch;
   let searchFrame;
   let searchTimer;
   let searchRequest;
@@ -209,15 +210,20 @@
 
   const retryPlayback = $('retry-playback');
   const compatiblePlayback = $('compatible-playback');
+  const bandwidthPlayback = $('playback-bandwidth');
   const playbackMode = $('player-stream-mode');
 
-  function showPlaybackMode(mode) {
-    playbackMode.textContent = {
+  function showPlaybackMode(mode, quality) {
+    const lowBandwidth = quality === 'low-bandwidth';
+    playbackMode.textContent = (lowBandwidth ? 'Lower bandwidth · Up to 720p' : {
       direct: 'Original video', remux: 'Original video · Wi-Fi stream',
       audio: 'Original video · Compatible audio', transcode: 'Compatibility mode'
-    }[mode] || '';
+    }[mode]) || '';
     playbackMode.hidden = !playbackMode.textContent;
     compatiblePlayback.hidden = !mode || mode === 'transcode';
+    bandwidthPlayback.hidden = !mode;
+    bandwidthPlayback.textContent = lowBandwidth ? 'Use automatic quality' : 'Use lower bandwidth';
+    bandwidthPlayback.setAttribute('aria-pressed', String(lowBandwidth));
     if (compatiblePlayback.hidden && document.activeElement === compatiblePlayback) $('toggle-play').focus({ preventScroll: true });
   }
 
@@ -345,7 +351,8 @@
     const { id } = session.item;
     const position = Math.floor(session.resume ? session.lastPlaybackPosition : video.currentTime);
     if (!finished && (!Number.isFinite(position) || position < 15)) return;
-    const duration = Number.isFinite(video.duration) ? video.duration : session.playbackDuration || 0;
+    const duration = Math.max(position, session.sourceDuration || 0, session.playbackDuration || 0,
+      Number.isFinite(video.duration) ? video.duration : 0);
     const value = finished ? null : { position, duration };
     if (finished) delete progressRecords[id];
     else progressRecords[id] = { ...value, updated: Date.now() };
@@ -359,20 +366,18 @@
   }
   function restoreProgress() {
     const session = playback;
-    if (!session?.resume || !session.source?.canRestore()) return;
-    for (let index = 0; index < video.seekable.length; index++) {
-      if (session.resume >= video.seekable.start(index) && session.resume < video.seekable.end(index)) {
-        try { video.currentTime = session.resume; } catch { return; }
-        session.resume = 0;
-        showPlayerStatus('');
-        if (session.waitForSeek) {
-          session.waitForSeek = false;
-          session.source?.playWhenReady();
-        }
-        return;
+    if (!session?.resume) return;
+    const point = session.source?.restorePoint();
+    if (point !== null && point !== undefined) {
+      try { video.currentTime = point; } catch { return; }
+      session.resume = 0;
+      session.lastPlaybackPosition = point;
+      showPlayerStatus('');
+      if (session.waitForSeek) {
+        session.waitForSeek = false;
+        session.source?.playWhenReady();
       }
     }
-    showPlayerStatus(session.fromDialogue ? 'Preparing this scene…' : 'Preparing your saved position…');
   }
   for (const name of ['loadedmetadata', 'progress', 'durationchange', 'timeupdate']) {
     video.addEventListener(name, restoreProgress);
@@ -404,7 +409,7 @@
     if (event.persisted && playback && !playback.completed) void playback.source?.retry();
   });
   function stopStream(token) {
-    if (token) void fetch('/hls/' + token + '/status', { method: 'DELETE', keepalive: true }).catch(() => {});
+    if (token) return fetchPlayback('/hls/' + token + '/status', { method: 'DELETE', keepalive: true }, 5000).catch(() => {});
   }
   function stopPlaybackSession() {
     if (!playback) return;
@@ -430,7 +435,7 @@
       nextEpisode: nextEpisode(item),
       wantsPlayback: true,
       resume: position,
-      fromDialogue: startAt !== undefined,
+      sourceDuration: 0,
       waitForSeek: position > 0,
       lastSaved: Date.now(),
       sync: viewingSync ? { action: viewingActionId(), baseRevision: viewingSync.revision('progress', item.id) } : undefined
@@ -466,7 +471,10 @@
   }
 
   retryPlayback.onclick = () => { if (playback) void playback.source.retry(); };
-  compatiblePlayback.onclick = () => { if (playback) void playback.source.retry(true); };
+  compatiblePlayback.onclick = () => { if (playback) void playback.source.retry('compatibility'); };
+  bandwidthPlayback.onclick = () => {
+    if (playback) void playback.source.retry(bandwidthPlayback.getAttribute('aria-pressed') === 'true' ? 'direct' : 'low-bandwidth');
+  };
 
   $('close-player').onclick = () => {
     exitPlayerFullscreen();
@@ -1105,24 +1113,44 @@
   function rankedCatalogue(rawQuery, query) {
     searchIndex ??= collection.map(item => ({
       item, titles: titleKeys([item.title, ...(item.aliases || [])]),
-      text: normalizeTitle([item.title, item.subtitle, ...(item.aliases || []), ...(item.genres || []),
-        ...(item.episodes || []).flatMap(episode => [episode.subtitle, 'season ' + episode.season, 'episode ' + episode.episode])].join(' '))
+      text: ' ' + normalizeTitle([item.title, item.subtitle, ...(item.aliases || []), ...(item.genres || []),
+        ...(item.episodes || []).flatMap(episode => [episode.subtitle, 'season ' + episode.season, 'episode ' + episode.episode])].join(' ')) + ' '
     }));
-    const remote = companionResults?.query === rawQuery ? companionResults.ranks : new Map();
-    const ranked = searchIndex.map(entry => ({ entry, score: titleMatchScore(entry.titles, query) }));
-    const clearTitle = ranked.some(result => result.score > 0);
-    const terms = query.split(' ');
-    for (const result of ranked) {
-      if (result.score) continue;
-      const { entry } = result;
-      const rank = remote.get(entry.item.id);
-      if (!clearTitle) result.score = titleMatchScore(entry.titles, query, true);
-      if (!result.score && rank !== undefined) result.score = 5000 - rank;
-      if (!result.score && terms.every(term => entry.text.includes(term))) result.score = 1000;
+    const remote = companionResults?.query === rawQuery ? companionResults.ranks : undefined;
+    if (catalogueSearch?.index === searchIndex && catalogueSearch.query === query && catalogueSearch.remote === remote) {
+      return catalogueSearch.items;
     }
-    return ranked.filter(result => result.score > 0)
-      .sort((a, b) => b.score - a.score || a.entry.item.title.localeCompare(b.entry.item.title))
+    const remember = items => {
+      catalogueSearch = { index: searchIndex, query, remote, items };
+      return items;
+    };
+    const sortedItems = results => results.sort((a, b) => b.score - a.score || a.entry.item.title.localeCompare(b.entry.item.title))
       .map(({ entry }) => entry.item);
+    const ranked = searchIndex.map(entry => ({ entry, score: titleMatchScore(entry.titles, query) }));
+    const exact = ranked.filter(result => result.score === 10000);
+    if (exact.length) return remember(sortedItems(exact));
+    const dated = splitTitleYear(query);
+    if (dated && !/\b(?:before|after|from) \d{4}$|\bwithout\b/.test(query)) {
+      const named = searchIndex.filter(entry => entry.item.kind === 'movie')
+        .map(entry => ({ entry, score: titleMatchScore(entry.titles, dated.title) }));
+      const matchingYear = named.filter(({ entry, score }) => score > 0 && entry.item.subtitle === dated.year);
+      if (matchingYear.length || named.some(result => result.score === 10000)) {
+        return remember(sortedItems(matchingYear));
+      }
+    }
+    const terms = query.split(' ').map(term => ' ' + term);
+    for (const result of ranked) {
+      const { entry } = result;
+      const rank = remote?.get(entry.item.id);
+      if (remote?.size && entry.item.kind === 'movie') result.score = rank === undefined ? 0 : 5000 - rank;
+      else if (!result.score && terms.every(term => entry.text.includes(term))) result.score = 1000;
+    }
+    let matches = ranked.filter(result => result.score > 0);
+    if (!matches.length) {
+      for (const result of ranked) result.score = titleMatchScore(result.entry.titles, query, true);
+      matches = ranked.filter(result => result.score > 0);
+    }
+    return remember(sortedItems(matches));
   }
 
   function scheduleCompanionSearch(query) {
@@ -1138,7 +1166,7 @@
         });
         if (!response.ok) return;
         const { ids } = await response.json();
-        if (controller.signal.aborted || view !== 'search' || search.value.trim() !== query || !ids.length) return;
+        if (controller.signal.aborted || view !== 'search' || search.value.trim() !== query || !Array.isArray(ids)) return;
         companionResults = { query, ranks: new Map(ids.map((id, rank) => [id, rank])) };
         if (details.open || player.open) return;
         const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.titleId : undefined;
@@ -1152,6 +1180,8 @@
         }
       } catch {
         // The local catalogue remains searchable if the desktop is busy.
+      } finally {
+        if (searchRequest === controller) searchRequest = undefined;
       }
     }, 210);
   }
@@ -1172,7 +1202,8 @@
   details.addEventListener('close', () => {
     dialogue?.cancel();
   });
-  search.oninput = () => {
+  search.oninput = event => {
+    if (event.isComposing) return;
     scheduleCompanionSearch(search.value.trim());
     if (searchFrame !== undefined) return;
     searchFrame = requestAnimationFrame(() => {
@@ -1796,6 +1827,10 @@
     }
     collection = [...movies, ...shows.values()];
     searchIndex = undefined;
+    catalogueSearch = undefined;
+    companionResults = undefined;
+    clearTimeout(searchTimer);
+    searchRequest?.abort();
     features = movies.filter(item => item.backdrop)
       .sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 12);
     if (!features.length && collection.length) features = [collection[0]];
@@ -1811,6 +1846,7 @@
     updateProfileButton();
     profileSwitch.hidden = !canEditAvatar;
     render();
+    if (view === 'search') scheduleCompanionSearch(search.value.trim());
     startViewingSync();
     buttons[0].focus({ preventScroll: true });
   }

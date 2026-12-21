@@ -11,6 +11,11 @@
     return [...new Set(values.map(normalizeTitle).filter(Boolean))];
   }
 
+  function splitTitleYear(query) {
+    const match = /^(.+) ((?:18|19|20)\d{2})$/.exec(query);
+    return match ? { title: match[1], year: match[2] } : null;
+  }
+
   function editDistance(query, title, maximum) {
     const target = Array.from(title);
     if (Math.abs(query.length - target.length) > maximum) return maximum + 1;
@@ -42,6 +47,9 @@
     if (query.length >= (nonLatin ? 2 : 3)) {
       if (keys.some(key => key.startsWith(query + ' '))) return 8000;
       if (keys.some(key => key.startsWith(query))) return 7500;
+      const wordStart = ' ' + query;
+      if (keys.some(key => key.endsWith(wordStart) || key.includes(wordStart + ' '))) return 7250;
+      if (keys.some(key => key.includes(wordStart))) return 7000;
     }
     if (!allowTypo || query.length < 4 || query.length > 72) return 0;
     const letters = Array.from(query);
@@ -55,7 +63,7 @@
     return best <= maximum ? 6100 - best * 100 : 0;
   }
 
-  const api = { normalizeTitle, titleKeys, titleMatchScore };
+  const api = { normalizeTitle, titleKeys, titleMatchScore, splitTitleYear };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CineVaultTitleSearch = api;
 })(globalThis);

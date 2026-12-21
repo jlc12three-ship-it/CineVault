@@ -90,13 +90,15 @@ async function startDesktop() {
   applyDesktopTheme(localStorage.getItem('cvTheme') || 'dark');
   try {
     const profileChoice = initializeDesktopProfiles();
-    const library = await desktop.library();
+    async function loadCatalogue() {
+      if (typeof recoverDriveMoveState === 'function') await recoverDriveMoveState();
+      return dbGet('films');
+    }
+    const [library, cached] = await Promise.all([desktop.library(), loadCatalogue()]);
     $('appVersion').textContent = 'Desktop ' + library.version;
     let folder = library.folder;
     if (folder) localStorage.setItem('cvNativeRoot', folder);
     if (Array.isArray(library.roots)) localStorage.setItem('cvLibraryRoots', JSON.stringify(library.roots));
-    if (typeof recoverDriveMoveState === 'function') await recoverDriveMoveState();
-    const cached = await dbGet('films');
     if (Array.isArray(cached)) films.splice(0, films.length, ...cached);
     if (desktop.rebuildSearchIndex) invalidateSearchIndex();
     if (desktop.startMobileStreaming && localStorage.getItem('cvMobileAutoStart') !== 'off') {

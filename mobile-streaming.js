@@ -108,6 +108,7 @@ function textAsset(value, contentType) {
 function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffmpeg', options = {}) {
   let active;
   let opening;
+  let openingEntries;
   let addresses = [];
   let refreshAddressesAt = 0;
 
@@ -128,7 +129,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   }
 
   function update(entries) {
-    if (!active) return status();
+    if (!active) {
+      if (opening) openingEntries = entries;
+      return status();
+    }
     const items = new Map();
     const library = entries.filter(entry => typeof entry?.path === 'string' && typeof entry.title === 'string');
     const ids = mobileCatalogueIds(active.key, library);
@@ -169,13 +173,17 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
 
   async function start(entries) {
     if (active) return update(entries);
+    openingEntries = entries;
     if (opening) return opening;
-    opening = open(entries);
+    opening = open();
     try { return await opening; }
-    finally { opening = undefined; }
+    finally {
+      opening = undefined;
+      openingEntries = undefined;
+    }
   }
 
-  async function open(entries) {
+  async function open() {
     const hasViewingState = options.profiles || options.libraryState;
     const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle, creatureImage, movieSpoofImage] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
@@ -335,8 +343,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         if (!entry) return res.writeHead(404).end();
         const audio = req.headers['x-cinevault-audio'];
         if (audio !== undefined && !/^\d{1,6}$/.test(audio)) return res.writeHead(400).end();
+        const codecs = req.headers['x-cinevault-codecs'];
+        if (codecs !== undefined && !/^[a-z0-9,-]{1,160}$/.test(codecs)) return res.writeHead(400).end();
         const playback = await transcode.start(entry.file, req.headers['x-cinevault-playback'],
-          audio === undefined ? undefined : Number(audio));
+          audio === undefined ? undefined : Number(audio), new Set(codecs?.split(',')));
         if (res.destroyed) {
           if (playback?.token) await transcode.stop(playback.token);
           return;
@@ -460,7 +470,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     state.port = server.address().port;
     state.server = server;
     active = state;
-    return update(entries);
+    return update(openingEntries);
   }
 
   async function stop() {

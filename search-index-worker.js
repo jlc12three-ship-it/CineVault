@@ -4,13 +4,14 @@ let database;
 let replace;
 let find;
 let revision = -1;
+let documentCount = 0;
 
 try {
   const { DatabaseSync } = require('node:sqlite');
   database = new DatabaseSync(':memory:');
   database.exec('CREATE VIRTUAL TABLE films USING fts5(titles, evidence)');
   replace = database.prepare('INSERT INTO films(rowid, titles, evidence) VALUES (?, ?, ?)');
-  find = database.prepare('SELECT rowid FROM films WHERE films MATCH ?');
+  find = database.prepare('SELECT rowid FROM films WHERE films MATCH ? LIMIT ?');
 } catch {
   database = undefined;
 }
@@ -25,6 +26,7 @@ function rebuild(documents, nextRevision) {
     }
     database.exec('COMMIT');
     revision = nextRevision;
+    documentCount = documents.length;
     return true;
   } catch (error) {
     database.exec('ROLLBACK');
@@ -42,7 +44,11 @@ function candidates({ titles, concepts }) {
     const terms = concepts.map(group => '(' + group.map(phrase).join(' OR ') + ')');
     groups.push('evidence : (' + terms.join(' AND ') + ')');
   }
-  return groups.length ? find.all(groups.join(' OR ')).map(({ rowid }) => rowid) : null;
+  if (!groups.length) return null;
+  // An ID list covering much of the library costs more to transfer and filter than a local scan.
+  const limit = Math.max(32, Math.ceil(documentCount / 2));
+  const rows = find.all(groups.join(' OR '), limit);
+  return rows.length < limit ? rows.map(({ rowid }) => rowid) : null;
 }
 
 parentPort.on('message', ({ id, action, data, targetRevision }) => {

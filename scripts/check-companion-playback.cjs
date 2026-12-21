@@ -12,11 +12,13 @@ class Video extends EventTarget {
   currentTime = 0;
   paused = true;
   played = 0;
+  seekable = { length: 1, start: () => 0, end: () => 100 };
+  duration = 100;
   play() { this.paused = false; this.played++; return Promise.resolve(); }
   pause() { this.paused = true; }
   load() { this.currentTime = 0; this.error = null; }
   removeAttribute() { this.src = ''; }
-  canPlayType() { return 'maybe'; }
+  canPlayType(mime) { return mime.includes('vp8') ? 'probably' : 'maybe'; }
   fail(code) { this.error = { code }; this.onerror(); }
 }
 
@@ -75,7 +77,7 @@ function fixture(respond, startAt = 0) {
     return direct();
   }, 25.5);
   await directTest.source.start();
-  assert.equal(directTest.source.canRestore(), true);
+  assert.equal(directTest.source.restorePoint(), 25.5);
   assert.equal(directTest.video.src, '/stream/film');
   assert.equal(directTest.video.played, 0, 'Resume waits for the target timestamp');
   directTest.session.resume = 0;
@@ -86,23 +88,25 @@ function fixture(respond, startAt = 0) {
   directTest.video.currentTime = 0;
   online = false;
   directTest.video.fail(2);
-  assert.equal(directTest.source.canRestore(), false, 'Unloading the failed source cannot trigger a resume seek');
+  assert.equal(directTest.source.restorePoint(), null, 'Unloading the failed source cannot trigger a resume seek');
   for (const delay of [700, 1600, 3200]) await directTest.retryAfter(delay);
   assert.equal(directTest.states.at(-1).retry, true);
   assert.equal(directTest.session.resume, 51.25);
   online = true;
   await directTest.source.retry();
-  assert.equal(directTest.source.canRestore(), true);
+  assert.equal(directTest.source.restorePoint(), 51.25);
   assert.equal(directTest.video.src, '/stream/film');
   assert.equal(directTest.video.played, 0, 'Retry keeps the seek pending instead of playing from the start');
   assert.equal(directTest.session.resume, 51.25);
   assert.ok(directTest.requests.every(([, headers]) => headers['X-CineVault-Playback'] === 'direct'));
+  assert.ok(directTest.requests.every(([, headers]) => headers['X-CineVault-Codecs'].includes('vp8-opus')));
   directTest.close();
 
   let expired = false;
   const streamTest = fixture((url, options) => {
     if (url.startsWith('/convert/')) {
       if (options.headers['X-CineVault-Playback'] === 'compatibility') return hls('convert', 'transcode');
+      if (options.headers['X-CineVault-Playback'] === 'low-bandwidth') return hls('lower', 'transcode');
       return hls(expired ? 'replacement' : 'original');
     }
     return new Response(null, { status: expired && url.includes('/original/') ? 404 : 204 });
@@ -122,14 +126,24 @@ function fixture(respond, startAt = 0) {
   await streamTest.retryAfter(1600);
   assert.equal(streamTest.video.src, '/hls/replacement/index.m3u8');
   assert.deepEqual(streamTest.stopped, ['original']);
-  await streamTest.source.retry(true);
+  await streamTest.source.retry('compatibility');
   assert.equal(streamTest.video.src, '/hls/convert/index.m3u8');
   assert.equal(streamTest.session.resume, 33);
   assert.deepEqual(streamTest.modes, ['remux', 'remux', 'remux', 'remux', 'transcode']);
   assert.ok(streamTest.requests.filter(([url]) => url.startsWith('/convert/'))
     .every(([, headers]) => headers['X-CineVault-Audio'] === '3'));
+  await streamTest.source.retry('low-bandwidth');
+  assert.equal(streamTest.video.src, '/hls/lower/index.m3u8');
+  assert.equal(streamTest.session.resume, 33);
+  streamTest.session.sourceDuration = 200;
+  streamTest.session.resume = 185;
+  assert.equal(streamTest.source.restorePoint(), null, 'A growing playlist waits for the rest of the video');
+  streamTest.video.seekable.end = () => 200;
+  assert.equal(streamTest.source.restorePoint(), 185);
+  streamTest.session.resume = 240;
+  assert.equal(streamTest.source.restorePoint(), 195, 'An outdated resume position lands within the available video');
   streamTest.close();
-  assert.deepEqual(streamTest.stopped, ['original', 'replacement', 'convert']);
+  assert.deepEqual(streamTest.stopped, ['original', 'replacement', 'convert', 'lower']);
 
   const busy = fixture(() => new Response(null, { status: 503 }));
   await busy.source.start();
