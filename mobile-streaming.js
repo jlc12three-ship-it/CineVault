@@ -177,7 +177,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
 
   async function open(entries) {
     const hasViewingState = options.profiles || options.libraryState;
-    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle, creatureImage] = await Promise.all([
+    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle, creatureImage, movieSpoofImage] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
@@ -187,7 +187,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       fs.readFile(path.join(__dirname, 'dialogue-search-ui.js'), 'utf8'),
       fs.readFile(path.join(__dirname, 'profile-avatars.js')),
       fs.readFile(path.join(__dirname, 'profile-avatars.css')),
-      fs.readFile(path.join(__dirname, 'profile-creatures.webp'))
+      fs.readFile(path.join(__dirname, 'profile-creatures.webp')),
+      fs.readFile(path.join(__dirname, 'profile-movie-spoofs.webp'))
     ]);
     const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
       require('./package.json').version + '"><link rel="stylesheet" href="/profile-avatars.css"></head>')
@@ -202,6 +203,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const serveDialogueUI = textAsset(dialogueUI, JAVASCRIPT);
     const serveAvatarScript = textAsset(avatarScript, JAVASCRIPT);
     const serveAvatarStyle = textAsset(avatarStyle, 'text/css; charset=utf-8');
+    const avatarImages = new Map([
+      ['/profile-creatures.webp', creatureImage],
+      ['/profile-movie-spoofs.webp', movieSpoofImage]
+    ]);
     let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
@@ -260,9 +265,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (read && route === '/dialogue-search-ui.js') return serveDialogueUI(req, res);
       if (read && route === '/profile-avatars.js') return serveAvatarScript(req, res);
       if (read && route === '/profile-avatars.css') return serveAvatarStyle(req, res);
-      if (read && route === '/profile-creatures.webp') {
-        res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': creatureImage.length })
-          .end(req.method === 'HEAD' ? undefined : creatureImage);
+      const avatarImage = avatarImages.get(route);
+      if (read && avatarImage) {
+        res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': avatarImage.length })
+          .end(req.method === 'HEAD' ? undefined : avatarImage);
         return;
       }
       if (read && route === '/viewing-sync.js' && serveViewingSync) return serveViewingSync(req, res);

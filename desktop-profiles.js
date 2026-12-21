@@ -198,7 +198,7 @@ function desktopProfilesDialog() {
 
 function moveDesktopProfileFocus(event) {
   const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-  const grid = event.target.closest('.viewerCards, .cv-avatar-grid');
+  const grid = event.target.closest('.viewerCards, .cv-avatar-picker');
   if (!direction || !grid || event.altKey || event.ctrlKey || event.metaKey) return;
   const rect = event.target.getBoundingClientRect();
   let best;

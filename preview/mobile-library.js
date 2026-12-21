@@ -1590,10 +1590,11 @@
     avatarRequest = undefined;
   });
 
-  function drawPortraitChoices() {
+  function drawPortraitChoices(focusId = activeProfile.avatarId) {
     const container = $('profile-portrait-list');
-    window.CineVaultAvatars.mountChoices(document, container, activeProfile.avatarId, changePortrait);
-    return container.querySelector('[aria-pressed="true"]') || container.querySelector('button');
+    const grid = window.CineVaultAvatars.mountChoices(document, container, activeProfile.avatarId, changePortrait);
+    const portraits = Array.from(grid.querySelectorAll('button'));
+    return portraits.find(button => button.dataset.avatarId === focusId) || portraits[0];
   }
 
   async function changePortrait(avatarId) {
@@ -1622,7 +1623,7 @@
       $('portrait-message').textContent = 'Profile picture saved.';
     } catch (error) {
       if (!request.signal.aborted) {
-        remoteFocus(drawPortraitChoices(), true);
+        remoteFocus(drawPortraitChoices(avatarId), true);
         $('portrait-message').textContent = error.message;
       }
     } finally {
@@ -1634,10 +1635,11 @@
 
   profilePicture.onclick = () => {
     profileRequest?.abort();
-    $('profile-title').textContent = 'Choose a creature';
+    $('profile-title').textContent = 'Choose a profile picture';
     $('profile-picker-view').hidden = true;
     profilePortraits.hidden = false;
     $('portrait-message').textContent = '';
+    delete $('profile-portrait-list').dataset.avatarCollection;
     remoteFocus(drawPortraitChoices(), true);
   };
 

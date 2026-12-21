@@ -22,6 +22,36 @@
   background-size: 500% 500%;
 }
 
+.cv-avatar-movie {
+  background-image: url("./profile-movie-spoofs.webp");
+  background-size: 522.5% 522.5%;
+}
+
+.cv-avatar-collections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.8rem;
+}
+
+button.cv-avatar-collection {
+  min-height: 42px;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid #ffffff25;
+  border-radius: 999px;
+  background: #1a191f;
+  color: #ece1d1;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+button.cv-avatar-collection:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  border-color: var(--gold, #efc989);
+  background: #392e24;
+  color: #ffebcb;
+}
+
 .cv-avatar-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--cv-avatar-choice-width, 6.25rem), 1fr));

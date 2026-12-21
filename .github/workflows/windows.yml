@@ -15,6 +15,7 @@ on:
       - 'desktop-profiles.js'
       - 'profile-avatars.*'
       - 'profile-creatures.webp'
+      - 'profile-movie-spoofs.webp'
       - 'household-profiles.js'
       - 'library-pages.*'
       - 'playback-progress.js'

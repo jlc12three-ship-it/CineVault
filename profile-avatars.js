@@ -1,20 +1,28 @@
 (function exposeProfileAvatars(root) {
-  const rows = [
-    { top: '6.67%', creatures: ['Moon Bunny', 'Moss Fox', 'Cloud Capybara', 'Button Bat', 'Ember Gecko'] },
-    { top: '35.52%', creatures: ['Pocket Yeti', 'Honey Sloth', 'Bubble Axolotl', 'Sleepy Kraken', 'Gummy Snail'] },
-    { top: '63.75%', creatures: ['Mushroom Moth', 'Lantern Owl', 'Reef Goblin', 'Puddle Dragon', 'Dumpling Toad'] },
-    { top: '92.71%', creatures: ['Jelly Cyclops', 'Teacup Mimic', 'Space Mantis', 'Starfish Gremlin', 'Cosmic Tardigrade'] }
-  ];
-  const choices = [];
   const byId = new Map();
-  for (const { top, creatures } of rows) {
-    creatures.forEach((name, column) => {
-      const id = name.toLowerCase().replace(/ /g, '-');
-      choices.push(Object.freeze({ id, name }));
-      byId.set(id, { name, position: `${column * 25}% ${top}` });
-    });
+  function collection(id, name, rows, columns = [0, 25, 50, 75, 100]) {
+    const choices = rows.flatMap(({ top, portraits }) => portraits.map((name, column) => {
+      const portraitId = name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+      byId.set(portraitId, { name, collection: id, position: `${columns[column]}% ${top}` });
+      return Object.freeze({ id: portraitId, name });
+    }));
+    return Object.freeze({ id, name, choices: Object.freeze(choices) });
   }
-  Object.freeze(choices);
+
+  // Leave a narrow gutter around the 240 px square crops of this 1254 px atlas.
+  const bargainCast = collection('bargain-cast', 'Bargain Cast', [
+    { top: '0%', portraits: ['Coupon Jones', 'The Refundinator', 'Agent 0.07', 'Backorder Max', 'Bargain Boxer'] },
+    { top: '31.07%', portraits: ['Darth Toaster', 'Lord Moldymort', 'Than-Oops', 'The Jokester', 'Count Snackula'] },
+    { top: '61.93%', portraits: ['Pawfasa', 'The Grate White', 'Puss in Crocs', 'Pudding-Ton', 'Discount Donkey'] },
+    { top: '92.5%', portraits: ['E.Tea', 'Shrimpzilla', 'Parkasaurus Rex', 'The Ring Goblin', 'Gremlin After Lunch'] }
+  ], [0.53, 25.27, 50, 74.73, 99.47]);
+  const creatureCrew = collection('creature-crew', 'Creature Crew', [
+    { top: '6.67%', portraits: ['Moon Bunny', 'Moss Fox', 'Cloud Capybara', 'Button Bat', 'Ember Gecko'] },
+    { top: '35.52%', portraits: ['Pocket Yeti', 'Honey Sloth', 'Bubble Axolotl', 'Sleepy Kraken', 'Gummy Snail'] },
+    { top: '63.75%', portraits: ['Mushroom Moth', 'Lantern Owl', 'Reef Goblin', 'Puddle Dragon', 'Dumpling Toad'] },
+    { top: '92.71%', portraits: ['Jelly Cyclops', 'Teacup Mimic', 'Space Mantis', 'Starfish Gremlin', 'Cosmic Tardigrade'] }
+  ]);
+  const collections = Object.freeze([bargainCast, creatureCrew]);
 
   function render(document, id, name) {
     const avatar = document.createElement('span');
@@ -23,6 +31,7 @@
     const creature = byId.get(id);
     if (creature) {
       avatar.classList.add('cv-avatar-creature');
+      if (creature.collection === bargainCast.id) avatar.classList.add('cv-avatar-movie');
       avatar.style.setProperty('--cv-avatar-position', creature.position);
       avatar.setAttribute('aria-label', `${creature.name} avatar`);
     } else {
@@ -34,35 +43,56 @@
   }
 
   function mountChoices(document, container, activeId, onSelect) {
+    container.classList.add('cv-avatar-picker');
+    const collectionMenu = document.createElement('div');
+    collectionMenu.className = 'cv-avatar-collections';
+    collectionMenu.setAttribute('role', 'group');
+    collectionMenu.setAttribute('aria-label', 'Avatar collections');
     const grid = document.createElement('div');
     grid.className = 'cv-avatar-grid';
-    const buttons = new Map();
-    for (const { id, name } of choices) {
+    const collectionButtons = new Map();
+    function showCollection(collection) {
+      container.dataset.avatarCollection = collection.id;
+      for (const [id, button] of collectionButtons) button.setAttribute('aria-pressed', String(id === collection.id));
+      const portraitButtons = new Map();
+      for (const { id, name } of collection.choices) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'cv-avatar-choice';
+        button.dataset.avatarId = id;
+        button.setAttribute('aria-pressed', String(id === activeId));
+
+        const avatar = render(document, id, name);
+        avatar.setAttribute('aria-hidden', 'true');
+        const caption = document.createElement('span');
+        caption.textContent = name;
+        button.append(avatar, caption);
+        button.addEventListener('click', () => {
+          portraitButtons.get(activeId)?.setAttribute('aria-pressed', 'false');
+          activeId = id;
+          button.setAttribute('aria-pressed', 'true');
+          onSelect(id);
+        });
+        portraitButtons.set(id, button);
+      }
+      grid.replaceChildren(...portraitButtons.values());
+    }
+    for (const collection of collections) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'cv-avatar-choice';
-      button.dataset.avatarId = id;
-      button.setAttribute('aria-pressed', String(id === activeId));
-
-      const avatar = render(document, id, name);
-      avatar.setAttribute('aria-hidden', 'true');
-      const caption = document.createElement('span');
-      caption.textContent = name;
-      button.append(avatar, caption);
-      button.addEventListener('click', () => {
-        buttons.get(activeId)?.setAttribute('aria-pressed', 'false');
-        activeId = id;
-        button.setAttribute('aria-pressed', 'true');
-        onSelect(id);
-      });
-      buttons.set(id, button);
-      grid.append(button);
+      button.className = 'cv-avatar-collection';
+      button.dataset.avatarCollection = collection.id;
+      button.textContent = collection.name;
+      button.addEventListener('click', () => showCollection(collection));
+      collectionButtons.set(collection.id, button);
+      collectionMenu.append(button);
     }
-    container.replaceChildren(grid);
+    showCollection(collections.find(collection => collection.id === container.dataset.avatarCollection) || bargainCast);
+    container.replaceChildren(collectionMenu, grid);
     return grid;
   }
 
-  const api = Object.freeze({ choices, render, mountChoices, has: id => byId.has(id) });
+  const api = Object.freeze({ choices: bargainCast.choices, collections, render, mountChoices, has: id => byId.has(id) });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CineVaultAvatars = api;
 })(globalThis);

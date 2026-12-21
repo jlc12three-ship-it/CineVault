@@ -22,7 +22,9 @@ async function check() {
   let server;
   try {
     assert.equal(avatars.choices.length, 20);
-    assert.equal(new Set(avatars.choices.map(({ id }) => id)).size, 20);
+    assert.deepEqual(avatars.collections.map(collection => collection.choices.length), [20, 20]);
+    assert.equal(new Set(avatars.collections.flatMap(collection => collection.choices.map(({ id }) => id))).size, 40);
+    assert.ok(avatars.has('moss-fox') && avatars.has('darth-toaster'));
     assert.equal((await (await profiles.state()).snapshot()).progress[familyId].value.position, 133);
     const [personal] = await Promise.all([
       profiles.save({ name: 'Josh', avatarId: 'bubble-axolotl' }),
@@ -76,6 +78,11 @@ async function check() {
     const creatureImage = await get('/profile-creatures.webp');
     assert.equal(creatureImage.headers.get('content-type'), 'image/webp');
     assert.equal(Buffer.from(await creatureImage.arrayBuffer()).subarray(8, 12).toString(), 'WEBP');
+    const spoofImage = await get('/profile-movie-spoofs.webp');
+    assert.equal(spoofImage.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await spoofImage.arrayBuffer()).subarray(8, 12).toString(), 'WEBP');
+    const spoofHeaders = await get('/profile-movie-spoofs.webp', { method: 'HEAD' });
+    assert.equal(spoofHeaders.headers.get('content-length'), spoofImage.headers.get('content-length'));
     const paired = await get('/connect', { method: 'POST', headers: { 'X-CineVault-Key': pairingKey } });
     const cookie = paired.headers.get('set-cookie').split(';')[0];
     function pairedGet(route, profileId) {
@@ -93,6 +100,9 @@ async function check() {
     assert.equal((await setAvatar({ id: kidsId, avatarId: 'a'.repeat(600) })).status, 413);
     const newRoster = await (await setAvatar({ id: kidsId, avatarId: 'mushroom-moth', name: 'Ignore me', kids: false })).json();
     assert.deepEqual(newRoster.profiles.find(({ id }) => id === kidsId), { id: kidsId, name: 'Kids', kids: true, avatarId: 'mushroom-moth' });
+    const spoofRoster = await (await setAvatar({ id: personalId, avatarId: 'darth-toaster' })).json();
+    assert.equal(spoofRoster.profiles.find(({ id }) => id === personalId).avatarId, 'darth-toaster');
+    assert.equal(spoofRoster.profiles.find(({ id }) => id === kidsId).avatarId, 'mushroom-moth');
     assert.equal((await pairedGet('/catalogue', 'forged')).status, 404);
     assert.equal((await pairedGet('/catalogue?profile=default', kidsId)).status, 400);
     assert.deepEqual((await (await pairedGet('/catalogue', kidsId)).json()).map(item => item.id), [familyId]);
@@ -123,7 +133,8 @@ async function check() {
     assert.deepEqual(await (await restarted.state(personalId)).snapshot(), personalAfter);
     assert.deepEqual(await (await restarted.state(kidsId)).snapshot(), kidsAfter);
     assert.equal((await restarted.get(kidsId)).avatarId, 'mushroom-moth');
-    console.log('Profile checks passed for legacy history, Kids mode, 20 avatars, isolated viewing state and restart.');
+    assert.equal((await restarted.get(personalId)).avatarId, 'darth-toaster');
+    console.log('Profile checks passed for legacy history, Kids mode, both avatar rosters, isolated viewing state and restart.');
   } finally {
     await server?.stop();
     mock.restoreAll();
