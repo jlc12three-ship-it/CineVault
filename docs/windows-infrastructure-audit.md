@@ -44,6 +44,12 @@ The reset branch contains an initial updater change. It uses the public route fi
 
 Remaining release checks include a clean interactive install, a custom path containing spaces, both shortcuts, normal exit, repeat launches, online and offline automatic update paths, interrupted and corrupted downloads, launch-health rollback, repair, uninstall/reinstall, an upgrade from the immediately preceding stable release and preservation of an actual Windows user profile. Validate the published manifests and whole-file checksums through the same public URLs used by an existing installation. The Windows runner and the end-user PC provide different coverage for graphics drivers, mapped media folders and existing installations.
 
+## Reset-branch verification
+
+The [reset-branch Windows run](https://github.com/jlc12three-ship-it/CineVault/actions/runs/52487673566) passed six new updater tests, the packaged runtime checks, installer startup and the successful and invalid archive update scenarios. The release job was skipped for this branch. These tests used a Windows CI runner and a seeded test profile.
+
+The [live GitHub audit](https://github.com/jlc12three-ship-it/CineVault/actions/runs/52488939355) downloaded both 0.24.97 manifests and the 37,793,658-byte application archive and verified their published digests. It checked the setup URL and reported size using an HTTP HEAD request. It also exercised the published 0.24.96 updater with a temporary profile and the real public feed. The updater selected the 0.24.97 small update. This checks discovery independently of the Windows helper install/relaunch test.
+
 ## Next infrastructure changes
 
 Use an independent branded launcher with a verified release manifest and a separate recovery path. Keep version and health state with installed binaries and keep user media, preferences, profiles and models in their existing directories. Stage and verify changes before switching versions. Keep the previous working app and launcher until the candidate records a healthy launch. Retain a working offline launch path when GitHub is unavailable. Make logs and repair available even when Electron cannot start. Validate using a Windows candidate build before promoting a release.
