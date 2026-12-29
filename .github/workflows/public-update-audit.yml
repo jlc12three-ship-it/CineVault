@@ -1,0 +1,94 @@
+name: CineVault public update audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - oddworks/cinevault-infrastructure-reset
+    paths:
+      - '.github/workflows/public-update-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public setup and small update assets
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+
+          const githubRepository = 'jlc12three-ship-it/CineVault';
+          const api = 'https://api.github.com/repos/' + githubRepository;
+          const downloads = 'https://github.com/' + githubRepository + '/releases/download/';
+          const timeout = 90000;
+
+          async function get(url, method = 'GET') {
+            const response = await fetch(url, { method, signal: AbortSignal.timeout(timeout) });
+            assert.ok(response.ok, 'HTTP ' + response.status + ' for ' + url);
+            return response;
+          }
+
+          function asset(release, name) {
+            const item = release.assets.find(entry => entry.name === name);
+            assert.ok(item, 'Missing release asset ' + name);
+            assert.equal(item.browser_download_url, downloads + release.tag_name + '/' + name);
+            assert.match(item.digest, /^sha256:[a-f0-9]{64}$/);
+            assert.ok(Number.isSafeInteger(item.size) && item.size > 0);
+            return item;
+          }
+
+          async function checkedText(item, limit = 4096) {
+            assert.ok(item.size <= limit);
+            const response = await get(item.browser_download_url);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            assert.equal(bytes.length, item.size, item.name + ' size');
+            assert.equal('sha256:' + createHash('sha256').update(bytes).digest('hex'), item.digest, item.name + ' digest');
+            return bytes.toString('utf8');
+          }
+
+          const release = await (await get(api + '/releases/latest')).json();
+          const version = release.tag_name.replace(/^v/, '');
+          assert.match(version, /^\d+\.\d+\.\d+$/);
+          assert.equal(release.draft, false);
+          assert.equal(release.prerelease, false);
+
+          const patch = asset(release, 'CineVault-App-' + version + '.asar');
+          const installer = asset(release, 'CineVault-Setup-' + version + '.exe');
+          const manifest = JSON.parse(await checkedText(asset(release, 'cinevault-app-update.json')));
+          assert.equal(manifest.version, version);
+          assert.equal(manifest.name, patch.name);
+          assert.equal(manifest.size, patch.size);
+          assert.equal('sha256:' + manifest.sha256, patch.digest);
+          assert.match(manifest.runtimeCompatibility, /^[a-f0-9]{64}$/);
+          assert.ok(manifest.size <= 100 * 1024 * 1024);
+
+          const yaml = await checkedText(asset(release, 'latest.yml'));
+          assert.equal(yaml.match(/^version:\s*(\S+)/m)?.[1], version);
+          assert.equal(yaml.match(/^path:\s*(\S+)/m)?.[1], installer.name);
+          assert.equal(Number(yaml.match(/^\s+size:\s*(\d+)/m)?.[1]), installer.size);
+          assert.equal(Buffer.from(yaml.match(/^sha512:\s*(\S+)/m)?.[1] || '', 'base64').length, 64);
+
+          const installerHead = await get(installer.browser_download_url, 'HEAD');
+          assert.equal(Number(installerHead.headers.get('content-length')), installer.size);
+
+          const body = (await get(patch.browser_download_url)).body;
+          const hash = createHash('sha256');
+          let bytes = 0;
+          for await (const chunk of body) {
+            bytes += chunk.length;
+            assert.ok(bytes <= patch.size);
+            hash.update(chunk);
+          }
+          assert.equal(bytes, patch.size);
+          assert.equal(hash.digest('hex'), manifest.sha256);
+          console.log('Verified public CineVault ' + version + ' manifests, ' + bytes +
+            '-byte application archive and installer URL (' + installer.size + ' bytes advertised).');
+          NODE
