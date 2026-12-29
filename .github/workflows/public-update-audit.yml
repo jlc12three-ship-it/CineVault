@@ -24,6 +24,11 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
+          import fs from 'node:fs/promises';
+          import os from 'node:os';
+          import path from 'node:path';
+          import vm from 'node:vm';
+          import { createRequire } from 'node:module';
 
           const githubRepository = 'jlc12three-ship-it/CineVault';
           const api = 'https://api.github.com/repos/' + githubRepository;
@@ -91,4 +96,63 @@ jobs:
           assert.equal(hash.digest('hex'), manifest.sha256);
           console.log('Verified public CineVault ' + version + ' manifests, ' + bytes +
             '-byte application archive and installer URL (' + installer.size + ' bytes advertised).');
+          const releases = await (await get(api + '/releases?per_page=10')).json();
+          const previous = releases.find(item => !item.draft && !item.prerelease && item.tag_name !== release.tag_name);
+          assert.ok(previous, 'No preceding stable release');
+          assert.match(previous.tag_name, /^v\d+\.\d+\.\d+$/);
+          const previousManifest = JSON.parse(await checkedText(asset(previous, 'cinevault-app-update.json')));
+          assert.equal(previousManifest.version, previous.tag_name.slice(1));
+          assert.match(previousManifest.runtimeCompatibility, /^[a-f0-9]{64}$/);
+
+          const sourceUrl = 'https://raw.githubusercontent.com/' + githubRepository + '/' +
+            previous.tag_name + '/updates.js';
+          const previousSource = await (await get(sourceUrl)).text();
+          const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-public-update-'));
+          try {
+            const resources = path.join(temp, 'resources');
+            const ffmpeg = path.join(resources, 'runtime', 'ffmpeg');
+            await fs.mkdir(ffmpeg, { recursive: true });
+            await fs.writeFile(path.join(ffmpeg, 'ffmpeg.exe'), '');
+            await fs.writeFile(path.join(resources, 'update-runtime.json'),
+              JSON.stringify({ compatibility: previousManifest.runtimeCompatibility }));
+
+            const handlers = new Map();
+            const statuses = [];
+            const electron = {
+              app: { isPackaged: true, getVersion: () => previousManifest.version, getPath: () => temp },
+              ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+              Menu: { getApplicationMenu: () => ({ append() {} }), setApplicationMenu() {} },
+              MenuItem: class {},
+              safeStorage: { isEncryptionAvailable: () => false }
+            };
+            const nativeRequire = createRequire(import.meta.url);
+            const module = { exports: {} };
+            vm.runInNewContext(previousSource, {
+              module, URL, AbortSignal, Buffer,
+              process: { platform: 'win32', resourcesPath: resources, env: {} },
+              require: name => name === 'electron' ? electron : nativeRequire(name),
+              async fetch(url, options) {
+                const address = String(url);
+                assert.ok([api + '/releases/latest', asset(release, 'cinevault-app-update.json').browser_download_url,
+                  patch.browser_download_url, installer.browser_download_url].includes(address),
+                  'Unexpected updater URL: ' + address);
+                if (address === installer.browser_download_url) {
+                  throw Error('The two most recent stable releases do not support a small update.');
+                }
+                return fetch(url, options);
+              }
+            });
+            module.exports.registerUpdates({
+              isDestroyed: () => false,
+              webContents: { send: (_event, status) => statuses.push(status) }
+            });
+            await handlers.get('update-check')();
+            const status = statuses.at(-1);
+            assert.ok(['available', 'ready'].includes(status?.phase), status?.detail || 'No small update offered');
+            assert.equal(status.version, version);
+            assert.notEqual(status.fullInstall, true);
+            console.log('The published ' + previousManifest.version + ' updater discovered ' + version + ' as a small update.');
+          } finally {
+            await fs.rm(temp, { recursive: true, force: true });
+          }
           NODE
