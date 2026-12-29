@@ -118,6 +118,8 @@ jobs:
 
             const handlers = new Map();
             const statuses = [];
+            const compatible = manifest.runtimeCompatibility === previousManifest.runtimeCompatibility;
+            let installerRequested = false;
             const electron = {
               app: { isPackaged: true, getVersion: () => previousManifest.version, getPath: () => temp },
               ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
@@ -137,7 +139,8 @@ jobs:
                   patch.browser_download_url, installer.browser_download_url].includes(address),
                   'Unexpected updater URL: ' + address);
                 if (address === installer.browser_download_url) {
-                  throw Error('The two most recent stable releases do not support a small update.');
+                  installerRequested = true;
+                  return new Response(null, { status: 503 });
                 }
                 return fetch(url, options);
               }
@@ -148,10 +151,19 @@ jobs:
             });
             await handlers.get('update-check')();
             const status = statuses.at(-1);
-            assert.ok(['available', 'ready'].includes(status?.phase), status?.detail || 'No small update offered');
-            assert.equal(status.version, version);
-            assert.notEqual(status.fullInstall, true);
-            console.log('The published ' + previousManifest.version + ' updater discovered ' + version + ' as a small update.');
+            if (compatible) {
+              assert.ok(['available', 'ready'].includes(status?.phase), status?.detail || 'No small update offered');
+              assert.equal(status.version, version);
+              assert.notEqual(status.fullInstall, true);
+              assert.equal(installerRequested, false);
+            } else if (installerRequested) {
+              assert.ok(statuses.some(entry => entry.phase === 'downloading' && entry.version === version));
+            } else {
+              assert.equal(status?.phase, 'full');
+              assert.equal(status.version, version);
+            }
+            console.log('The published ' + previousManifest.version + ' updater discovered ' + version +
+              (compatible ? ' as a small update.' : ' and selected the full installer for the runtime change.'));
           } finally {
             await fs.rm(temp, { recursive: true, force: true });
           }
