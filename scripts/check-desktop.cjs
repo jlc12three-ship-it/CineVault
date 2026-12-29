@@ -25,7 +25,6 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
     scan: async () => [{ title: 'Test film' }],
     onUpdate: callback => { onUpdate = callback; },
     checkUpdate: () => calls.push('check'),
-    downloadUpdate: () => calls.push('download'),
     installUpdate: () => calls.push('install')
   };
   const context = vm.createContext({
@@ -46,7 +45,7 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(streamingStarted, true, 'The shared TV catalogue must start while the desktop picker is open');
   assert.ok(!element('firstRun').open, 'Library setup must wait for profile selection');
-  onUpdate({ phase: 'available', current: '0.24.2', version: '0.24.3' });
+  onUpdate({ phase: 'ready', current: '0.24.2', version: '0.24.3' });
   assert.ok(!element('updateDialog').open, 'A background update must not cover the startup picker');
   chooseViewer();
   await boot;
@@ -80,17 +79,15 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   assert.deepEqual(calls.at(-1), ['startup scan', true]);
 
   onUpdate({ phase: 'open' });
-  onUpdate({ phase: 'available', current: '0.24.2', version: '0.24.3' });
-  assert.equal(element('updateClose').textContent, 'Later');
-  assert.match(element('updateMessage').textContent, /0\.24\.3/);
-  element('updateAction').onclick();
   onUpdate({ phase: 'downloading', version: '0.24.3', percent: 55 });
   assert.equal(element('updateProgress').value, 55);
   assert.equal(element('updateAction').hidden, true);
   onUpdate({ phase: 'ready', version: '0.24.3' });
+  assert.equal(element('updateClose').textContent, 'Later');
+  assert.match(element('updateMessage').textContent, /0\.24\.3/);
   assert.equal(element('updateProgress').hidden, true);
   element('updateAction').onclick();
-  assert.deepEqual(calls.slice(-3), ['check', 'download', 'install']);
+  assert.deepEqual(calls.slice(-2), ['check', 'install']);
   onUpdate({ phase: 'current', current: '0.24.3' });
   assert.match(element('updateMessage').textContent, /up to date/);
   onUpdate({ phase: 'error', detail: 'Update failed' });

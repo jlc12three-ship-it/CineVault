@@ -24,12 +24,20 @@
         dialog.dispatchEvent(new Event('close'));
       };
     }
-    dialog.addEventListener('close', () => {
-      if (!details.open && !player.open && !profilePicker.open) {
-        $('library').removeAttribute('inert');
-        restoreOpener(modalReturn.get(dialog));
-      }
-    });
+    dialog.addEventListener('close', () => releaseDialog(dialog));
+  }
+
+  function releaseDialog(dialog) {
+    if (currentModal() || !modalReturn.has(dialog)) return;
+    $('library').removeAttribute('inert');
+    const opener = modalReturn.get(dialog);
+    modalReturn.delete(dialog);
+    restoreOpener(opener);
+  }
+
+  function closeDialog(dialog) {
+    dialog.close();
+    releaseDialog(dialog);
   }
 
   function captureOpener(node) {
@@ -89,6 +97,10 @@
     scheduleFeature();
   }
   const video = player.querySelector('video');
+  const fullscreen = $('fullscreen');
+  const requestPlayerFullscreen = playerSurface.requestFullscreen || playerSurface.webkitRequestFullscreen;
+  const requestVideoFullscreen = video.webkitEnterFullscreen || video.requestFullscreen || video.webkitRequestFullscreen;
+  const requestFullscreen = requestPlayerFullscreen || requestVideoFullscreen;
   const playerControls = createMobilePlayerControls(video, player);
   const buttons = [...document.querySelectorAll('[data-view]')];
   const search = $('search');
@@ -134,10 +146,10 @@
   let lastFeatureChange = 0;
   let featureTimer;
   let featureInView = false;
+  let nextFeatureArtwork;
   let carouselFrame;
   const carouselBySection = new WeakMap();
   let shows = new Map();
-  let layoutPreference = '';
   let progressRecords = {};
   let savedTitles = {};
   let viewingSync;
@@ -181,23 +193,29 @@
     try { autoplayEpisodes = localStorage.getItem(profileKey('cv-stream-autoplay')) === 'on'; } catch {}
   }
 
-  try { layoutPreference = localStorage.getItem('cv-stream-layout') || ''; } catch {}
   const layoutSwitch = $('layout-switch');
   const tvDevice = /web0s|webos|netcast|smart-tv|smarttv|hbbtv|aft|android tv/i.test(navigator.userAgent);
+  const tvRoute = location.pathname === '/tv' || tvDevice;
+  const isTelevision = () => document.body.classList.contains('tv-layout');
+  function showLayoutControls() {
+    const tv = isTelevision();
+    layoutSwitch.hidden = tv || !libraryHasLoaded;
+    $('connection').classList.toggle('tv-connected', tv && libraryHasLoaded);
+  }
   function applyLayout() {
-    const tv = layoutPreference ? layoutPreference === 'tv' : location.pathname === '/tv' || tvDevice || wide.matches;
+    let mobilePreferred = false;
+    try { mobilePreferred = localStorage.getItem('cv-stream-layout') === 'mobile'; } catch {}
+    const tv = tvRoute || (wide.matches && !mobilePreferred);
     document.body.classList.toggle('tv-layout', tv);
     video.controls = !tv || nativeVideoFullscreen();
-    layoutSwitch.textContent = tv ? 'Mobile layout' : 'TV mode';
+    fullscreen.hidden = !(tv ? requestPlayerFullscreen : requestFullscreen);
+    showLayoutControls();
+    heroControls.hidden = tv || features.length < 2;
     catalogueLayoutWidth = undefined;
     scheduleCarouselMeasurement();
     scheduleCatalogueWindow();
   }
-  layoutSwitch.onclick = () => {
-    layoutPreference = document.body.classList.contains('tv-layout') ? 'mobile' : 'tv';
-    try { localStorage.setItem('cv-stream-layout', layoutPreference); } catch {}
-    applyLayout();
-  };
+  layoutSwitch.onclick = () => location.assign('/tv');
   if (wide.addEventListener) wide.addEventListener('change', applyLayout);
   else wide.addListener?.(applyLayout);
   applyLayout();
@@ -212,14 +230,26 @@
   const compatiblePlayback = $('compatible-playback');
   const bandwidthPlayback = $('playback-bandwidth');
   const playbackMode = $('player-stream-mode');
+  let playbackModeLabel = '';
+
+  function showPlaybackResolution() {
+    const resolution = isTelevision() && video.videoWidth && video.videoHeight
+      ? ' · ' + video.videoWidth + ' × ' + video.videoHeight : '';
+    playbackMode.textContent = playbackModeLabel ? playbackModeLabel + resolution : '';
+    playbackMode.hidden = !playbackModeLabel;
+  }
+
+  video.addEventListener('resize', showPlaybackResolution);
+  video.addEventListener('emptied', showPlaybackResolution);
 
   function showPlaybackMode(mode, quality) {
     const lowBandwidth = quality === 'low-bandwidth';
-    playbackMode.textContent = (lowBandwidth ? 'Lower bandwidth · Up to 720p' : {
+    const bandwidthLabel = isTelevision() ? 'Lower bandwidth · Up to 1080p' : 'Lower bandwidth · Up to 720p';
+    playbackModeLabel = (lowBandwidth ? bandwidthLabel : {
       direct: 'Original video', remux: 'Original video · Wi-Fi stream',
       audio: 'Original video · Compatible audio', transcode: 'Compatibility mode'
     }[mode]) || '';
-    playbackMode.hidden = !playbackMode.textContent;
+    showPlaybackResolution();
     compatiblePlayback.hidden = !mode || mode === 'transcode';
     bandwidthPlayback.hidden = !mode;
     bandwidthPlayback.textContent = lowBandwidth ? 'Use automatic quality' : 'Use lower bandwidth';
@@ -349,10 +379,9 @@
   }
   function setProgress(session, finished = false, replace = false) {
     const { id } = session.item;
-    const position = Math.floor(session.resume ? session.lastPlaybackPosition : video.currentTime);
+    const position = Math.floor(session.waitForSeek ? session.lastPlaybackPosition : session.source?.position() ?? 0);
     if (!finished && (!Number.isFinite(position) || position < 15)) return;
-    const duration = Math.max(position, session.sourceDuration || 0, session.playbackDuration || 0,
-      Number.isFinite(video.duration) ? video.duration : 0);
+    const duration = Math.max(position, session.source?.duration() || 0, session.playbackDuration || 0);
     const value = finished ? null : { position, duration };
     if (finished) delete progressRecords[id];
     else progressRecords[id] = { ...value, updated: Date.now() };
@@ -366,17 +395,12 @@
   }
   function restoreProgress() {
     const session = playback;
-    if (!session?.resume) return;
+    if (!session?.waitForSeek) return;
     const point = session.source?.restorePoint();
-    if (point !== null && point !== undefined) {
-      try { video.currentTime = point; } catch { return; }
-      session.resume = 0;
-      session.lastPlaybackPosition = point;
+    if (point !== null && point !== undefined && session.source.setPosition(point)) {
       showPlayerStatus('');
-      if (session.waitForSeek) {
-        session.waitForSeek = false;
-        session.source?.playWhenReady();
-      }
+      playerControls.clockChanged();
+      session.source.playWhenReady();
     }
   }
   for (const name of ['loadedmetadata', 'progress', 'durationchange', 'timeupdate']) {
@@ -420,6 +444,7 @@
     session.source?.stop();
   }
   player.addEventListener('close', () => {
+    if (player.open) return;
     cancelEpisodeCountdown();
     stopPlaybackSession();
     renderContinueShelf();
@@ -428,13 +453,14 @@
 
   function play(item, resume = true, { advance = false, origin, startAt } = {}) {
     if (player.open && !advance) return;
-    if (advance) stopPlaybackSession();
+    stopPlaybackSession();
     const position = startAt ?? (resume ? progressRecords[item.id]?.position || 0 : 0);
     const session = {
       item, profileId: activeProfile.id, abort: new AbortController(),
       nextEpisode: nextEpisode(item),
       wantsPlayback: true,
       resume: position,
+      lastPlaybackPosition: position,
       sourceDuration: 0,
       waitForSeek: position > 0,
       lastSaved: Date.now(),
@@ -444,8 +470,9 @@
     playback = session;
     const current = () => player.open && playback === session && !session.abort.signal.aborted;
     const source = session.source = createMobilePlaybackSource(video, session, {
-      current, loadHls, stopStream,
+      current, loadHls, stopStream, television: isTelevision(),
       mode: showPlaybackMode,
+      clockChanged: playerControls.clockChanged,
       status(message, canRetry = false) {
         showPlayerStatus(message);
         const focused = retryPlayback === document.activeElement;
@@ -456,7 +483,10 @@
       }
     });
 
-    $('player-title').textContent = [item.title, item.subtitle].filter(Boolean).join(' · ');
+    const heading = $('player-title');
+    const title = [item.title, item.subtitle].filter(Boolean).join(' · ');
+    if (isTelevision()) televisionTitle(heading, item, title, 'cinema-title-logo');
+    else heading.textContent = title;
     retryPlayback.hidden = true;
     showPlaybackMode();
     showPlayerStatus('Opening video…');
@@ -478,9 +508,9 @@
 
   $('close-player').onclick = () => {
     exitPlayerFullscreen();
-    player.close();
+    closeDialog(player);
   };
-  $('close-details').onclick = () => details.close();
+  $('close-details').onclick = () => closeDialog(details);
   function requestPlayback(wantsPlayback) {
     if (!playback) return;
     playback.wantsPlayback = wantsPlayback;
@@ -490,10 +520,6 @@
   $('toggle-play').onclick = () => requestPlayback(video.paused);
   $('seek-back').onclick = () => playerControls.seek(-10);
   $('seek-forward').onclick = () => playerControls.seek(10);
-  const fullscreen = $('fullscreen');
-  const requestPlayerFullscreen = playerSurface.requestFullscreen || playerSurface.webkitRequestFullscreen;
-  const requestVideoFullscreen = video.webkitEnterFullscreen || video.requestFullscreen || video.webkitRequestFullscreen;
-  const requestFullscreen = requestPlayerFullscreen || requestVideoFullscreen;
   function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement;
   }
@@ -507,12 +533,11 @@
     return true;
   }
   function fullscreenChanged() {
-    fullscreen.textContent = fullscreenElement() === playerSurface ? 'Exit full screen' : 'Full screen';
     applyLayout();
   }
-  fullscreen.hidden = !requestFullscreen;
   fullscreen.onclick = () => {
     if (exitPlayerFullscreen()) return;
+    if (!requestPlayerFullscreen && document.body.classList.contains('tv-layout')) return;
     if (!requestPlayerFullscreen) video.controls = true;
     function reportUnavailable() {
       applyLayout();
@@ -527,18 +552,39 @@
   document.addEventListener('fullscreenchange', fullscreenChanged);
   document.addEventListener('webkitfullscreenchange', fullscreenChanged);
   video.addEventListener('webkitendfullscreen', fullscreenChanged);
-  for (const name of ['play', 'pause', 'ended']) {
-    video.addEventListener(name, () => { $('toggle-play').textContent = video.paused ? 'Play' : 'Pause'; });
-  }
 
   function artwork(path, className, size) {
     const image = document.createElement('img');
     image.alt = '';
     image.className = className;
     image.loading = className === 'poster' ? 'lazy' : 'eager';
-    if (className === 'poster') image.decoding = 'async';
+    image.decoding = 'async';
     image.src = 'https://image.tmdb.org/t/p/' + size + path;
     return image;
+  }
+
+  function highResolutionTelevision() {
+    return isTelevision() && window.innerWidth * (window.devicePixelRatio || 1) >= 2560;
+  }
+
+  function televisionTitle(heading, item, label, className) {
+    const sources = [
+      [highResolutionTelevision() && item.logo, 'original', false],
+      [item.logo, 'w500', false],
+      [item.poster || item.backdrop, 'w185', true]
+    ].filter(([path]) => path);
+    function showNext() {
+      const source = sources.shift();
+      const image = source ? artwork(source[0], className, source[1]) : document.createElement('img');
+      image.alt = label;
+      image.className = className;
+      if (!source || source[2]) image.classList.add('tv-title-icon');
+      if (source) image.onerror = () => { if (heading.contains(image)) showNext(); };
+      else image.src = '/app-icon.png';
+      heading.replaceChildren(image);
+      return image;
+    }
+    showNext();
   }
 
   function describe(item) {
@@ -570,7 +616,9 @@
       poster.append(image);
     }
     poster.hidden = !item.poster;
-    $('detail-heading').textContent = item.title;
+    const heading = $('detail-heading');
+    if (isTelevision()) televisionTitle(heading, item, item.title, 'detail-title-logo');
+    else heading.textContent = item.title;
     $('detail-meta').textContent = episodes.length ? [
       episodes.length + (episodes.length === 1 ? ' episode' : ' episodes'),
       item.rating ? '★ ' + item.rating.toFixed(1) : ''
@@ -596,7 +644,7 @@
     };
     function launch(episode, resume, startAt) {
       const returnTo = modalReturn.get(details);
-      details.close();
+      closeDialog(details);
       play(episode, resume, { origin: returnTo, startAt });
     }
     dialogue?.cancel();
@@ -752,7 +800,7 @@
     if (browse) {
       const all = document.createElement('button');
       all.className = 'shelf-more';
-      all.textContent = 'View all ›';
+      all.textContent = isTelevision() ? 'View all' : 'View all ›';
       all.setAttribute('aria-label', 'View all ' + title);
       all.onclick = browse;
       actions.append(all);
@@ -780,7 +828,9 @@
     };
     previous.onclick = () => scroll(-1);
     next.onclick = () => scroll(1);
-    row.addEventListener('scroll', () => updateCarouselEdges(carousel, row.scrollLeft), { passive: true });
+    row.addEventListener('scroll', () => {
+      if (!isTelevision()) updateCarouselEdges(carousel, row.scrollLeft);
+    }, { passive: true });
     section.append(header, row);
     target.append(section);
     scheduleCarouselMeasurement();
@@ -792,7 +842,7 @@
     if (carousel.next.getAttribute('aria-disabled') !== next) carousel.next.setAttribute('aria-disabled', next);
   }
   function scheduleCarouselMeasurement() {
-    if (carouselFrame !== undefined) return;
+    if (isTelevision() || carouselFrame !== undefined) return;
     carouselFrame = requestAnimationFrame(() => {
       carouselFrame = undefined;
       if (view !== 'home') return;
@@ -869,14 +919,25 @@
     replacePersonalShelf($('recommended-shelf'), 'For ' + activeProfile.name, items, false);
   }
 
+  function featureArtwork(path, size) {
+    const image = artwork(path, 'hero-art', size);
+    image.onerror = () => {
+      if (size === 'original' && !image.src.includes('/w1280/')) {
+        image.src = 'https://image.tmdb.org/t/p/w1280' + path;
+      } else image.remove();
+    };
+    return image;
+  }
+
   function renderFeature(direction = 1) {
     const item = features[featureIndex];
     if (!item) return;
     const content = document.createElement('div');
     content.className = 'hero-copy';
     const title = document.createElement('h1');
-    title.textContent = item.title;
-    if (item.logo) {
+    if (isTelevision()) televisionTitle(title, item, item.title, 'title-logo');
+    else title.textContent = item.title;
+    if (!isTelevision() && item.logo) {
       const image = artwork(item.logo, 'title-logo', 'w500');
       image.alt = item.title;
       image.onerror = () => { title.textContent = item.title; };
@@ -898,7 +959,7 @@
     const playMark = document.createElement('span');
     playMark.className = 'play-mark';
     playMark.setAttribute('aria-hidden', 'true');
-    watch.append(playMark, progressRecords[playable.id] ? 'Resume' : 'Watch');
+    watch.append(playMark, progressRecords[playable.id] ? 'Resume' : 'Watch film');
     watch.onclick = () => play(playable, true, { origin: watch });
     const info = document.createElement('button');
     info.className = 'secondary';
@@ -908,12 +969,16 @@
     actions.append(watch, info);
     content.append(title, label, overview, actions);
     const frame = document.createElement('div');
+    const television = isTelevision();
+    const imageSize = highResolutionTelevision() ? 'original' : 'w1280';
     frame.className = 'hero-frame current';
     if (direction < 0) frame.dataset.direction = 'previous';
     if (item.backdrop || item.poster) {
       if (!item.backdrop) frame.classList.add('hero-with-poster');
-      const image = artwork(item.backdrop || item.poster, 'hero-art', 'w1280');
-      image.onerror = () => image.remove();
+      const path = item.backdrop || item.poster;
+      const cached = nextFeatureArtwork;
+      const image = cached?.path === path && cached.size === imageSize &&
+        (!cached.image.complete || cached.image.naturalWidth) ? cached.image : featureArtwork(path, imageSize);
       frame.append(image);
     }
     frame.append(content);
@@ -925,16 +990,22 @@
       outgoing.setAttribute('inert', '');
       outgoing.querySelectorAll('button').forEach(button => { button.tabIndex = -1; button.disabled = true; });
       heroStage.append(outgoing);
-      setTimeout(() => outgoing.remove(), 1050);
+      if (television) frame.classList.add('is-entering');
+      setTimeout(() => outgoing.remove(), television ? 510 : 1050);
     }
     heroStage.append(frame);
-    heroControls.hidden = features.length < 2;
+    heroControls.hidden = isTelevision() || features.length < 2;
     $('hero-position').textContent = (featureIndex + 1) + ' / ' + features.length;
     lastFeatureChange = Date.now();
     scheduleFeature();
+    nextFeatureArtwork = undefined;
     if (features.length > 1) {
       const next = features[(featureIndex + 1) % features.length];
-      if (next.backdrop || next.poster) artwork(next.backdrop || next.poster, 'hero-art', 'w1280');
+      const path = next.backdrop || next.poster;
+      if (path) {
+        const image = featureArtwork(path, imageSize);
+        nextFeatureArtwork = { path, size: imageSize, image };
+      }
     }
   }
 
@@ -950,7 +1021,6 @@
   $('hero-pause').onclick = () => {
     heroPaused = !heroPaused;
     featured.classList.toggle('is-paused', heroPaused);
-    $('hero-pause').textContent = heroPaused ? '' : 'Ⅱ';
     $('hero-pause').setAttribute('aria-label', heroPaused ? 'Play featured films' : 'Pause featured films');
     lastFeatureChange = Date.now();
     scheduleFeature();
@@ -981,7 +1051,7 @@
       resultColumns = Math.max(1, tracks.length);
       catalogueRowGap = parseFloat(styles.rowGap) || 0;
       const posterHeight = Math.ceil(Math.max(0, (parseFloat(tracks[0]) || bounds.width) - 2) * 1.5);
-      const captionHeight = document.body.classList.contains('tv-layout') ? 94 : 74;
+      const captionHeight = isTelevision() ? Math.ceil(94 * parseFloat(getComputedStyle(document.body).fontSize) / 16) : 74;
       resultRowHeight = posterHeight + captionHeight + catalogueRowGap;
       grid.style.setProperty('--catalogue-poster-height', posterHeight + 'px');
       grid.style.setProperty('--catalogue-card-height', (posterHeight + captionHeight) + 'px');
@@ -1200,7 +1270,7 @@
   }
   for (const button of buttons) button.onclick = () => changeView(button.dataset.view);
   details.addEventListener('close', () => {
-    dialogue?.cancel();
+    if (!details.open) dialogue?.cancel();
   });
   search.oninput = event => {
     if (event.isComposing) return;
@@ -1252,12 +1322,38 @@
   for (const dialog of [details, player, profilePicker]) dialog.addEventListener('close', scheduleFeature);
 
   const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  const remoteKeys = { 13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight',
-    40: 'ArrowDown', 461: 'BrowserBack', 415: 'MediaPlay', 19: 'MediaPause' };
+  const remoteKeys = {
+    8: 'Backspace', 13: 'Enter', 19: 'MediaPause', 27: 'Escape', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown',
+    166: 'BrowserBack', 169: 'MediaStop', 179: 'MediaPlayPause', 227: 'MediaRewind', 228: 'MediaFastForward',
+    412: 'MediaRewind', 413: 'MediaStop', 415: 'MediaPlay', 417: 'MediaFastForward', 461: 'BrowserBack', 10009: 'BrowserBack'
+  };
+  const keyAliases = {
+    Left: 'ArrowLeft', Up: 'ArrowUp', Right: 'ArrowRight', Down: 'ArrowDown', OK: 'Enter', Select: 'Enter', Accept: 'Enter',
+    GoBack: 'BrowserBack', Back: 'BrowserBack', Esc: 'Escape'
+  };
+
+  function isRemoteTarget(node) {
+    return node && !node.disabled && !node.closest('[hidden], [inert], [aria-hidden="true"]') && node.getClientRects().length;
+  }
+
   function remoteFocus(node, immediate = false) {
-    if (!node) return;
+    if (!isRemoteTarget(node)) return;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: immediate || reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+
+  function focusTelevisionCard(row, card, immediate) {
+    card.focus({ preventScroll: true });
+    const left = card.offsetLeft;
+    const right = left + card.offsetWidth;
+    const width = row.clientWidth;
+    const gutter = 8;
+    const start = row.scrollLeft;
+    if (left < start + gutter || right > start + width - gutter) {
+      const next = left < start + gutter ? left - gutter : right - width + gutter;
+      if (row.scrollTo) row.scrollTo({ left: Math.max(0, next), behavior: immediate || reducedMotion.matches ? 'auto' : 'smooth' });
+      else row.scrollLeft = Math.max(0, next);
+    }
   }
 
   const lastTelevisionFocus = new Map();
@@ -1271,11 +1367,11 @@
 
   function entryToTelevisionView() {
     const last = lastTelevisionFocus.get(view);
-    if (last?.isConnected && last.getClientRects().length) return last;
+    if (last?.isConnected && isRemoteTarget(last)) return last;
     if (view === 'home') return heroStage.querySelector('.current .primary') || visibleShelfRows()[0]?.firstElementChild;
     if (view === 'search') return search;
     if (!$('genre-filters').hidden) return $('genre-filters').querySelector('[aria-pressed="true"]');
-    return grid.querySelector('.card');
+    return grid.querySelector('.card') || $('install-help');
   }
 
   function nearColumnInShelf(row, active) {
@@ -1301,7 +1397,7 @@
     const [x, y] = offsets[key];
     const navigation = buttons.find(button => button.dataset.view === view);
     const inNav = buttons.indexOf(active);
-    const topAction = profileSwitch.hidden ? layoutSwitch : profileSwitch;
+    const topAction = profileSwitch.hidden ? undefined : profileSwitch;
     let target;
     if (inNav >= 0) {
       if (x > 0) {
@@ -1309,33 +1405,31 @@
         target = entryToTelevisionView();
       } else if (y) target = buttons[inNav + y] || (y < 0 ? topAction : undefined);
     } else if (active === profileSwitch) {
-      target = x > 0 ? layoutSwitch : y > 0 ? navigation : undefined;
-    } else if (active === layoutSwitch) {
-      if (x < 0 && !profileSwitch.hidden) target = profileSwitch;
-      else if (x > 0 && launchedFromWebos) target = changeWebosPc;
-      else if (y > 0) target = navigation;
-    } else if (active === changeWebosPc) {
-      target = x < 0 ? layoutSwitch : y > 0 ? navigation : undefined;
+      if (y > 0) target = entryToTelevisionView() || navigation;
+      else if (x < 0) target = navigation;
     } else if (featured.contains(active)) {
       if (y < 0) target = topAction;
       else if (y > 0) target = visibleShelfRows()[0]?.firstElementChild || $('install-help');
-      else {
-        const actions = [...featured.querySelectorAll('.current button, #hero-controls button')]
-          .filter(button => button.getClientRects().length);
-        target = actions[actions.indexOf(active) + x] || (x < 0 ? navigation : undefined);
-      }
+      else if (x < 0) target = navigation;
     } else if (active.closest('.shelf')) {
       const shelf = active.closest('.shelf');
       const row = shelf.querySelector('.grid');
       const rows = visibleShelfRows();
       const position = rows.indexOf(row);
+      const actions = [...shelf.querySelectorAll('.shelf-heading button')].filter(isRemoteTarget);
+      const previousRow = () => nearColumnInShelf(rows[position - 1], active) || heroStage.querySelector('.current .primary') || navigation;
       if (row.contains(active)) {
-        if (x < 0) target = active.previousElementSibling || navigation;
-        else if (x > 0) target = active.nextElementSibling || shelf.querySelector('.shelf-more');
-        else if (y < 0) target = nearColumnInShelf(rows[position - 1], active) || heroStage.querySelector('.current .primary') || navigation;
+        if (x && (x < 0 ? active.previousElementSibling : active.nextElementSibling)) {
+          focusTelevisionCard(row, x < 0 ? active.previousElementSibling : active.nextElementSibling, immediate);
+          return true;
+        }
+        if (x < 0) target = navigation;
+        else if (x > 0) target = actions[0];
+        else if (y < 0) target = actions[0] || previousRow();
         else target = nearColumnInShelf(rows[position + 1], active) || $('install-help');
-      } else if (y > 0 || x < 0) target = nearColumnInShelf(row, active);
-      else if (y < 0) target = nearColumnInShelf(rows[position - 1], active) || heroStage.querySelector('.current .primary') || navigation;
+      } else if (y > 0) target = nearColumnInShelf(row, active);
+      else if (y < 0) target = previousRow();
+      else target = actions[actions.indexOf(active) + x] || (x < 0 ? navigation : undefined);
     } else if (grid.contains(active) && active.dataset.gridPosition !== undefined) {
       const position = Number(active.dataset.gridPosition);
       const row = Math.floor(position / resultColumns);
@@ -1366,50 +1460,138 @@
     return true;
   }
 
-  document.addEventListener('mousemove', () => document.body.classList.remove('using-remote'));
+  function currentModal() {
+    return player.open ? player : details.open ? details : profilePicker.open ? profilePicker : null;
+  }
+
+  function goBack(modal, browserBack) {
+    if (nativeVideoFullscreen()) return false;
+    if (modal === player) {
+      if (!playerControls.closeTracks() && !window.CineVaultCinemaUI?.closeInfo?.() && !exitPlayerFullscreen()) closeDialog(player);
+    } else if (modal === profilePicker) $('profile-close').click();
+    else if (modal) closeDialog(modal);
+    else if (browserBack && view !== 'home') {
+      changeView('home');
+      remoteFocus(buttons[0], true);
+    } else if (browserBack && launchedFromWebos) changeWebosPc.click();
+    else return false;
+    return true;
+  }
+
+  function scopeForRemote(modal) {
+    if (modal === player && !$('player-tracks').hidden) return $('player-tracks');
+    if (modal) return modal;
+    if (!startupProfiles.hidden) return startupProfiles;
+    return pair.hidden ? document : pair;
+  }
+
+  function directionTarget(active, candidates, key) {
+    if (!candidates.includes(active)) return candidates.find(node => node.getAttribute('aria-pressed') === 'true') || candidates[0];
+    const [x, y] = offsets[key];
+    const from = active.getBoundingClientRect();
+    let nearest;
+    let best = Infinity;
+    for (const node of candidates) {
+      if (node === active) continue;
+      const to = node.getBoundingClientRect();
+      const dx = (to.left + to.right - from.left - from.right) / 2;
+      const dy = (to.top + to.bottom - from.top - from.bottom) / 2;
+      const ahead = dx * x + dy * y;
+      if (ahead < 8) continue;
+      const score = ahead + Math.abs(dx * y + dy * x) * 4;
+      if (score < best) {
+        nearest = node;
+        best = score;
+      }
+    }
+    return nearest;
+  }
+
+  let systemKeyboardVisible = false;
+  document.addEventListener('keyboardStateChange', event => { systemKeyboardVisible = event.detail?.visibility === true; });
+  document.addEventListener('mousedown', () => document.body.classList.remove('using-remote'));
   document.addEventListener('keydown', event => {
-    const key = offsets[event.key] || ['Enter','Escape','BrowserBack','MediaPlay','MediaPause','MediaPlayPause'].includes(event.key)
-      ? event.key : remoteKeys[event.keyCode];
-    const modal = player.open ? player : details.open ? details : profilePicker.open ? profilePicker : null;
-    if ((key === 'BrowserBack' || key === 'Escape') && modal && !nativeVideoFullscreen()) {
-      event.preventDefault();
-      if (modal !== player || (!playerControls.closeTracks() && !exitPlayerFullscreen())) modal.close();
-      return;
-    }
-    if (key === 'BrowserBack' && !modal && view !== 'home') {
-      event.preventDefault();
-      buttons[0].click();
-      buttons[0].focus({ preventScroll: true });
-      return;
-    }
-    if (key === 'BrowserBack' && !modal && launchedFromWebos) {
-      event.preventDefault();
-      changeWebosPc.click();
-      return;
-    }
-    if (player.open && ['MediaPlay','MediaPause','MediaPlayPause'].includes(key)) {
-      event.preventDefault();
-      if (key === 'MediaPause') requestPlayback(false);
-      else if (key === 'MediaPlay') requestPlayback(true);
-      else $('toggle-play').click();
-      return;
-    }
-    if (!key || nativeVideoFullscreen() || event.target.closest('video')) return;
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const code = event.keyCode || event.which;
+    const key = keyAliases[event.key] || remoteKeys[code] || event.key;
+    const modal = currentModal();
+    const tv = document.body.classList.contains('tv-layout');
     const active = document.activeElement;
-    if (player.open && playerControls.handleKey(key, active)) {
+    const editable = active?.matches('input:not([type="range"]), textarea, [contenteditable="true"]');
+    if (editable && systemKeyboardVisible) return;
+    const browserBack = key === 'BrowserBack' || (tv && key === 'Backspace' && !editable);
+    if (browserBack || key === 'Escape') {
+      if (event.repeat) return;
+      if (goBack(modal, browserBack)) event.preventDefault();
+      return;
+    }
+    if (nativeVideoFullscreen() || !active) return;
+    if (modal === player) {
+      const playKeys = {
+        MediaPause: () => requestPlayback(false), MediaPlay: () => requestPlayback(true),
+        MediaPlayPause: () => requestPlayback(video.paused), MediaStop: () => $('close-player').click(),
+        MediaRewind: () => playerControls.seek(-10), MediaFastForward: () => playerControls.seek(10)
+      };
+      if (playKeys[key]) {
+        event.preventDefault();
+        document.body.classList.add('using-remote');
+        if (!event.repeat || key === 'MediaRewind' || key === 'MediaFastForward') playKeys[key]();
+        return;
+      }
+      if (tv && window.CineVaultCinemaUI?.wasHidden(event) && (offsets[key] || key === 'Enter')) {
+        event.preventDefault();
+        document.body.classList.add('using-remote');
+        remoteFocus($('toggle-play'), true);
+        if (key === 'ArrowLeft' || key === 'ArrowRight') playerControls.seek(key === 'ArrowLeft' ? -10 : 10);
+        if (key === 'Enter' && !event.repeat) requestPlayback(video.paused);
+        return;
+      }
+      if (playerControls.handleKey(key, active)) {
+        event.preventDefault();
+        document.body.classList.add('using-remote');
+        return;
+      }
+      if (tv && offsets[key] && (active === video || !player.contains(active))) {
+        event.preventDefault();
+        document.body.classList.add('using-remote');
+        if (key === 'ArrowLeft' || key === 'ArrowRight') playerControls.seek(key === 'ArrowLeft' ? -10 : 10);
+        remoteFocus($('toggle-play'), true);
+        return;
+      }
+    }
+    const scope = scopeForRemote(modal);
+    if (key === 'Enter') {
+      if (isRemoteTarget(active) && scope.contains(active) && active.matches('button, summary, a[href]')) {
+        event.preventDefault();
+        document.body.classList.add('using-remote');
+        if (!event.repeat && active.getAttribute('aria-disabled') !== 'true') active.click();
+      }
+      return;
+    }
+    if (!offsets[key]) return;
+    if (tv && key === 'ArrowLeft' && active === search && !search.value) {
       event.preventDefault();
       document.body.classList.add('using-remote');
+      remoteFocus(buttons.find(button => button.dataset.view === view), true);
       return;
     }
-    if (key === 'Enter' && active?.tagName === 'BUTTON') {
-      event.preventDefault();
-      if (!event.repeat) active.click();
-      return;
+    if (tv && scope === pair) {
+      const submit = pair.querySelector('button');
+      const code = $('code');
+      const completed = /^[0-9]{8}$/.test(code.value) && code.selectionEnd === code.value.length;
+      const target = active === code && (key === 'ArrowDown' || (key === 'ArrowRight' && completed)) ? submit :
+        active === submit && (key === 'ArrowLeft' || key === 'ArrowUp') ? code : null;
+      if (target) {
+        event.preventDefault();
+        document.body.classList.add('using-remote');
+        remoteFocus(target, true);
+        return;
+      }
     }
-    if (!offsets[key] || (active?.tagName === 'INPUT' && (key === 'ArrowLeft' || key === 'ArrowRight'))) return;
-    event.preventDefault();
+    if (editable && !['ArrowUp', 'ArrowDown'].includes(key)) return;
+    if (active.matches('select') && ['ArrowUp', 'ArrowDown'].includes(key)) return;
     document.body.classList.add('using-remote');
-    const tv = document.body.classList.contains('tv-layout');
+    event.preventDefault();
     if (tv && !modal && !$('library').hidden && navigateTelevision(active, key, event.repeat)) return;
     const [x, y] = offsets[key];
     if (!modal && grid.contains(active) && active.dataset.gridPosition !== undefined) {
@@ -1418,8 +1600,7 @@
       const count = Math.min(limit, resultItems.length);
       const next = y ? position + y * resultColumns : position + x;
       if (next >= 0 && next < count && (y || Math.floor(next / resultColumns) === row)) {
-        const target = updateCatalogueWindow(next);
-        if (target) remoteFocus(target, event.repeat);
+        remoteFocus(updateCatalogueWindow(next), event.repeat);
         return;
       }
     }
@@ -1430,33 +1611,24 @@
         remoteFocus(adjacent, event.repeat);
         return;
       }
-      if (x > 0) return;
     }
-    const scope = modal || (startupProfiles.hidden ? document : startupProfiles);
-    const nodes = [...scope.querySelectorAll('button, input, select, summary')].filter(node => !node.disabled);
-    if (scope === startupProfiles && launchedFromWebos) nodes.push(changeWebosPc);
-    if (!nodes.includes(active) || !active.getClientRects().length) {
-      const visible = nodes.filter(node => node.getClientRects().length);
-      const first = visible.find(node => node.getAttribute('aria-pressed') === 'true') || visible[0];
-      if (first) remoteFocus(first);
-      return;
-    }
-    const from = active.getBoundingClientRect();
-    let nearest;
-    let best = Infinity;
-    for (const node of nodes) {
-      if (activeRail && x && !activeRail.contains(node) && !buttons.includes(node)) continue;
-      const to = node.getClientRects()[0];
-      if (!to) continue;
-      const dx = (to.left + to.right - from.left - from.right) / 2;
-      const dy = (to.top + to.bottom - from.top - from.bottom) / 2;
-      const ahead = dx * x + dy * y;
-      if (ahead < 8) continue;
-      const score = ahead + Math.abs(dx * y + dy * x) * 4;
-      if (score < best) { nearest = node; best = score; }
-    }
-    if (nearest) remoteFocus(nearest, event.repeat);
+    const nodes = [...scope.querySelectorAll('button, input, select, summary, a[href]')].filter(isRemoteTarget);
+    if (!modal && scope !== document && isRemoteTarget(changeWebosPc)) nodes.push(changeWebosPc);
+    remoteFocus(directionTarget(active, nodes, key), event.repeat);
   });
+
+  // Some TV browsers turn the physical Back key directly into a History API action.
+  if (!launchedFromWebos && (location.pathname === '/tv' || tvDevice)) {
+    const guardBack = () => {
+      if (!history.state?.cineVaultTvBack) history.pushState({ cineVaultTvBack: true }, '', location.href);
+    };
+    guardBack();
+    window.addEventListener('popstate', () => {
+      if (history.state?.cineVaultTvBack) return;
+      if (goBack(currentModal(), true)) guardBack();
+      else if (history.length > 2) history.back();
+    });
+  }
 
   async function connect(headers) {
     const response = await fetch('/connect', { method: 'POST', headers });
@@ -1497,7 +1669,7 @@
 
   function chooseProfile(profile, message = $('profile-message')) {
     if (startupProfiles.hidden && profile.id === activeProfile.id && profile.kids === activeProfile.kids) {
-      profilePicker.close();
+      closeDialog(profilePicker);
       return;
     }
     try { sessionStorage.setItem(profileHandoffKey, profile.id); }
@@ -1566,7 +1738,7 @@
 
   function showStartupChooser(message = '') {
     $('library').hidden = true;
-    if (profilePicker.open) profilePicker.close();
+    if (profilePicker.open) closeDialog(profilePicker);
     $('connection').textContent = 'Choose a profile';
     delete $('connection').dataset.version;
     pair.hidden = true;
@@ -1607,7 +1779,7 @@
     }
   };
   $('profile-close').onclick = () => {
-    if (profilePortraits.hidden) profilePicker.close();
+    if (profilePortraits.hidden) closeDialog(profilePicker);
     else {
       avatarRequest?.abort();
       showProfilePickerView();
@@ -1615,6 +1787,7 @@
     }
   };
   profilePicker.addEventListener('close', () => {
+    if (profilePicker.open) return;
     profileRequest?.abort();
     profileRequest = undefined;
     avatarRequest?.abort();
@@ -1675,7 +1848,7 @@
   };
 
   function startViewingSync() {
-    if (typeof createViewingSync !== 'function') return;
+    if (typeof createViewingSync !== 'function' || document.querySelector('meta[name="cinevault-viewing-sync"]')?.content === 'off') return;
     const profileId = activeProfile.id;
     async function stateRequest(changes) {
       const response = await fetch('/library-state', changes ? {
@@ -1749,6 +1922,10 @@
     document.body.classList.remove('choosing-profile');
     $('connection').textContent = 'Pairing required';
     pair.hidden = false;
+    if (document.body.classList.contains('tv-layout')) {
+      document.body.classList.add('using-remote');
+      remoteFocus($('code'), true);
+    }
   }
 
   async function loadLibrary(handoff) {
@@ -1798,6 +1975,7 @@
     if (!response.ok) throw Error('Could not load the library from your PC.');
     catalogue = (await response.json()).sort((a, b) => a.title.localeCompare(b.title));
     activeProfile = profile;
+    document.body.classList.toggle('kids-vault', Boolean(profile.kids));
     rememberProfile(profile);
     loadProfileState();
     catalogueById = new Map(catalogue.map(item => [item.id, item]));
@@ -1842,7 +2020,7 @@
     document.body.classList.remove('choosing-profile');
     $('library').hidden = false;
     libraryHasLoaded = true;
-    layoutSwitch.hidden = false;
+    showLayoutControls();
     updateProfileButton();
     profileSwitch.hidden = !canEditAvatar;
     render();

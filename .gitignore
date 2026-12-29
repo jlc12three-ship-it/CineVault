@@ -1,6 +1,7 @@
 node_modules/
 runtime/
 dist/
+preview/cinevault-tv.js
 
 tmdb-config.json
 update-runtime.json

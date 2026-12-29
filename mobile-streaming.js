@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, randomInt, createHmac } = require('node:crypto');
-const { createMobileTranscode } = require('./mobile-transcode');
+const { createMobileTranscode, shiftSubtitle } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
 const { LibraryStateError } = require('./mobile-library-state');
 const { defaultProfile, defaultProfileId } = require('./household-profiles');
@@ -29,6 +29,11 @@ function byteRange(header, size) {
   const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
   if (!Number.isSafeInteger(start) || start >= size || start > end) return false;
   return { start, end };
+}
+
+function playbackStart(params) {
+  const time = params.get('start');
+  return time === null ? 0 : /^\d{1,8}(?:\.\d{1,3})?$/.test(time) ? Number(time) : null;
 }
 
 function networkAddresses() {
@@ -185,7 +190,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
 
   async function open() {
     const hasViewingState = options.profiles || options.libraryState;
-    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle, creatureImage, movieSpoofImage] = await Promise.all([
+    const preview = path.join(__dirname, 'preview');
+    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle,
+      creatureImage, movieSpoofImage, cinemaUI, themeStyle, tvStyle, tvClient] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
@@ -196,16 +203,32 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       fs.readFile(path.join(__dirname, 'profile-avatars.js')),
       fs.readFile(path.join(__dirname, 'profile-avatars.css')),
       fs.readFile(path.join(__dirname, 'profile-creatures.webp')),
-      fs.readFile(path.join(__dirname, 'profile-movie-spoofs.webp'))
+      fs.readFile(path.join(__dirname, 'profile-movie-spoofs.webp')),
+      fs.readFile(path.join(preview, 'cinema-player-ui.js')),
+      fs.readFile(path.join(__dirname, 'cinevault-theme.css')),
+      fs.readFile(path.join(preview, 'television.css')),
+      fs.readFile(path.join(preview, 'cinevault-tv.js')).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      })
     ]);
-    const page = html.replace('</head>', '<meta name="cinevault-version" content="' +
-      require('./package.json').version + '"><link rel="stylesheet" href="/profile-avatars.css"></head>')
-      .replace('</body>', (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
-        '<script src="/title-search.js"></script><script src="/dialogue-search-ui.js"></script><script src="/profile-avatars.js"></script>' +
-        '<script src="/mobile-player-controls.js"></script><script src="/mobile-library.js"></script></body>');
-    const servePage = textAsset(page, 'text/html; charset=utf-8');
+    const page = html.replace('</head>', '<meta name="cinevault-version" content="' + require('./package.json').version + '">' +
+      '<meta name="cinevault-viewing-sync" content="' + (hasViewingState ? 'on' : 'off') + '">' +
+      '<link rel="stylesheet" href="/profile-avatars.css"><link rel="stylesheet" href="/cinevault-theme.css">' +
+      '<link rel="stylesheet" href="/television.css"></head>');
+    const phoneScripts = (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
+      '<script src="/title-search.js"></script><script src="/dialogue-search-ui.js"></script><script src="/profile-avatars.js"></script>' +
+      '<script src="/mobile-player-controls.js"></script><script src="/cinema-player-ui.js"></script>' +
+      '<script src="/mobile-library.js"></script>';
+    const makePage = scripts => textAsset(page.replace('</body>', scripts + '</body>'), 'text/html; charset=utf-8');
+    const servePage = makePage(phoneScripts);
+    const serveTvPage = tvClient ? makePage('<script src="/cinevault-tv.js"></script>') : servePage;
     const serveClient = textAsset(client, JAVASCRIPT);
     const serveControls = textAsset(controls, JAVASCRIPT);
+    const serveCinemaUI = textAsset(cinemaUI, JAVASCRIPT);
+    const serveTvClient = tvClient && textAsset(tvClient, JAVASCRIPT);
+    const serveThemeStyle = textAsset(themeStyle, 'text/css; charset=utf-8');
+    const serveTvStyle = textAsset(tvStyle, 'text/css; charset=utf-8');
     const serveViewingSync = viewingSync ? textAsset(viewingSync, JAVASCRIPT) : null;
     const serveTitleSearch = textAsset(titleSearch, JAVASCRIPT);
     const serveDialogueUI = textAsset(dialogueUI, JAVASCRIPT);
@@ -266,7 +289,14 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           .catch(error => { hlsScript = null; throw error; });
         return (await hlsScript)(req, res);
       }
-      if (read && (route === '/' || route === '/tv')) return servePage(req, res);
+      if (read && (route === '/' || route === '/tv')) {
+        const television = route === '/tv' || /web0s|webos|netcast|smart-tv|smarttv|hbbtv|aft|android tv/i.test(req.headers['user-agent']);
+        return (television ? serveTvPage : servePage)(req, res);
+      }
+      if (read && route === '/cinevault-tv.js' && serveTvClient) return serveTvClient(req, res);
+      if (read && route === '/cinevault-theme.css') return serveThemeStyle(req, res);
+      if (read && route === '/television.css') return serveTvStyle(req, res);
+      if (read && route === '/cinema-player-ui.js') return serveCinemaUI(req, res);
       if (read && route === '/mobile-player-controls.js') return serveControls(req, res);
       if (read && route === '/mobile-library.js') return serveClient(req, res);
       if (read && route === '/title-search.js') return serveTitleSearch(req, res);
@@ -345,8 +375,12 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         if (audio !== undefined && !/^\d{1,6}$/.test(audio)) return res.writeHead(400).end();
         const codecs = req.headers['x-cinevault-codecs'];
         if (codecs !== undefined && !/^[a-z0-9,-]{1,160}$/.test(codecs)) return res.writeHead(400).end();
+        const position = playbackStart(params);
+        if (position === null) return res.writeHead(400).end();
+        const abort = new AbortController();
+        res.once('close', () => { if (!res.writableEnded) abort.abort(); });
         const playback = await transcode.start(entry.file, req.headers['x-cinevault-playback'],
-          audio === undefined ? undefined : Number(audio), new Set(codecs?.split(',')));
+          audio === undefined ? undefined : Number(audio), new Set(codecs?.split(',')), position, abort.signal);
         if (res.destroyed) {
           if (playback?.token) await transcode.stop(playback.token);
           return;
@@ -401,9 +435,11 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (subtitle) {
         const item = itemById(subtitle[1]);
         if (!item) return res.writeHead(404).end();
+        const position = playbackStart(params);
+        if (position === null) return res.writeHead(400).end();
         const data = await transcode.subtitle(item.file, subtitle[2]);
         if (!data) return res.writeHead(404).end();
-        return textAsset(data, 'text/vtt; charset=utf-8')(req, res);
+        return textAsset(position ? shiftSubtitle(data, position) : data, 'text/vtt; charset=utf-8')(req, res);
       }
       if (hls) {
         const [, token, name] = hls;

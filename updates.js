@@ -72,7 +72,7 @@ function registerUpdates(window) {
     releasePatch = { version, asset, fullInstall: true, manifest: {
       name, size: asset.size, sha256: asset.digest.slice(7)
     } };
-    show('available', { version, size: asset.size, fullInstall: true });
+    return downloadUpdate();
   }
 
   function show(phase, details = {}) {
@@ -131,7 +131,7 @@ function registerUpdates(window) {
         throw Error('The app update files are incomplete or invalid.');
       }
       releasePatch = { version, manifest, asset };
-      show('available', { version, size: manifest.size });
+      await downloadUpdate();
     } catch (error) {
       show('error', { detail: error.message, canConnect: true });
     }
@@ -159,8 +159,8 @@ function registerUpdates(window) {
       show('connect', { detail: error.message });
     }
   });
-  ipcMain.handle('update-download', async () => {
-    if (status.phase !== 'available') return;
+  async function downloadUpdate() {
+    if (!releasePatch || status.phase === 'downloading' || status.phase === 'installing' || status.phase === 'ready') return;
     const { version, manifest, asset, fullInstall } = releasePatch;
     const destination = path.join(directory, manifest.name);
     const temporary = destination + '.part';
@@ -193,7 +193,7 @@ function registerUpdates(window) {
       await fs.rm(temporary, { force: true }).catch(() => {});
       show('error', { detail: error.message });
     }
-  });
+  }
   ipcMain.handle('update-install', async () => {
     if (status.phase !== 'ready') return;
     const { version, manifest, fullInstall } = releasePatch;

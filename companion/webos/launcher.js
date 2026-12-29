@@ -46,19 +46,27 @@ function tvAddress(value) {
     window.location.href = destination;
   });
 
+  let systemKeyboardVisible = false;
+  document.addEventListener('keyboardStateChange', function (event) {
+    systemKeyboardVisible = Boolean(event.detail && event.detail.visibility);
+  });
   document.addEventListener('keydown', function (event) {
-    if (event.isComposing) return;
-    const up = event.key === 'ArrowUp' || event.keyCode === 38;
-    const down = event.key === 'ArrowDown' || event.keyCode === 40;
-    if (up && document.activeElement === open) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const code = event.keyCode || event.which;
+    const active = document.activeElement;
+    if (active === address && systemKeyboardVisible) return;
+    if ((event.key === 'ArrowUp' || event.key === 'Up' || code === 38) && active === open) {
       event.preventDefault();
       address.focus();
-    } else if (down && document.activeElement === address) {
+    } else if ((event.key === 'ArrowDown' || event.key === 'Down' || code === 40) && active === address) {
       event.preventDefault();
       open.focus();
-    } else if (event.keyCode === 461) {
+    } else if ((event.key === 'Enter' || event.key === 'OK' || code === 13) && active === open) {
       event.preventDefault();
-      window.close();
+      if (!event.repeat) open.click();
+    } else if (event.key === 'BrowserBack' || code === 461) {
+      event.preventDefault();
+      if (!event.repeat) window.close();
     }
   });
 })();

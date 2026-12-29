@@ -7,7 +7,7 @@ function profileHeaders(profileId, headers = {}) {
 }
 
 function profileMediaUrl(url, profileId) {
-  return profileId && profileId !== 'default' ? url + '?profile=' + encodeURIComponent(profileId) : url;
+  return profileId && profileId !== 'default' ? url + (url.includes('?') ? '&' : '?') + 'profile=' + encodeURIComponent(profileId) : url;
 }
 
 async function fetchPlayback(url, options, timeout = 10_000) {
@@ -31,6 +31,7 @@ async function fetchPlayback(url, options, timeout = 10_000) {
 function originalCodecCapabilities(video) {
   const candidates = [
     ['avc4k', 'video/mp4; codecs="avc1.640033, mp4a.40.2"'],
+    ['avc4k60', 'video/mp4; codecs="avc1.640034, mp4a.40.2"'],
     ['hvc1', 'video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"'],
     ['hev1', 'video/mp4; codecs="hev1.1.6.L120.B0, mp4a.40.2"'],
     ['hvc110', 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"'],
@@ -48,22 +49,24 @@ function originalCodecCapabilities(video) {
 }
 
 function mobileRestorePoint(video, position, duration, direct) {
-  const ranges = video.seekable;
+  const useBuffered = !direct && !video.seekable.length;
+  const ranges = useBuffered ? video.buffered ?? video.seekable : video.seekable;
   if (!ranges.length) return null;
   const end = ranges.end(ranges.length - 1);
   const fullDuration = direct && Number.isFinite(video.duration) ? video.duration : duration;
   // Event playlists advertise only the portion already processed. Wait for the saved timestamp.
   if (position >= end) {
     if (!(fullDuration > 0 && end + 1 >= fullDuration)) return null;
-    position = Math.max(0, end - 5);
+    position = Math.max(ranges.start(ranges.length - 1), end - 5);
   }
   for (let index = 0; index < ranges.length; index++) {
-    if (position < ranges.end(index)) return Math.max(position, ranges.start(index));
+    const start = ranges.start(index);
+    if ((!useBuffered || position >= start - 0.05) && position < ranges.end(index)) return Math.max(position, start);
   }
   return null;
 }
 
-function createMobilePlaybackSource(video, session, { current, status, mode, loadHls, stopStream }) {
+function createMobilePlaybackSource(video, session, { current, status, mode, loadHls, stopStream, television = false, clockChanged = () => {} }) {
   const delays = [700, 1600, 3200];
   let attempt;
   let backend;
@@ -71,23 +74,66 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   let reconnects = 0;
   let reconnectTimer;
   let waitingTimer;
+  let seekTimer;
+  let queuedSeek = null;
   let connectionLost = false;
   let preference = 'direct';
-  const codecs = originalCodecCapabilities(video);
+  video.preload = 'auto';
+  const codecs = [originalCodecCapabilities(video), television ? 'tv' : ''].filter(Boolean).join(',');
+  const offset = () => backend?.offset || 0;
+  const absoluteTime = () => offset() + (video.currentTime || 0);
+  const position = () => session.waitForSeek ? session.resume : absoluteTime();
+  const duration = () => session.sourceDuration || (Number.isFinite(video.duration) ? offset() + video.duration : 0);
+
   function recordPosition() {
     if (current() && attempt?.attached && !session.waitForSeek && !video.error && Number.isFinite(video.currentTime)) {
-      session.lastPlaybackPosition = video.currentTime;
-      if (Number.isFinite(video.duration)) session.playbackDuration = video.duration;
+      session.lastPlaybackPosition = absoluteTime();
+      if (Number.isFinite(video.duration)) session.playbackDuration = offset() + video.duration;
     }
   }
 
   function rememberPosition() {
-    if (!session.resume && attempt?.attached) {
+    if (!session.waitForSeek && !session.resume && attempt?.attached) {
       session.resume = Number.isFinite(video.currentTime) && (video.currentTime > 0 || !video.error)
-        ? video.currentTime : session.lastPlaybackPosition || 0;
+        ? absoluteTime() : session.lastPlaybackPosition || 0;
       if (session.resume) session.lastPlaybackPosition = session.resume;
     }
-    session.waitForSeek = session.resume > 0;
+    session.waitForSeek = session.waitForSeek || session.resume > 0;
+  }
+
+  function setPosition(target) {
+    const local = Math.max(0, target - offset());
+    try { if (Math.abs(video.currentTime - local) > 0.02) video.currentTime = local; }
+    catch { return false; }
+    session.lastPlaybackPosition = target;
+    session.resume = 0;
+    session.waitForSeek = false;
+    return true;
+  }
+
+  function seekTo(requested) {
+    if (!current() || !Number.isFinite(requested)) return;
+    const fullDuration = duration();
+    queuedSeek = Math.max(0, fullDuration ? Math.min(requested, fullDuration - 0.2) : requested);
+    clearTimeout(seekTimer);
+    seekTimer = setTimeout(() => {
+      const target = queuedSeek;
+      queuedSeek = null;
+      if (!current()) return;
+      const ranges = video.seekable.length || backend?.mode === 'direct' ? video.seekable : video.buffered ?? video.seekable;
+      const local = target - offset();
+      const inRange = Array.from({ length: ranges.length }, (_, index) => index)
+        .some(index => local >= ranges.start(index) && local < ranges.end(index));
+      if (attempt?.attached && (inRange || backend?.mode === 'direct')) {
+        if (setPosition(target) && video.paused) playWhenReady();
+      } else if (session.sourceDuration > 0) {
+        session.resume = target;
+        session.waitForSeek = true;
+        void prepare(preference);
+      }
+      clockChanged();
+    }, 140);
+    clockChanged();
   }
 
   function clear(keepStream) {
@@ -152,7 +198,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     const active = attempt = { abort: new AbortController() };
     const { signal } = active.abort;
     const isActive = () => current() && attempt === active && !signal.aborted;
-    status(connectionLost ? 'Reconnecting to your PC…' : 'Opening video…');
+    status(connectionLost ? 'Reconnecting to your PC…' : session.waitForSeek ? 'Finding playback position…' : 'Opening video…');
 
     function failed(network, message) {
       if (!isActive()) return;
@@ -169,9 +215,10 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       if (!backend || backend.mode === 'direct') {
         // Negotiating direct playback again validates the file after a PC/server restart.
         const headers = profileHeaders(session.profileId, { 'X-CineVault-Playback': preference });
-        if (preference === 'direct' && codecs) headers['X-CineVault-Codecs'] = codecs;
+        if ((television || preference === 'direct') && codecs) headers['X-CineVault-Codecs'] = codecs;
         if (session.audioId !== undefined) headers['X-CineVault-Audio'] = String(session.audioId);
-        const response = await fetchPlayback('/convert/' + session.item.id, { method: 'POST', headers, signal });
+        const start = session.resume > 0 ? '?start=' + session.resume.toFixed(3) : '';
+        const response = await fetchPlayback('/convert/' + session.item.id + start, { method: 'POST', headers, signal });
         if (!response.ok) {
           if (isActive()) unavailable(responseError(response));
           return;
@@ -184,18 +231,20 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       const { token, mode: streamMode } = backend;
       if (Number.isFinite(backend.duration)) session.sourceDuration = backend.duration;
       mode(streamMode, backend.quality);
+      clockChanged();
       video.onerror = () => failed(video.error?.code === 2 || navigator.onLine === false);
       if (streamMode === 'direct') {
         active.attached = true;
         video.src = profileMediaUrl('/stream/' + session.item.id, session.profileId);
         connectionLost = false;
-        status(session.resume ? 'Restoring your playback position…' : '');
+        status(session.waitForSeek ? 'Finding playback position…' : '');
         return playWhenReady();
       }
       const url = '/hls/' + token + '/';
       const converting = streamMode === 'transcode';
-      status(converting ? 'Your PC is converting this video for your device…' : 'Your PC is preparing the video stream…');
+      if (!session.waitForSeek) status(converting ? 'Your PC is converting this video for your device…' : 'Your PC is preparing the video stream…');
       const deadline = Date.now() + (converting ? 120_000 : 15_000);
+      let pollDelay = 150;
       while (isActive() && Date.now() < deadline) {
         const response = await fetchPlayback(url + 'status', { signal });
         if (!isActive()) return;
@@ -209,7 +258,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
             const Hls = await loadHls();
             if (!isActive()) return;
             if (!Hls?.isSupported()) return unavailable('This browser could not open the converted stream.');
-            const hls = player = new Hls({ enableWorker: false, startPosition: 0 });
+            const hls = player = new Hls({ enableWorker: false, startPosition: Math.max(0, session.resume - offset()) });
             hls.on(Hls.Events.MANIFEST_PARSED, () => { if (isActive()) playWhenReady(); });
             hls.on(Hls.Events.ERROR, (_event, details) => {
               if (details.fatal) failed(details.type === Hls.ErrorTypes.NETWORK_ERROR);
@@ -220,14 +269,15 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
           }
           if (isActive()) {
             connectionLost = false;
-            status(session.resume ? 'Restoring your playback position…' : '');
+            status(session.waitForSeek ? 'Finding playback position…' : '');
           }
           return;
         }
         if (response.status === 404 && retained) return void prepare(preference);
         if (response.status === 422) return failed(false, await response.text());
         if (!response.ok) return unavailable(responseError(response));
-        await new Promise(resolve => setTimeout(resolve, 600));
+        await new Promise(resolve => setTimeout(resolve, pollDelay));
+        pollDelay = Math.min(600, pollDelay + 150);
       }
       failed(false, 'Your PC took too long to prepare this video. Retry to continue.');
     } catch (error) {
@@ -286,15 +336,26 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       return prepare(nextPreference, !switching && Boolean(backend));
     },
     playWhenReady,
+    position,
+    duration,
+    offset,
+    setPosition,
+    seekTo,
+    seekPosition: () => queuedSeek ?? position(),
+    canSeek: () => Boolean(video.seekable.length || session.sourceDuration > 0 && (backend || session.waitForSeek)),
     restorePoint() {
-      if (!current() || !attempt?.attached || !session.resume) return null;
-      return mobileRestorePoint(video, session.resume, session.sourceDuration, backend?.mode === 'direct');
+      if (!current() || !attempt?.attached || !session.waitForSeek) return null;
+      const start = offset();
+      if (backend?.mode !== 'direct' && video.readyState >= 1 && Math.abs(session.resume - start) <= 0.02) return start;
+      const local = mobileRestorePoint(video, session.resume - start, session.sourceDuration - start, backend?.mode === 'direct');
+      return local === null ? null : start + local;
     },
     suspend() {
       rememberPosition();
       clear(true);
     },
     stop() {
+      clearTimeout(seekTimer);
       clear(false);
       video.removeEventListener('playing', playing);
       video.removeEventListener('pause', paused);
@@ -318,6 +379,7 @@ function createMobilePlayerControls(video, player) {
   const captions = find('player-subtitle-options');
   let active;
   let track;
+  let trackOffset = 0;
   let dragging = false;
   let preferences = {};
 
@@ -331,40 +393,37 @@ function createMobilePlayerControls(video, player) {
 
   function updateTimeline() {
     if (dragging) return;
+    const source = active?.session.source;
     const ranges = video.seekable;
-    const end = ranges.length ? ranges.end(ranges.length - 1) : 0;
-    const duration = Math.max(end, active?.tracks?.duration || 0, Number.isFinite(video.duration) ? video.duration : 0);
-    const position = video.currentTime || 0;
-    timeline.disabled = !ranges.length;
-    timeline.min = ranges.length ? ranges.start(0) : 0;
-    timeline.max = end;
+    const end = ranges.length ? (source?.offset() || 0) + ranges.end(ranges.length - 1) : 0;
+    const duration = Math.max(end, source?.duration() || 0);
+    const position = source?.seekPosition() || 0;
+    timeline.disabled = !source?.canSeek();
+    timeline.min = active?.session.sourceDuration || !ranges.length ? 0 : ranges.start(0);
+    timeline.max = duration;
     timeline.value = position;
     elapsed.textContent = time(position);
     total.textContent = duration > 0 ? time(duration) : '–:––';
     timeline.setAttribute('aria-valuetext', time(position) + (duration > 0 ? ' of ' + time(duration) : ''));
-    available.hidden = !end || duration - end < 2;
+    updateTimelineFill(position, duration);
+    available.hidden = active?.session.sourceDuration > 0 || !end || duration - end < 2;
     available.textContent = 'Seek available to ' + time(end);
   }
 
-  function seekTo(target) {
-    const ranges = video.seekable;
-    if (!ranges.length || !Number.isFinite(target)) return;
-    let nearest;
-    for (let index = 0; index < ranges.length; index++) {
-      const point = Math.max(ranges.start(index), Math.min(target, ranges.end(index)));
-      if (nearest === undefined || Math.abs(point - target) < Math.abs(nearest - target)) nearest = point;
-    }
-    try { video.currentTime = nearest; } catch {}
-    updateTimeline();
+  function updateTimelineFill(position, duration) {
+    const percent = duration > 0 ? Math.min(100, Math.max(0, position / duration * 100)) : 0;
+    timeline.style.setProperty('--cinema-progress', percent + '%');
   }
 
   timeline.addEventListener('input', () => {
     dragging = true;
-    elapsed.textContent = time(Number(timeline.value));
+    const preview = Number(timeline.value);
+    elapsed.textContent = time(preview);
+    updateTimelineFill(preview, Number(timeline.max));
   });
   timeline.addEventListener('change', () => {
     dragging = false;
-    seekTo(Number(timeline.value));
+    active?.session.source.seekTo(Number(timeline.value));
   });
   timeline.addEventListener('blur', () => {
     dragging = false;
@@ -401,8 +460,9 @@ function createMobilePlayerControls(video, player) {
     track.kind = 'subtitles';
     track.label = state.subtitle.label;
     track.srclang = usableLanguage(state.subtitle) || 'und';
+    trackOffset = state.session.source.offset();
     track.src = profileMediaUrl('/subtitles/' + encodeURIComponent(state.session.item.id) + '/' +
-      encodeURIComponent(state.subtitle.id) + '.vtt', state.session.profileId);
+      encodeURIComponent(state.subtitle.id) + '.vtt' + (trackOffset ? '?start=' + trackOffset.toFixed(3) : ''), state.session.profileId);
     track.default = true;
     track.addEventListener('load', () => {
       if (track === element) element.track.mode = 'showing';
@@ -545,13 +605,22 @@ function createMobilePlayerControls(video, player) {
     dragging = false;
   });
 
+  function seek(seconds) {
+    const source = active?.session.source;
+    if (source?.canSeek()) source.seekTo(source.seekPosition() + seconds);
+  }
+
   return {
     begin,
     closeTracks,
-    seek: seconds => seekTo(video.currentTime + seconds),
+    seek,
+    clockChanged() {
+      if (track && active && trackOffset !== active.session.source.offset()) installSubtitle(active);
+      updateTimeline();
+    },
     handleKey(key, target) {
       if (target !== timeline || !['ArrowLeft', 'ArrowRight'].includes(key)) return false;
-      seekTo(video.currentTime + (key === 'ArrowLeft' ? -10 : 10));
+      seek(key === 'ArrowLeft' ? -10 : 10);
       return true;
     }
   };

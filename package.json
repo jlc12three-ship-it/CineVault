@@ -1,14 +1,18 @@
 {
   "name": "cinevault",
-  "version": "0.24.96",
+  "version": "0.24.97",
   "main": "main.js",
   "scripts": {
+    "build:tv": "node scripts/build-tv.cjs",
+    "prestart": "npm run build:tv",
     "start": "electron .",
+    "prebuild": "npm run build:tv",
     "build": "node scripts/update-package.cjs --prepare && electron-builder --win nsis --x64 --publish never && node scripts/update-package.cjs"
   },
   "devDependencies": {
     "electron": "39.0.0",
-    "electron-builder": "26.0.12"
+    "electron-builder": "26.0.12",
+    "esbuild": "0.28.2"
   },
   "build": {
     "appId": "local.cinevault.desktop",
@@ -27,6 +31,7 @@
       "cinema-player.lua",
       "preload.js",
       "index.html",
+      "cinevault-theme.css",
       "package.json",
       "build/icon.ico",
       "desktop-ui.js",
@@ -52,7 +57,10 @@
       "preview/CineVault-Mobile.html",
       "preview/app-icon.png",
       "preview/mobile-library.js",
-      "preview/mobile-player-controls.js"
+      "preview/mobile-player-controls.js",
+      "preview/cinema-player-ui.js",
+      "preview/television.css",
+      "preview/cinevault-tv.js"
     ],
     "nsis": {
       "artifactName": "CineVault-Setup-${version}.exe",

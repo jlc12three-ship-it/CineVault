@@ -1,0 +1,25 @@
+/* Shared by the desktop renderer and the LAN companion. */
+:root {
+  --cv-background: #101113;
+  --cv-text: #eeeae2;
+  --cv-panel: #191a1d;
+  --cv-accent: #d2b88c;
+  --cv-highlight: #f0d7a7;
+  --cv-muted: #b8b2a8;
+  --cv-border: #29292b;
+  --cv-sidebar: linear-gradient(160deg,#191a1d,#121316 64%);
+  --cv-nav-active: linear-gradient(90deg,#d2b88c23,#d2b88c0b);
+  --cv-hero-shade: linear-gradient(0deg,#101113 0%,transparent 52%),linear-gradient(90deg,#101113e8,#10111320 72%);
+  --cv-detail-shade: linear-gradient(0deg,#131314 0%,#131314f5 14%,#0b0b0c40 93%),linear-gradient(90deg,#0b0b0cf2 0%,#0b0b0c90 40%,#0b0b0c7d 100%);
+  --cv-sidebar-width: clamp(188px,25vw,272px);
+  --cv-hero-transition: .8s ease;
+  --cv-font: "Segoe UI", Arial, sans-serif;
+}
+body.kids-vault {
+  --cv-background: #171a32;
+  --cv-text: #fff3e7;
+  --cv-sidebar: radial-gradient(circle at 18% 12%,#8757984a,transparent 45%),linear-gradient(155deg,#303354,#242441 62%,#26243e);
+  --cv-border: #b396d573;
+  --cv-nav-active: #916ca548;
+  --cv-hero-shade: linear-gradient(0deg,#171a32 0%,transparent 62%),linear-gradient(90deg,#252145dc,transparent 78%);
+}

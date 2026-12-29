@@ -8,6 +8,8 @@ Update CineVault on the PC that stores your films. In **Settings → Phone & TV 
 2. Enter the pairing code shown on the PC.
 3. Save the page as a bookmark or add it to Home if your browser offers that option. Open the saved shortcut whenever you want CineVault.
 
+Use the remote’s arrows to move the focus ring, **OK** to select, and **Back** to close the current screen. In the player, use **Left** and **Right** on the timeline to jump 10 seconds. Audio, subtitles, and fullscreen are also available from the playback controls.
+
 Browser features vary by model. For playback on a TV with an incompatible browser, use the Android preview on a compatible Android TV or Google TV device, or connect your PC over HDMI.
 
 ## Android TV or Google TV preview

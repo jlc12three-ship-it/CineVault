@@ -24,15 +24,12 @@ function applyDesktopTheme(theme) {
   localStorage.setItem('cvTheme', theme);
 }
 
-function showDesktopUpdate({ phase, current, version, percent, detail, size, canConnect, fullInstall }) {
-  if (phase === 'available' && !$('updateDialog').open) $('updateDialog').showModal();
+function showDesktopUpdate({ phase, current, version, percent, detail, canConnect, fullInstall }) {
+  if (phase === 'ready' && !$('updateDialog').open) $('updateDialog').showModal();
   const messages = {
     checking: 'Checking for a new version…',
-    available: (fullInstall ? `CineVault ${version} needs the full Windows installer.` :
-      `CineVault ${version} is available. You’re running ${current}.`) +
-      (size ? ' Download size: ' + (size / 1048576).toFixed(1) + ' MB.' : ''),
     connect: detail || 'Connect GitHub once to receive CineVault updates.',
-    full: `CineVault ${version} needs a new Windows installer. Open GitHub Releases to get it.`,
+    full: `CineVault ${version} is missing its verified installer. Check again when the release is complete.`,
     installing: 'Installing the update and restarting CineVault…',
     current: `CineVault ${current} is up to date.`,
     downloading: `Downloading CineVault ${version} · ${Math.floor(percent || 0)}%`,
@@ -45,7 +42,6 @@ function showDesktopUpdate({ phase, current, version, percent, detail, size, can
     return;
   }
   const actions = {
-    available: [fullInstall ? 'Download installer' : 'Download update', window.desktop.downloadUpdate],
     ready: [fullInstall ? 'Open installer' : 'Restart and install', window.desktop.installUpdate],
     current: ['Check again', window.desktop.checkUpdate],
     error: ['Try again', window.desktop.checkUpdate]
@@ -54,17 +50,16 @@ function showDesktopUpdate({ phase, current, version, percent, detail, size, can
   $('updateMessage').textContent = messages[phase];
   $('updateConnect').hidden = phase !== 'connect' && !canConnect;
   $('updateToken').value = '';
-  $('updateReleaseLink').hidden = phase !== 'full';
   const changelog = $('updateChangelog');
   const release = phase === 'current' ? current : version;
-  changelog.hidden = !['available', 'ready', 'full', 'current'].includes(phase) || !/^\d+\.\d+\.\d+$/.test(release || '');
+  changelog.hidden = !['ready', 'full', 'current'].includes(phase) || !/^\d+\.\d+\.\d+$/.test(release || '');
   if (!changelog.hidden) changelog.href = 'https://github.com/jlc12three-ship-it/CineVault/releases/tag/v' + release;
   $('updateProgress').hidden = phase !== 'downloading';
   $('updateProgress').value = percent || 0;
   $('updateAction').hidden = !action;
   $('updateAction').textContent = action?.[0] || '';
   $('updateAction').onclick = action?.[1] || null;
-  $('updateClose').textContent = phase === 'available' || phase === 'ready' ? 'Later' : 'Close';
+  $('updateClose').textContent = phase === 'ready' ? 'Later' : 'Close';
 }
 
 async function startDesktop() {

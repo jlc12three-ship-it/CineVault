@@ -203,6 +203,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 .hero-actions .primary{display:inline-flex;align-items:center;gap:9px}
 .play-mark,.hero-controls #hero-pause[aria-label="Play featured films"]::before{content:"";display:inline-block;width:0;height:0;border-top:.48em solid transparent;border-bottom:.48em solid transparent;border-left:.7em solid currentColor}
 .hero-controls #hero-pause[aria-label="Play featured films"]::before{font-size:16px}
+.hero-controls #hero-pause[aria-label="Pause featured films"]::before{content:"";display:block;width:5px;height:16px;background:currentColor;box-shadow:8px 0 currentColor;transform:translateX(-4px)}
 .shelf-heading h2{color:#f6eee1;font-family:Georgia,serif;font-weight:700;letter-spacing:-.025em}
 .shelf .grid{overscroll-behavior-inline:contain}
 .using-remote .card:focus{outline:2px solid #f0d7a7;outline-offset:3px;transform:scale(1.025);background:#252220}
@@ -358,15 +359,18 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
   #player video{max-height:55vh}
   #player-tracks{padding:10px 11px}
 }
+.nav-symbol svg{width:21px;height:21px;vertical-align:middle}
+.cinema-actions-right{display:flex;flex-wrap:wrap;gap:10px}
 </style>
 </head>
 <body>
-<header><div class="brand"><img src="/app-icon.png" alt=""><strong>CineVault</strong></div><div class="header-controls"><small id="connection" role="status">Connecting to your PC…</small><button id="profile-switch" type="button" class="secondary" aria-haspopup="dialog" hidden>Profiles</button><button id="layout-switch" class="secondary" hidden>TV mode</button><button id="change-webos-pc" type="button" class="secondary" hidden>Change PC address</button></div></header>
+<header><div class="brand"><img src="/app-icon.png" alt=""><strong>CineVault</strong></div><div class="header-controls"><small id="connection" role="status">Connecting to your PC…</small><button id="profile-switch" type="button" class="secondary" aria-haspopup="dialog" hidden>Profiles</button><button id="layout-switch" class="secondary" hidden>TV mode</button></div></header>
 <main>
 <section id="pair" class="pair" hidden>
 <h1>Connect to CineVault</h1>
 <p>On your PC, open Settings → Phone &amp; TV streaming for the pairing code.</p>
 <form id="pair-form"><label for="code">Pairing code</label><div><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required><button class="primary">Connect</button></div><p id="pair-message" role="status"></p></form>
+<button id="change-webos-pc" type="button" class="secondary" hidden>Change PC address</button>
 </section>
 <section id="startup-profiles" class="profile-startup" aria-labelledby="startup-profile-title" hidden>
 <h1 id="startup-profile-title">Who’s watching?</h1>
@@ -375,7 +379,13 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 <p id="startup-profile-message" role="status"></p>
 </section>
 <section id="library" class="shell" hidden>
-<nav aria-label="Library"><button data-view="home" aria-pressed="true"><span class="nav-symbol" aria-hidden="true">⌂</span>Home</button><button data-view="movie" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">▷</span>Movies</button><button data-view="tv" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">▣</span>TV Shows</button><button data-view="search" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">⌕</span>Search</button><button data-view="list" aria-pressed="false"><span class="nav-symbol" aria-hidden="true">＋</span>My List</button></nav>
+<nav aria-label="Library">
+  <button type="button" data-view="home" aria-pressed="true"><span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/></svg></span><span>Home</span></button>
+  <button type="button" data-view="movie" aria-pressed="false"><span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16m10-16v16M3 9h4m10 0h4M3 15h4m10 0h4"/></svg></span><span>Films</span></button>
+  <button type="button" data-view="tv" aria-pressed="false"><span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="m8 2 4 4 4-4M9 22h6"/></svg></span><span>TV Shows</span></button>
+  <button type="button" data-view="search" aria-pressed="false"><span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg></span><span>Search</span></button>
+  <button type="button" data-view="list" aria-pressed="false"><span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 5h14v15l-7-4-7 4zM8 8h8"/></svg></span><span>My List</span></button>
+</nav>
 <div id="library-view" class="library-view">
 <section id="featured" class="hero" aria-label="Featured films" hidden>
 <div id="hero-stage" class="hero-stage"></div>
@@ -383,7 +393,7 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 <button id="hero-previous" type="button" aria-label="Previous featured film">‹</button>
 <span id="hero-position"></span>
 <button id="hero-next" type="button" aria-label="Next featured film">›</button>
-<button id="hero-pause" type="button" aria-label="Pause featured films">Ⅱ</button>
+<button id="hero-pause" type="button" aria-label="Pause featured films"></button>
 </div>
 </section>
 <div id="continue-shelf"></div>
@@ -438,9 +448,10 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 </dialog>
 <dialog id="player" aria-labelledby="player-title">
 <div id="player-surface">
-<div class="player-head"><h2 id="player-title"></h2><button id="close-player" class="secondary">Back</button></div>
+<div class="player-head cinema-hud cinema-head"><h2 id="player-title"></h2><button id="close-player" type="button" class="cinema-icon secondary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="cinema-label">Back</span></button></div>
 <video controls playsinline preload="metadata"></video>
-<div class="player-stream-info">
+<div class="cinema-hud cinema-controls">
+<div class="player-stream-info" id="cinema-stream-info">
   <p id="player-status" role="status" hidden></p>
   <small id="player-stream-mode" hidden></small>
   <button id="retry-playback" type="button" class="secondary" hidden>Retry playback</button>
@@ -454,8 +465,16 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 </div>
 <p id="player-seek-available" hidden></p>
 <div class="player-actions" aria-label="Playback controls">
-<button id="seek-back" class="secondary">−10 sec</button><button id="toggle-play" class="primary">Play</button><button id="seek-forward" class="secondary">+10 sec</button><button id="fullscreen" class="secondary" hidden>Full screen</button>
-<button id="player-track-toggle" class="secondary" aria-expanded="false" aria-controls="player-tracks">Audio &amp; subtitles</button>
+  <button id="seek-back" type="button" class="cinema-icon secondary" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 4v6h6M3.7 9A8 8 0 1 1 4 15"/><path d="M9.5 11v5m3-3.5a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1-3 0z"/></svg><span class="cinema-label">−10 sec</span></button>
+  <button id="toggle-play" type="button" class="cinema-icon primary"><svg class="cinema-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" d="M7 4 21 12 7 20z"/></svg><svg class="cinema-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg><span class="cinema-label">Play</span></button>
+  <button id="seek-forward" type="button" class="cinema-icon secondary" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 4v6h-6m5.3-1A8 8 0 1 0 20 15"/><path d="M9.5 11v5m3-3.5a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1-3 0z"/></svg><span class="cinema-label">+10 sec</span></button>
+  <span class="cinema-time" aria-hidden="true">0:00 / –:––</span>
+  <div class="cinema-actions-right">
+    <button id="fullscreen" type="button" class="cinema-icon secondary" hidden><svg class="cinema-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><svg class="cinema-shrink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9h5V4m11 5h-5V4m-6 16v-5H4m11 5v-5h5"/></svg><span class="cinema-label">Full screen</span></button>
+    <button id="cinema-mute" type="button" class="cinema-icon tv-player-only secondary"><svg class="cinema-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><svg class="cinema-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="m16 9 5 6m0-6-5 6"/></svg><span class="cinema-label">Mute</span></button>
+    <button id="player-track-toggle" type="button" class="cinema-icon secondary" aria-expanded="false" aria-controls="player-tracks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4m2 0h4M7 14h10"/></svg><span class="cinema-label">Audio &amp; subtitles</span></button>
+    <button id="cinema-info" type="button" class="cinema-icon tv-player-only secondary" aria-expanded="false" aria-controls="cinema-stream-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10v8m0-12h.01"/></svg><span class="cinema-label">Playback info</span></button>
+  </div>
 </div>
 <section id="player-tracks" aria-labelledby="player-track-heading" hidden>
   <div class="track-head"><h3 id="player-track-heading">Audio &amp; subtitles</h3><button id="player-close-tracks" class="secondary">Done</button></div>
@@ -469,6 +488,7 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 <button id="cancel-episode-autoplay" type="button" class="secondary" hidden>Cancel autoplay</button>
 </div>
 <p id="episode-countdown" class="episode-countdown" hidden><span id="episode-countdown-note" role="status"></span><span id="episode-countdown-time" aria-hidden="true"></span></p>
+</div>
 </div>
 </dialog>
 </body>

@@ -37,7 +37,7 @@ async function check() {
     execFileSync(ffmpeg, [
       '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24',
       '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '5',
-      '-c:v', 'libx264', '-c:a', 'aac', mp4,
+      '-c:v', 'libx264', '-g', '24', '-c:a', 'aac', mp4,
       '-map', '0:v', '-map', '1:a', '-t', '5', '-c:v', 'mpeg4', '-c:a', 'ac3', mkv
     ]);
     execFileSync(ffmpeg, [
@@ -88,9 +88,22 @@ async function check() {
     const origin = 'http://127.0.0.1:' + link.port;
     const page = await (await fetch(origin)).text();
     assert.match(page, /<script src="\/mobile-library\.js">/);
-    assert.match(page, /<script src="\/mobile-player-controls\.js"><\/script><script src="\/mobile-library\.js">/);
+    assert.match(page, /<script src="\/mobile-player-controls\.js"><\/script><script src="\/cinema-player-ui\.js"><\/script><script src="\/mobile-library\.js">/);
     assert.match(page, /<script src="\/dialogue-search-ui\.js">/);
     assert.doesNotMatch(page, /<script src="\/hls-player\.js">/);
+    const tvPage = await (await fetch(origin + '/tv')).text();
+    assert.match(tvPage, /<link rel="stylesheet" href="\/cinevault-theme\.css"><link rel="stylesheet" href="\/television\.css">/);
+    const builtTvClient = await fs.readFile(path.join(__dirname, '..', 'preview', 'cinevault-tv.js'), 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (builtTvClient) {
+      assert.match(tvPage, /<script src="\/cinevault-tv\.js">/);
+      assert.doesNotMatch(tvPage, /<script src="\/mobile-library\.js">/);
+      const response = await fetch(origin + '/cinevault-tv.js');
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), builtTvClient);
+    }
     const controls = await fetch(origin + '/mobile-player-controls.js');
     assert.equal(controls.status, 200);
     assert.match(controls.headers.get('content-type'), /^text\/javascript/);
@@ -154,7 +167,8 @@ async function check() {
     // The muxer can shift timestamps slightly to account for AAC priming.
     assert.ok(time >= 0.25 && time < 0.3);
     assert.ok(Math.abs(end - time - 2) < 0.002);
-    const prepare = (item, preference = 'direct', selectedAudio, codecs) => fetch(origin + '/convert/' + item.id, {
+    const prepare = (item, preference = 'direct', selectedAudio, codecs, position) => fetch(origin + '/convert/' + item.id +
+      (position === undefined ? '' : '?start=' + encodeURIComponent(position)), {
       method: 'POST', headers: { ...headers, 'X-CineVault-Playback': preference,
         ...(selectedAudio === undefined ? {} : { 'X-CineVault-Audio': String(selectedAudio) }),
         ...(codecs ? { 'X-CineVault-Codecs': codecs } : {}) }
@@ -163,10 +177,10 @@ async function check() {
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);
     assert.equal((await clip.arrayBuffer()).byteLength, 2);
-    async function checkHls(item, expectedMode, preference, selectedAudio, codecs) {
-      const response = await prepare(item, preference, selectedAudio, codecs);
+    async function checkHls(item, expectedMode, preference, selectedAudio, codecs, position) {
+      const response = await prepare(item, preference, selectedAudio, codecs, position);
       assert.equal(response.status, 200);
-      const { token, mode, duration, quality } = await response.json();
+      const { token, mode, duration, offset, quality } = await response.json();
       assert.equal(mode, expectedMode);
       assert.ok(duration > 0);
       assert.equal(quality, preference === 'low-bandwidth' ? preference : undefined);
@@ -182,6 +196,11 @@ async function check() {
       assert.equal(manifest.headers.get('content-type'), 'application/vnd.apple.mpegurl');
       const playlist = await manifest.text();
       assert.match(playlist, /^#EXTM3U/);
+      if (position !== undefined) {
+        assert.ok(offset > 2.9 && offset <= position, 'The stream starts near the requested source time');
+        const firstDuration = Number(/^#EXTINF:([\d.]+)/m.exec(playlist)[1]);
+        assert.ok(firstDuration > 0 && firstDuration < 2.5);
+      }
       const part = playlist.match(/^part-\d+\.ts$/m)[0];
       assert.equal((await fetch(track + part)).status, 401);
       const segment = await fetch(track + part, { headers });
@@ -196,6 +215,9 @@ async function check() {
     await checkHls(remuxItem, 'remux');
     await checkHls(audioItem, 'audio');
     await checkHls(convert, 'transcode');
+    await checkHls(convert, 'transcode', 'direct', undefined, undefined, 3.25);
+    await checkHls(remuxItem, 'remux', 'direct', undefined, undefined, 3.25);
+    assert.equal((await prepare(convert, 'direct', undefined, undefined, '-1')).status, 400);
     const compatibleOutput = await checkHls(remuxItem, 'transcode', 'compatibility');
     assert.match(inputLog(ffmpeg, compatibleOutput), /Audio: aac \(LC\).* stereo\b/);
     assert.deepEqual(await (await prepare(webmItem, 'direct', undefined, 'vp8-opus')).json(), { mode: 'direct' });
@@ -243,6 +265,12 @@ async function check() {
       assert.equal(captions.status, 200, label + ' should be served as WebVTT');
       assert.match(captions.headers.get('content-type'), /^text\/vtt/);
       assert.match(await captions.text(), new RegExp('^WEBVTT[\\s\\S]*' + label));
+      if (index === 1) {
+        const shifted = await (await fetch(url + '?start=1.500', { headers })).text();
+        assert.match(shifted, /00:00:00\.000 --> 00:00:01\.000\s+External caption/);
+        assert.doesNotMatch(await (await fetch(url + '?start=3', { headers })).text(), /External caption/);
+        assert.equal((await fetch(url + '?start=NaN', { headers })).status, 400);
+      }
     }
     assert.equal((await prepare(multiItem, 'direct', 99)).status, 400);
     assert.equal((await prepare(multiItem, 'direct', '2,1')).status, 400);

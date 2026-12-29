@@ -17,6 +17,7 @@ const textSubtitles = new Set(['subrip', 'ass', 'ssa', 'webvtt', 'mov_text', 'te
 const sidecarFormats = new Map([['.srt', 'srt'], ['.vtt', 'webvtt'], ['.ass', 'ass'], ['.ssa', 'ass']]);
 const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
 const subtitleBytes = 4 * 1024 * 1024;
+const segmentSeconds = 2;
 
 function trackLanguage(value = '') {
   if (!/^(?!und$|unk$)[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/i.test(value)) return '';
@@ -80,6 +81,8 @@ function readInputInfo(log) {
     audio, subtitles, duration, hdr, interlaced, frameRate, width, height, yuv420, hevcTag,
     hevc10: /^hevc \(Main 10\)/.test(video) && /, yuv420p10le(?:\(|,)/.test(video),
     videoCodec: /^\w+/.exec(video)?.[0],
+    compatible4kAvc: /^h264\b/.test(video) && yuv420 && !hdr && !interlaced &&
+      width <= 3840 && height <= 2160 && (width > 1920 || height > 1080) && frameRate > 0 && frameRate <= 60,
     compatibleVideo: /^h264\b/.test(video) && yuv420 && !hdr && !interlaced &&
       width <= 1920 && height <= 1080 && frameRate > 0 && frameRate <= 60 && bitrate > 0 && bitrate <= 12000
   };
@@ -95,6 +98,44 @@ async function inspectInput(executable, file, signal) {
     // With no output filename, FFmpeg prints the input streams and exits with code 1.
     return error.code === 1 && typeof error.stderr === 'string' ? readInputInfo(error.stderr) : null;
   }
+}
+
+async function copyStart(executable, file, position, signal) {
+  try {
+    const { stdout } = await execFileAsync(executable, [
+      ...inputOptions, '-loglevel', 'error', '-ss', String(position), '-noaccurate_seek', '-i', file,
+      '-map', '0:V:0', '-c:v', 'copy', '-frames:v', '1', '-f', 'framecrc', 'pipe:1'
+    ], { windowsHide: true, maxBuffer: 8192, timeout: 2000, signal });
+    const timeBase = /^#tb 0: (\d+)\/(\d+)\s*$/m.exec(stdout);
+    const firstPacket = /^0,\s*-?\d+,\s*(-?\d+),/m.exec(stdout);
+    if (timeBase && firstPacket) {
+      const origin = position + Number(firstPacket[1]) * Number(timeBase[1]) / Number(timeBase[2]);
+      if (origin >= position - 8 && origin <= position + 0.05) return Math.max(0, origin);
+    }
+  } catch {}
+  return null;
+}
+
+function shiftSubtitle(data, seconds) {
+  const offset = Math.round(seconds * 1000);
+  const milliseconds = time => Math.round(time.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0) * 1000);
+  function format(ms) {
+    const parts = [Math.floor(ms / 3_600_000), Math.floor(ms / 60_000) % 60, Math.floor(ms / 1000) % 60];
+    return parts.map(part => String(part).padStart(2, '0')).join(':') + '.' + String(ms % 1000).padStart(3, '0');
+  }
+  const time = '(?:\\d{2,}:)?[0-5]\\d:[0-5]\\d\\.\\d{3}';
+  const timing = new RegExp(`^(${time})[ \\t]+-->[ \\t]+(${time})([ \\t].*)?$`);
+  return data.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n+/).flatMap((block, index) => {
+    if (!index || /^(?:NOTE\b|STYLE\s|REGION\s)/.test(block)) return [block];
+    const lines = block.split('\n');
+    const timingLine = lines[0].includes('-->') ? 0 : 1;
+    const range = timing.exec(lines[timingLine] || '');
+    if (!range) return [block];
+    const end = milliseconds(range[2]) - offset;
+    if (end <= 0) return [];
+    lines[timingLine] = format(Math.max(0, milliseconds(range[1]) - offset)) + ' --> ' + format(end) + (range[3] || '');
+    return [lines.join('\n')];
+  }).join('\n\n');
 }
 
 async function findSidecars(file) {
@@ -139,7 +180,7 @@ function canPlayOriginal(file, info, audio, capabilities) {
     if (info.videoCodec === 'hevc') return Boolean(info.hevcTag && capabilities.has(info.hevcTag + (info.yuv420 ? '' : '10')) &&
       (info.yuv420 || info.hevc10) && (!info.hdr || capabilities.has('hdr')));
     if (info.hdr || !info.yuv420) return false;
-    if (info.videoCodec === 'h264') return capabilities.has('avc4k');
+    if (info.videoCodec === 'h264') return capabilities.has(info.frameRate > 30 ? 'avc4k60' : 'avc4k');
     if (info.videoCodec === 'av1') return capabilities.has('av1');
   }
   if (!/\.webm$/i.test(file) || !info.container.includes('webm') || !info.yuv420 || info.hdr || info.interlaced) return false;
@@ -148,9 +189,10 @@ function canPlayOriginal(file, info, audio, capabilities) {
   return capabilities.has(format);
 }
 
-function videoConversion(info, lowBandwidth) {
-  const height = lowBandwidth ? 720 : 1080;
-  const width = lowBandwidth ? 1280 : 1920;
+function videoConversion(info, lowBandwidth, television) {
+  const compact = lowBandwidth && !television;
+  const height = compact ? 720 : 1080;
+  const width = compact ? 1280 : 1920;
   const maxFrameRate = lowBandwidth ? 30 : 60;
   const filters = [];
   if (info?.interlaced) filters.push('yadif=mode=send_frame:deint=interlaced');
@@ -164,8 +206,9 @@ function videoConversion(info, lowBandwidth) {
   return [
     '-vf', filters.join(','), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-threads:v', streamThreads,
     '-preset', 'veryfast', '-crf', lowBandwidth ? '24' : '21',
-    '-maxrate', lowBandwidth ? '2M' : '8M', '-bufsize', lowBandwidth ? '4M' : '16M',
-    '-force_key_frames', 'expr:gte(t,n_forced*4)'
+    '-maxrate', lowBandwidth ? (television ? '4M' : '2M') : '8M',
+    '-bufsize', lowBandwidth ? (television ? '8M' : '4M') : '16M',
+    '-force_key_frames', `expr:gte(t,n_forced*${segmentSeconds})`
   ];
 }
 
@@ -293,30 +336,45 @@ function createMobileTranscode(executable, resolveFile) {
     });
   }
 
-  async function start(requestedFile, preference, audioId, capabilities = new Set()) {
+  async function start(requestedFile, preference, audioId, capabilities = new Set(), position = 0, signal) {
     const file = await fs.realpath(await resolveFile(requestedFile));
     const { info } = await inputInfo(file);
-    if (controller.signal.aborted) return null;
+    if (controller.signal.aborted || signal?.aborted) return null;
     const selectedAudio = audioId === undefined ? info?.audio.find(track => track.default) || info?.audio[0]
       : info?.audio.find(track => track.id === audioId);
     if (audioId !== undefined && !selectedAudio) return null;
     if (preference === 'direct' && canPlayOriginal(file, info, selectedAudio, capabilities)) return { mode: 'direct' };
     const lowBandwidth = preference === 'low-bandwidth';
-    const convertVideo = lowBandwidth || preference === 'compatibility' || !info?.compatibleVideo;
+    const television = capabilities.has('tv');
+    const compatible4kAvc = television && info?.compatible4kAvc &&
+      capabilities.has(info.frameRate > 30 ? 'avc4k60' : 'avc4k');
+    const startAt = Math.max(0, Math.min(position, Number.isFinite(info?.duration) ? info.duration - 1 : position));
     const copyAudio = !lowBandwidth && preference !== 'compatibility' &&
       (selectedAudio ? selectedAudio.compatible : Boolean(info));
-    const mode = convertVideo ? 'transcode' : copyAudio ? 'remux' : 'audio';
     return serialize(async () => {
-      if (controller.signal.aborted) return null;
+      if (controller.signal.aborted || signal?.aborted) return null;
       if (streams.size >= 2) return { busy: true };
+      let offset = startAt;
+      let convertVideo = lowBandwidth || preference === 'compatibility' || !(info?.compatibleVideo || compatible4kAvc);
+      if (startAt && !convertVideo) {
+        // Stream copy includes preroll from a keyframe. Return its source time for accurate seeking and subtitles.
+        const keyframe = await copyStart(executable, file, startAt, signal || controller.signal);
+        if (controller.signal.aborted || signal?.aborted) return null;
+        if (keyframe === null) convertVideo = true;
+        else offset = keyframe;
+      }
+      const mode = convertVideo ? 'transcode' : copyAudio ? 'remux' : 'audio';
       const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-mobile-'));
-      const videoOptions = convertVideo ? videoConversion(info, lowBandwidth) : ['-c:v', 'copy'];
-      const audioOptions = copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', lowBandwidth ? '96k' : '160k'];
+      const videoOptions = convertVideo ? videoConversion(info, lowBandwidth, television) : ['-c:v', 'copy'];
+      // Trim audio and video together on an accurate seek. Stream-copied audio would retain the prior GOP's preroll.
+      const audioOptions = copyAudio && !(startAt && convertVideo) ? ['-c:a', 'copy']
+        : ['-c:a', 'aac', '-ac', '2', '-b:a', lowBandwidth ? '96k' : '160k'];
       const child = spawn(executable, [
         ...inputOptions, '-loglevel', 'error', '-threads:v', streamThreads, '-filter_threads', streamThreads,
+        ...(startAt ? ['-ss', String(startAt), ...(convertVideo ? [] : ['-noaccurate_seek'])] : []),
         '-i', file, '-map', '0:V:0', '-map', selectedAudio ? '0:' + selectedAudio.id : '0:a:0?',
         ...videoOptions, ...audioOptions,
-        '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'event',
+        '-f', 'hls', '-hls_time', String(segmentSeconds), '-hls_playlist_type', 'event',
         '-hls_flags', 'independent_segments+temp_file', '-hls_segment_filename', 'part-%06d.ts', 'index.m3u8'
       ], { cwd: directory, windowsHide: true, stdio: 'ignore' });
       const job = { token: randomUUID(), directory, child };
@@ -333,7 +391,7 @@ function createMobileTranscode(executable, resolveFile) {
       });
       streams.set(job.token, job);
       touch(job, true);
-      return { token: job.token, mode, duration: info?.duration ?? null,
+      return { token: job.token, mode, duration: info?.duration ?? null, offset: Math.round(offset * 1000) / 1000,
         ...(lowBandwidth ? { quality: 'low-bandwidth' } : {}) };
     });
   }
@@ -359,4 +417,4 @@ function createMobileTranscode(executable, resolveFile) {
   return { start, stop, asset, tracks, subtitle };
 }
 
-module.exports = { createMobileTranscode };
+module.exports = { createMobileTranscode, shiftSubtitle };

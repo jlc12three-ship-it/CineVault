@@ -167,8 +167,9 @@ public final class CompanionActivity extends Activity {
     public void onBackPressed() {
         if (fullscreen != null) chrome.onHideCustomView();
         else library.evaluateJavascript(
-            "(() => { const dialog = document.querySelector('dialog[open]'); if (!dialog) return false; " +
-            "dialog.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})); return true; })()",
+            "(() => { const key = location.pathname === '/tv' ? 'BrowserBack' : 'Escape'; " +
+            "return !(document.activeElement || document).dispatchEvent(new KeyboardEvent('keydown', " +
+            "{key, bubbles: true, cancelable: true})); })()",
             handled -> { if (!"true".equals(handled)) finish(); });
     }
 

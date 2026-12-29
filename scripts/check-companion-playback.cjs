@@ -100,6 +100,9 @@ function fixture(respond, startAt = 0) {
   assert.equal(directTest.session.resume, 51.25);
   assert.ok(directTest.requests.every(([, headers]) => headers['X-CineVault-Playback'] === 'direct'));
   assert.ok(directTest.requests.every(([, headers]) => headers['X-CineVault-Codecs'].includes('vp8-opus')));
+  directTest.source.seekTo(65);
+  await directTest.retryAfter(140);
+  assert.equal(directTest.video.currentTime, 65, 'Direct playback seeks on its existing byte-range source');
   directTest.close();
 
   let expired = false;
@@ -144,6 +147,41 @@ function fixture(respond, startAt = 0) {
   assert.equal(streamTest.source.restorePoint(), 195, 'An outdated resume position lands within the available video');
   streamTest.close();
   assert.deepEqual(streamTest.stopped, ['original', 'replacement', 'convert', 'lower']);
+
+  const scrubbing = fixture(url => {
+    if (url === '/convert/film?start=80.000') return Response.json({ token: 'jumped', mode: 'remux', duration: 120, offset: 78 });
+    if (url === '/convert/film') return Response.json({ token: 'start', mode: 'remux', duration: 120, offset: 0 });
+    return new Response(null, { status: 204 });
+  });
+  await scrubbing.source.start();
+  scrubbing.video.seekable.end = () => 20;
+  scrubbing.source.seekTo(70);
+  scrubbing.source.seekTo(scrubbing.source.seekPosition() + 10);
+  assert.equal(scrubbing.source.seekPosition(), 80, 'A repeated skip accumulates against the pending target');
+  await scrubbing.retryAfter(140);
+  assert.equal(scrubbing.video.src, '/hls/jumped/index.m3u8');
+  assert.deepEqual(scrubbing.stopped, ['start']);
+  assert.deepEqual(scrubbing.requests.map(([url]) => url).filter(url => url.startsWith('/convert/')),
+    ['/convert/film', '/convert/film?start=80.000']);
+  scrubbing.video.seekable.length = 0;
+  scrubbing.video.buffered = { length: 2, start: index => index ? 25 : 0, end: index => index ? 30 : 6 };
+  scrubbing.session.resume = 90;
+  assert.equal(scrubbing.source.restorePoint(), null, 'Native HLS cannot restore into a gap between buffered segments');
+  scrubbing.session.resume = 80;
+  const restored = scrubbing.source.restorePoint();
+  assert.equal(restored, 80);
+  assert.equal(scrubbing.source.setPosition(restored), true);
+  assert.equal(scrubbing.video.currentTime, 2, 'Resume offsets the transport clock to the source timeline');
+  assert.equal(scrubbing.source.position(), 80);
+  scrubbing.video.seekable.length = 1;
+  scrubbing.source.seekTo(89);
+  await scrubbing.retryAfter(140);
+  assert.equal(scrubbing.video.currentTime, 11, 'Seeking within the new window reuses the current stream');
+  scrubbing.source.seekTo(0);
+  await scrubbing.retryAfter(140);
+  assert.equal(scrubbing.video.src, '/hls/start/index.m3u8');
+  assert.equal(scrubbing.source.restorePoint(), 0, 'A backward seek before the new window can restart at the beginning');
+  scrubbing.close();
 
   const busy = fixture(() => new Response(null, { status: 503 }));
   await busy.source.start();
