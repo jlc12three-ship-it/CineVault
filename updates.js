@@ -4,42 +4,75 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const repository = 'https://api.github.com/repos/jlc12three-ship-it/CineVault';
 const patchLimit = 100 * 1024 * 1024;
 
-async function request(url, token, accept = 'application/vnd.github+json', timeout = 120000) {
-  const response = await fetch(url, {
-    headers: { Accept: accept, ...(token ? { Authorization: 'Bearer ' + token } : {}), 'User-Agent': 'CineVault' },
-    redirect: 'manual', signal: AbortSignal.timeout(timeout)
+async function requestRelease(token) {
+  const response = await fetch(repository + '/releases/latest', {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      'User-Agent': 'CineVault'
+    },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000)
   });
-  if ([301, 302, 303, 307, 308].includes(response.status) && accept === 'application/octet-stream') {
-    const download = new URL(response.headers.get('location'));
-    if (download.protocol !== 'https:') throw Error('Invalid release download URL.');
-    const asset = await fetch(download, { redirect: 'error', signal: AbortSignal.timeout(timeout) });
-    if (asset.ok) return asset;
-    throw Error('GitHub could not serve this download.');
+  if (!response.ok) {
+    const rateLimited = response.status === 429 ||
+      (response.status === 403 && (response.headers.get('x-ratelimit-remaining') === '0' ||
+        response.headers.has('retry-after')));
+    const message = rateLimited ? 'GitHub is limiting update checks. Try again later.' :
+      'GitHub could not check for updates (HTTP ' + response.status + ').';
+    throw Object.assign(new Error(message), { rateLimited });
   }
-  if (response.ok) return response;
-  if ([401, 403, 404].includes(response.status)) throw Error('GitHub could not open the private release. Check the token and its repository access.');
-  throw Error('GitHub returned HTTP ' + response.status + '.');
+  return response;
+}
+
+async function latestRelease(readToken) {
+  try {
+    return await requestRelease('');
+  } catch (error) {
+    if (!error.rateLimited) throw error;
+    const token = await readToken();
+    if (!token) throw error;
+    try {
+      return await requestRelease(token);
+    } catch {
+      throw error;
+    }
+  }
 }
 
 function getAsset(release, name) {
   return release.assets.find(asset => asset.name === name && Number.isSafeInteger(asset.id));
 }
 
-async function downloadAsset(asset, token, timeout = 120000) {
-  if (!token) {
-    const url = new URL(asset.browser_download_url);
-    if (url.origin !== 'https://github.com' || !url.pathname.startsWith('/jlc12three-ship-it/CineVault/releases/download/')) throw Error('Invalid release asset URL.');
-    const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
-    if (!response.ok) throw Error('Release download failed: ' + response.status);
-    return response;
+async function downloadAsset(asset, timeout = 120000) {
+  const url = new URL(asset.browser_download_url);
+  if (url.origin !== 'https://github.com' ||
+      !url.pathname.startsWith('/jlc12three-ship-it/CineVault/releases/download/')) {
+    throw Error('Invalid release asset URL.');
   }
-  return request(repository + '/releases/assets/' + asset.id, token, 'application/octet-stream', timeout);
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+  if (!response.ok) throw Error('Release download failed: ' + response.status);
+  return response;
+}
+
+async function matchesManifest(file, manifest) {
+  let stats;
+  try {
+    stats = await fs.stat(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  if (!stats.isFile() || stats.size !== manifest.size) return false;
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex') === manifest.sha256;
 }
 
 function versionParts(version) {
@@ -99,9 +132,8 @@ function registerUpdates(window) {
         // Keep failure diagnostics until the user explicitly retries.
         return show('error', { detail: 'The update could not be installed. ' + lastFailure.trim() });
       }
-      const key = await token();
       const [response, hasRuntime] = await Promise.all([
-        request(repository + '/releases/latest', key),
+        latestRelease(token),
         fs.access(path.join(process.resourcesPath, 'runtime', 'ffmpeg', 'ffmpeg.exe'))
           .then(() => true, () => false)
       ]);
@@ -115,7 +147,7 @@ function registerUpdates(window) {
       const manifestAsset = getAsset(release, 'cinevault-app-update.json');
       if (!hasRuntime || !manifestAsset || manifestAsset.size > 4096) return offerInstaller(release, version);
       const [manifestResponse, runtimeConfig] = await Promise.all([
-        downloadAsset(manifestAsset, key),
+        downloadAsset(manifestAsset),
         fs.readFile(path.join(process.resourcesPath, 'update-runtime.json'), 'utf8')
       ]);
       const manifest = await manifestResponse.json();
@@ -133,7 +165,7 @@ function registerUpdates(window) {
       releasePatch = { version, manifest, asset };
       await downloadUpdate();
     } catch (error) {
-      show('error', { detail: error.message, canConnect: true });
+      show('error', { detail: error.message, canConnect: error.rateLimited === true });
     }
   }
 
@@ -150,7 +182,7 @@ function registerUpdates(window) {
     show('checking');
     try {
       if (!safeStorage.isEncryptionAvailable()) throw Error('Windows credential encryption is unavailable.');
-      await request(repository + '/releases/latest', key);
+      await requestRelease(key);
       await fs.mkdir(directory, { recursive: true });
       await fs.writeFile(credentialFile, safeStorage.encryptString(key));
       status = { phase: 'idle' };
@@ -166,8 +198,12 @@ function registerUpdates(window) {
     const temporary = destination + '.part';
     show('downloading', { version, percent: 0 });
     try {
-      const response = await downloadAsset(asset, await token(), fullInstall ? 30 * 60 * 1000 : undefined);
       await fs.mkdir(directory, { recursive: true });
+      if (await matchesManifest(destination, manifest)) {
+        show('ready', { version, fullInstall });
+        return;
+      }
+      const response = await downloadAsset(asset, fullInstall ? 30 * 60 * 1000 : undefined);
       let bytes = 0;
       const hash = crypto.createHash('sha256');
       let percent = 0;
@@ -201,6 +237,9 @@ function registerUpdates(window) {
     try {
       if (fullInstall) {
         const installer = path.join(directory, manifest.name);
+        if (!await matchesManifest(installer, manifest)) {
+          throw Error('The downloaded installer failed its integrity check. Check for updates to download it again.');
+        }
         const launchError = await shell.openPath(installer);
         if (launchError) throw Error(launchError);
         app.quit();

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - oddworks/cinevault-infrastructure-reset
     paths:
       - '.github/workflows/windows.yml'
       - 'main.js'
@@ -57,6 +58,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build:tv
       - run: node scripts/check-playback.cjs
+      - run: node scripts/check-updates.cjs
       - run: node scripts/check-desktop.cjs
       - run: node scripts/check-search.cjs
       - run: node scripts/check-film-matching.cjs
@@ -217,7 +219,7 @@ jobs:
 
   release:
     needs: [build, android-preview, webos-preview]
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     concurrency: cinevault-release
     runs-on: ubuntu-latest
     permissions:
@@ -241,9 +243,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(node -p 'require("./package.json").version')"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "$GITHUB_REF_NAME" = "$version"
-          fi
+          test "$GITHUB_REF_NAME" = "$version"
           if ! gh release view "$version" >/dev/null 2>&1; then
             gh release create "$version" --draft --target "$GITHUB_SHA" --generate-notes
           fi
