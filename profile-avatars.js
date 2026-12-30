@@ -1,9 +1,9 @@
 (function exposeProfileAvatars(root) {
   const byId = new Map();
-  function collection(id, name, rows, columns = [0, 25, 50, 75, 100]) {
+  function collection(id, name, rows, columns = [0, 25, 50, 75, 100], artworkClass) {
     const choices = rows.flatMap(({ top, portraits }) => portraits.map((name, column) => {
       const portraitId = name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
-      byId.set(portraitId, { name, collection: id, position: `${columns[column]}% ${top}` });
+      byId.set(portraitId, { name, collection: id, position: `${columns[column]}% ${top}`, artworkClass });
       return Object.freeze({ id: portraitId, name });
     }));
     return Object.freeze({ id, name, choices: Object.freeze(choices) });
@@ -15,14 +15,23 @@
     { top: '31.07%', portraits: ['Darth Toaster', 'Lord Moldymort', 'Than-Oops', 'The Jokester', 'Count Snackula'] },
     { top: '61.93%', portraits: ['Pawfasa', 'The Grate White', 'Puss in Crocs', 'Pudding-Ton', 'Discount Donkey'] },
     { top: '92.5%', portraits: ['E.Tea', 'Shrimpzilla', 'Parkasaurus Rex', 'The Ring Goblin', 'Gremlin After Lunch'] }
-  ], [0.53, 25.27, 50, 74.73, 99.47]);
+  ], [0.53, 25.27, 50, 74.73, 99.47], 'cv-avatar-movie');
   const creatureCrew = collection('creature-crew', 'Creature Crew', [
     { top: '6.67%', portraits: ['Moon Bunny', 'Moss Fox', 'Cloud Capybara', 'Button Bat', 'Ember Gecko'] },
     { top: '35.52%', portraits: ['Pocket Yeti', 'Honey Sloth', 'Bubble Axolotl', 'Sleepy Kraken', 'Gummy Snail'] },
     { top: '63.75%', portraits: ['Mushroom Moth', 'Lantern Owl', 'Reef Goblin', 'Puddle Dragon', 'Dumpling Toad'] },
     { top: '92.71%', portraits: ['Jelly Cyclops', 'Teacup Mimic', 'Space Mantis', 'Starfish Gremlin', 'Cosmic Tardigrade'] }
   ]);
-  const collections = Object.freeze([bargainCast, creatureCrew]);
+  const studioColumns = [0, 100 / 3, 200 / 3, 100];
+  const spaceCrew = collection('space-crew', 'Space Crew', [
+    { top: '0%', portraits: ['Brass Bot', 'Alien Botanist', 'Amber Sentinel', 'Blue Astronaut'] },
+    { top: `${100 / 3}%`, portraits: ['Copper Rover', 'Mint Pilot', 'Violet Relay', 'Orange Astronaut'] }
+  ], studioColumns, 'cv-avatar-studio');
+  const cinemaClassics = collection('cinema-classics', 'Cinema Classics', [
+    { top: `${200 / 3}%`, portraits: ['Clapperboard', 'Film Camera', '3D Glasses', 'Popcorn'] },
+    { top: '100%', portraits: ['Cinema Seat', 'Film Reel', 'Studio Lantern', 'Director’s Chair'] }
+  ], studioColumns, 'cv-avatar-studio');
+  const collections = Object.freeze([bargainCast, creatureCrew, spaceCrew, cinemaClassics]);
 
   function render(document, id, name) {
     const avatar = document.createElement('span');
@@ -31,7 +40,7 @@
     const creature = byId.get(id);
     if (creature) {
       avatar.classList.add('cv-avatar-creature');
-      if (creature.collection === bargainCast.id) avatar.classList.add('cv-avatar-movie');
+      if (creature.artworkClass) avatar.classList.add(creature.artworkClass);
       avatar.style.setProperty('--cv-avatar-position', creature.position);
       avatar.setAttribute('aria-label', `${creature.name} avatar`);
     } else {
@@ -87,7 +96,8 @@
       collectionButtons.set(collection.id, button);
       collectionMenu.append(button);
     }
-    showCollection(collections.find(collection => collection.id === container.dataset.avatarCollection) || bargainCast);
+    const preferredCollection = container.dataset.avatarCollection || byId.get(activeId)?.collection;
+    showCollection(collections.find(collection => collection.id === preferredCollection) || bargainCast);
     container.replaceChildren(collectionMenu, grid);
     return grid;
   }

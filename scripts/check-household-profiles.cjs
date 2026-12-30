@@ -22,8 +22,8 @@ async function check() {
   let server;
   try {
     assert.equal(avatars.choices.length, 20);
-    assert.deepEqual(avatars.collections.map(collection => collection.choices.length), [20, 20]);
-    assert.equal(new Set(avatars.collections.flatMap(collection => collection.choices.map(({ id }) => id))).size, 40);
+    assert.deepEqual(avatars.collections.map(collection => collection.choices.length), [20, 20, 8, 8]);
+    assert.equal(new Set(avatars.collections.flatMap(collection => collection.choices.map(({ id }) => id))).size, 56);
     assert.ok(avatars.has('moss-fox') && avatars.has('darth-toaster'));
     assert.equal((await (await profiles.state()).snapshot()).progress[familyId].value.position, 133);
     const [personal] = await Promise.all([
@@ -83,6 +83,10 @@ async function check() {
     assert.equal(Buffer.from(await spoofImage.arrayBuffer()).subarray(8, 12).toString(), 'WEBP');
     const spoofHeaders = await get('/profile-movie-spoofs.webp', { method: 'HEAD' });
     assert.equal(spoofHeaders.headers.get('content-length'), spoofImage.headers.get('content-length'));
+    const studioImage = await get('/profile-avatars.studio.webp');
+    assert.equal(studioImage.status, 200);
+    assert.equal(studioImage.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await studioImage.arrayBuffer()).subarray(8, 12).toString(), 'WEBP');
     const paired = await get('/connect', { method: 'POST', headers: { 'X-CineVault-Key': pairingKey } });
     const cookie = paired.headers.get('set-cookie').split(';')[0];
     function pairedGet(route, profileId) {
@@ -103,6 +107,10 @@ async function check() {
     const spoofRoster = await (await setAvatar({ id: personalId, avatarId: 'darth-toaster' })).json();
     assert.equal(spoofRoster.profiles.find(({ id }) => id === personalId).avatarId, 'darth-toaster');
     assert.equal(spoofRoster.profiles.find(({ id }) => id === kidsId).avatarId, 'mushroom-moth');
+    await profiles.save({ id: personalId, name: 'Josh', avatarId: 'brass-bot' });
+    const studioRoster = await (await setAvatar({ id: kidsId, avatarId: 'film-reel' })).json();
+    assert.equal(studioRoster.profiles.find(({ id }) => id === personalId).avatarId, 'brass-bot');
+    assert.equal(studioRoster.profiles.find(({ id }) => id === kidsId).avatarId, 'film-reel');
     assert.equal((await pairedGet('/catalogue', 'forged')).status, 404);
     assert.equal((await pairedGet('/catalogue?profile=default', kidsId)).status, 400);
     assert.deepEqual((await (await pairedGet('/catalogue', kidsId)).json()).map(item => item.id), [familyId]);
@@ -132,9 +140,9 @@ async function check() {
     const restarted = createHouseholdProfiles(root);
     assert.deepEqual(await (await restarted.state(personalId)).snapshot(), personalAfter);
     assert.deepEqual(await (await restarted.state(kidsId)).snapshot(), kidsAfter);
-    assert.equal((await restarted.get(kidsId)).avatarId, 'mushroom-moth');
-    assert.equal((await restarted.get(personalId)).avatarId, 'darth-toaster');
-    console.log('Profile checks passed for legacy history, Kids mode, both avatar rosters, isolated viewing state and restart.');
+    assert.equal((await restarted.get(kidsId)).avatarId, 'film-reel');
+    assert.equal((await restarted.get(personalId)).avatarId, 'brass-bot');
+    console.log('Profile checks passed for legacy history, Kids mode, avatar collections, isolated viewing state and restart.');
   } finally {
     await server?.stop();
     mock.restoreAll();

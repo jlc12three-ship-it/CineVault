@@ -27,6 +27,11 @@
   background-size: 522.5% 522.5%;
 }
 
+.cv-avatar-studio {
+  background-image: url("./profile-avatars.studio.webp");
+  background-size: 400% 400%;
+}
+
 .cv-avatar-collections {
   display: flex;
   flex-wrap: wrap;

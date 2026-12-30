@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.97",
+  "version": "0.24.98",
   "main": "main.js",
   "scripts": {
     "build:tv": "node scripts/build-tv.cjs",
@@ -40,6 +40,7 @@
       "profile-avatars.css",
       "profile-creatures.webp",
       "profile-movie-spoofs.webp",
+      "profile-avatars.studio.webp",
       "desktop-viewing-sync.js",
       "viewing-sync.js",
       "search-index.js",

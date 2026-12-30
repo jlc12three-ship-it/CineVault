@@ -192,7 +192,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const hasViewingState = options.profiles || options.libraryState;
     const preview = path.join(__dirname, 'preview');
     const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle,
-      creatureImage, movieSpoofImage, cinemaUI, themeStyle, tvStyle, tvClient] = await Promise.all([
+      creatureImage, movieSpoofImage, studioAvatars, cinemaUI, themeStyle, tvStyle, tvClient] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
@@ -204,6 +204,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       fs.readFile(path.join(__dirname, 'profile-avatars.css')),
       fs.readFile(path.join(__dirname, 'profile-creatures.webp')),
       fs.readFile(path.join(__dirname, 'profile-movie-spoofs.webp')),
+      fs.readFile(path.join(__dirname, 'profile-avatars.studio.webp')),
       fs.readFile(path.join(preview, 'cinema-player-ui.js')),
       fs.readFile(path.join(__dirname, 'cinevault-theme.css')),
       fs.readFile(path.join(preview, 'television.css')),
@@ -236,7 +237,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const serveAvatarStyle = textAsset(avatarStyle, 'text/css; charset=utf-8');
     const avatarImages = new Map([
       ['/profile-creatures.webp', creatureImage],
-      ['/profile-movie-spoofs.webp', movieSpoofImage]
+      ['/profile-movie-spoofs.webp', movieSpoofImage],
+      ['/profile-avatars.studio.webp', studioAvatars]
     ]);
     let hlsScript;
     const key = await options.loadKey?.() ?? randomBytes(24).toString('hex');
