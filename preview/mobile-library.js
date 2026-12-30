@@ -1850,13 +1850,18 @@
   function startViewingSync() {
     if (typeof createViewingSync !== 'function' || document.querySelector('meta[name="cinevault-viewing-sync"]')?.content === 'off') return;
     const profileId = activeProfile.id;
+    let lastTag;
+    let lastSnapshot;
     async function stateRequest(changes) {
       const response = await fetch('/library-state', changes ? {
         method: 'POST', headers: profileHeaders(profileId, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ changes }), keepalive: changes.length < 16
-      } : { headers: profileHeaders(profileId) });
+      } : { headers: profileHeaders(profileId, lastTag ? { 'If-None-Match': lastTag } : undefined) });
+      if (response.status === 304 && lastSnapshot) return lastSnapshot;
       if (!response.ok) throw Error('Viewing state is unavailable.');
-      return response.json();
+      lastSnapshot = await response.json();
+      lastTag = response.headers.get('ETag');
+      return lastSnapshot;
     }
     viewingSync ??= createViewingSync({
       read: () => stateRequest(),

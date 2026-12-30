@@ -138,10 +138,8 @@ function shiftSubtitle(data, seconds) {
   }).join('\n\n');
 }
 
-async function findSidecars(file) {
-  const directory = path.dirname(file);
-  const base = path.basename(file, path.extname(file)).toLowerCase();
-  const found = [];
+async function readSidecarDirectory(directory) {
+  const entries = [];
   const files = await fs.opendir(directory);
   for await (const entry of files) {
     if (!entry.isFile()) continue;
@@ -149,6 +147,16 @@ async function findSidecars(file) {
     const format = sidecarFormats.get(extension);
     if (!format) continue;
     const stem = entry.name.slice(0, -extension.length).toLowerCase();
+    entries.push({ name: entry.name, extension, format, stem });
+  }
+  return entries;
+}
+
+function findSidecars(file, entries) {
+  const directory = path.dirname(file);
+  const base = path.basename(file, path.extname(file)).toLowerCase();
+  const found = [];
+  for (const { name, extension, format, stem } of entries) {
     if (stem !== base && !stem.startsWith(base + '.')) continue;
     const suffix = stem.slice(base.length + 1);
     const parts = suffix ? suffix.split('.') : [];
@@ -158,12 +166,12 @@ async function findSidecars(file) {
     const languageParts = parts.filter(part => !['forced', 'default', 'sdh', 'cc'].includes(part));
     const language = trackLanguage(languageParts[0]);
     if (languageParts.length > 1 || (languageParts.length && !language && !/^(und|unk)$/.test(languageParts[0]))) continue;
-    const id = 'f' + createHash('sha256').update(entry.name).digest('hex').slice(0, 24);
+    const id = 'f' + createHash('sha256').update(name).digest('hex').slice(0, 24);
     const label = trackLabel('External subtitles', found.length + 1, language);
     const detail = [forced && 'Forced', hearingImpaired && 'SDH', extension.slice(1).toUpperCase()].filter(Boolean);
     found.push({
       id, language, label: label + ' · ' + detail.join(' · '),
-      default: defaultTrack, forced, file: path.join(directory, entry.name), format
+      default: defaultTrack, forced, file: path.join(directory, name), format
     });
     if (found.length >= 32) break;
   }
@@ -219,6 +227,7 @@ function createMobileTranscode(executable, resolveFile) {
   const probing = new Set();
   const subtitleJobs = new Set();
   const subtitleCache = new Map();
+  const sidecarDirectories = new Map();
   const controller = new AbortController();
 
   async function inputInfo(file) {
@@ -245,12 +254,34 @@ function createMobileTranscode(executable, resolveFile) {
     return { info, stamp };
   }
 
+  async function sidecarsFor(file) {
+    const directory = path.dirname(file);
+    const stat = await fs.stat(directory);
+    const stamp = `${stat.dev}:${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    const now = Date.now();
+    let cached = sidecarDirectories.get(directory);
+    if (cached?.stamp !== stamp || now >= cached.expires) {
+      cached = { stamp, expires: now + 5000, entries: readSidecarDirectory(directory) };
+    }
+    sidecarDirectories.delete(directory);
+    sidecarDirectories.set(directory, cached);
+    if (sidecarDirectories.size > 12) sidecarDirectories.delete(sidecarDirectories.keys().next().value);
+    try {
+      const entries = await cached.entries;
+      if (entries.length > 8192 && sidecarDirectories.get(directory) === cached) sidecarDirectories.delete(directory);
+      return findSidecars(file, entries);
+    } catch (error) {
+      if (sidecarDirectories.get(directory) === cached) sidecarDirectories.delete(directory);
+      throw error;
+    }
+  }
+
   async function trackInfo(requestedFile) {
     // Discover sidecars from the canonical directory so Windows short paths
     // and directory aliases resolve to the same file at validation time.
     const file = await fs.realpath(await resolveFile(requestedFile));
     const [{ info, stamp }, sidecars] = await Promise.all([
-      inputInfo(file), findSidecars(file).catch(() => [])
+      inputInfo(file), sidecarsFor(file).catch(() => [])
     ]);
     return { file, stamp, info, subtitles: [...(info?.subtitles || []), ...sidecars] };
   }

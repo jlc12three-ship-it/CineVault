@@ -9,27 +9,22 @@ connection is needed for this download. GPU use depends on compatible
 hardware and NVIDIA drivers.
 
 On first launch, choose a theme and Films folder. CineVault scans that folder
-before opening your library. Artwork loads as titles are matched with TMDB.
-Release builds can bundle a default TMDB credential from the repository's
-CINEVAULT_TMDB_KEY Actions secret. Only use an application credential intended
-for distribution, since packaged desktop resources can be read by users.
-Without that build setting, enter a TMDB credential in Settings.
+before opening your library. To match artwork and metadata, save your TMDB
+credential under Settings > Advanced > Metadata connection. CineVault keeps
+the connection in local app data across routine updates.
 Browser data is stored separately from the desktop app.
 
 Updates
-Install a newer setup file over the existing app to keep settings and data.
-Open Updates > Check for Updates and connect once with a fine-grained GitHub
-token scoped to the private CineVault repository with Contents: Read-only.
-Windows encrypts the saved credential. Compatible releases replace only the
-app archive and retain your installed Electron, MPV and Ollama runtimes.
-A runtime change requires the full setup file. A read-only GH_TOKEN also works
-for testing from a terminal.
+Use Check for updates in CineVault or launch it through Astropatch.
+Public releases are available without a GitHub token. Compatible releases
+replace only the app archive and retain your local data and installed runtimes.
+When a release needs a different runtime, CineVault offers the full installer.
 
 Windows builds
-Run npm ci --ignore-scripts, then scripts/fetch-runtime.ps1 in PowerShell,
-then npm run build. The build output is in dist. A matching version tag
-(such as v0.24.0) triggers the release workflow, which builds, smoke-tests
-and publishes the installer and updater metadata.
+The Windows workflow builds, tests and publishes the installer and update
+archive. For a local build, install the locked dependencies and Electron,
+generate the installer artwork, fetch the Windows runtimes and run npm run
+build. The build output is in dist. The Windows workflow shows the commands.
 
 Bundled software
 Ollama v0.40.21: https://github.com/ollama/ollama/tree/v0.40.21

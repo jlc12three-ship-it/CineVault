@@ -169,9 +169,14 @@ async function check() {
     assert.equal((await fetch(endpoint)).status, 401);
     const paired = await fetch(origin + '/connect', { method: 'POST', headers: { 'X-CineVault-Key': pairingKey } });
     const headers = { Cookie: paired.headers.get('set-cookie').split(';')[0] };
-    const current = await (await fetch(endpoint, { headers })).json();
+    const initialResponse = await fetch(endpoint, { headers });
+    const conditionalHeaders = { ...headers, 'If-None-Match': initialResponse.headers.get('ETag') };
+    const current = await initialResponse.json();
     assert.equal(current.list[filmId].value, true);
     assert.equal(current.list[oldId], undefined);
+    const unchanged = await fetch(endpoint, { headers: conditionalHeaders });
+    assert.equal(unchanged.status, 304);
+    assert.equal(await unchanged.text(), '');
     assert.equal((await fetch(endpoint, { headers: { ...headers, Origin: 'http://example.org' } })).status, 403);
     const post = changes => fetch(endpoint, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ changes })
@@ -192,6 +197,9 @@ async function check() {
       changeList('show:show-title', true, 0)
     ])).json();
     assert.equal(updated.list['show:show-title'].value, true);
+    const refreshed = await fetch(endpoint, { headers: conditionalHeaders });
+    assert.equal(refreshed.status, 200);
+    assert.deepEqual(await refreshed.json(), updated);
     const persisted = await createLibraryState(file).snapshot();
     assert.ok(persisted.list['show:show-title']);
     assert.equal(persisted.list[oldId].value, true);
@@ -202,12 +210,17 @@ async function check() {
     await fs.mkdir(path.dirname(renamed));
     await fs.writeFile(renamed, 'same video at the new path');
     await fs.writeFile(film, 'a different video');
-    const followed = await (await post([progress(420, reset.progress[filmId].revision, 'after-reset')])).json();
+    const followedResponse = await post([progress(420, reset.progress[filmId].revision, 'after-reset')]);
+    const followedHeaders = { ...headers, 'If-None-Match': followedResponse.headers.get('ETag') };
+    const followed = await followedResponse.json();
     const identities = mobileCatalogueIds(pairingKey, [replacement, relocated]);
     const replacementId = identities.get(film);
     assert.equal(identities.get(renamed), filmId);
     assert.notEqual(replacementId, filmId);
     server.update([replacement, relocated]);
+    const movedState = await fetch(endpoint, { headers: followedHeaders });
+    assert.equal(movedState.status, 200);
+    assert.equal((await movedState.json()).list['show:show-title'], undefined);
     const catalogue = await (await fetch(origin + '/catalogue', { headers })).json();
     assert.equal(catalogue.find(item => item.title === relocated.title).id, filmId);
     assert.equal(catalogue.find(item => item.title === replacement.title).id, replacementId);

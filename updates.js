@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const repository = 'https://api.github.com/repos/jlc12three-ship-it/CineVault';
@@ -51,6 +51,23 @@ function isNewer(candidate, current) {
   const installed = versionParts(current);
   const difference = versionParts(candidate).map((part, i) => part - installed[i]).find(part => part !== 0);
   return difference > 0;
+}
+
+async function verifiedDownload(file, manifest) {
+  try {
+    const info = await fs.stat(file);
+    if (!info.isFile() || info.size !== manifest.size) return false;
+    const hash = crypto.createHash('sha256');
+    let bytes = 0;
+    for await (const chunk of createReadStream(file)) {
+      bytes += chunk.length;
+      if (bytes > manifest.size) return false;
+      hash.update(chunk);
+    }
+    return bytes === manifest.size && hash.digest('hex') === manifest.sha256;
+  } catch {
+    return false;
+  }
 }
 
 function registerUpdates(window) {
@@ -164,8 +181,11 @@ function registerUpdates(window) {
     const { version, manifest, asset, fullInstall } = releasePatch;
     const destination = path.join(directory, manifest.name);
     const temporary = destination + '.part';
-    show('downloading', { version, percent: 0 });
     try {
+      if (await verifiedDownload(destination, manifest)) {
+        return show('ready', { version, fullInstall });
+      }
+      show('downloading', { version, percent: 0 });
       const response = await downloadAsset(asset, await token(), fullInstall ? 30 * 60 * 1000 : undefined);
       await fs.mkdir(directory, { recursive: true });
       let bytes = 0;

@@ -111,8 +111,11 @@ function createLibraryState(file) {
     return response;
   }
 
-  function snapshot(allowed) {
-    return serialize(async () => project(await load(), allowed));
+  function snapshot(allowed, knownRevision) {
+    return serialize(async () => {
+      const data = await load();
+      return data.revision === knownRevision ? null : project(data, allowed);
+    });
   }
 
   function apply(changes, allowed) {

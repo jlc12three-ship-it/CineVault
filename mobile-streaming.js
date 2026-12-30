@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { randomBytes, randomInt, createHmac } = require('node:crypto');
+const { randomBytes, randomInt, randomUUID, createHmac } = require('node:crypto');
 const { createMobileTranscode, shiftSubtitle } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
 const { LibraryStateError } = require('./mobile-library-state');
@@ -173,6 +173,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     active.paths = ids;
     active.showListKeys = showListKeys;
     active.catalogues = new Map();
+    active.catalogueRevision++;
     return status();
   }
 
@@ -245,7 +246,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const session = createHmac('sha256', key).update('cinevault-lan-session').digest('hex');
     const transcode = createMobileTranscode(ffmpeg, resolveFile);
     const searchScenes = createSceneSearch(transcode);
-    const state = { key, code: String(randomInt(10000000, 100000000)), items: new Map(), transcode };
+    const state = {
+      key, code: String(randomInt(10000000, 100000000)), items: new Map(), transcode,
+      catalogueRevision: 0, catalogueEpoch: randomUUID()
+    };
     let codeAttempts = 0;
     let resetAttemptsAt = 0;
 
@@ -286,7 +290,11 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return;
       }
       if (read && route === '/hls-player.js') {
-        hlsScript ??= fs.readFile(require.resolve('hls.js/dist/hls.min.js'))
+        hlsScript ??= fs.readFile(path.join(preview, 'hls-player.js'))
+          .catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return fs.readFile(require.resolve('hls.js/dist/hls.min.js'));
+          })
           .then(script => textAsset(script, JAVASCRIPT))
           .catch(error => { hlsScript = null; throw error; });
         return (await hlsScript)(req, res);
@@ -359,8 +367,15 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         const allowed = (kind, id) => Boolean(itemById(id)) || (!profile.kids && kind === 'list' && state.showListKeys.has(id));
         try {
           const store = options.profiles ? await options.profiles.state(profile.id) : options.libraryState;
-          const snapshot = read ? await store.snapshot(allowed)
+          // A catalogue change or a different profile can alter the visible history at the same revision.
+          const prefix = `"${state.catalogueEpoch}:${state.catalogueRevision}:${profile.id}:${Number(profile.kids)}:`;
+          const previous = req.headers['if-none-match'];
+          const revision = read && previous?.startsWith(prefix) ? /^(\d+)"$/.exec(previous.slice(prefix.length)) : null;
+          const knownRevision = revision ? Number(revision[1]) : undefined;
+          const snapshot = read ? await store.snapshot(allowed, knownRevision)
             : await store.apply((await readJsonBody(req, 256 * 1024, 'library state changes'))?.changes, allowed);
+          if (snapshot === null) return res.writeHead(304, { ETag: previous }).end();
+          res.setHeader('ETag', prefix + snapshot.revision + '"');
           return textAsset(JSON.stringify(snapshot), 'application/json; charset=utf-8')(req, res);
         } catch (error) {
           req.resume();

@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.98",
+  "version": "0.24.100",
   "main": "main.js",
   "scripts": {
     "build:tv": "node scripts/build-tv.cjs",
@@ -12,7 +12,8 @@
   "devDependencies": {
     "electron": "39.0.0",
     "electron-builder": "26.0.12",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "hls.js": "^1.7.5"
   },
   "build": {
     "appId": "local.cinevault.desktop",
@@ -61,7 +62,9 @@
       "preview/mobile-player-controls.js",
       "preview/cinema-player-ui.js",
       "preview/television.css",
-      "preview/cinevault-tv.js"
+      "preview/cinevault-tv.js",
+      "preview/hls-player.js",
+      "preview/hls-player.LICENSE.txt"
     ],
     "nsis": {
       "artifactName": "CineVault-Setup-${version}.exe",
@@ -97,7 +100,6 @@
   },
   "dependencies": {
     "electron-updater": "6.6.2",
-    "hls.js": "^1.7.5",
     "qrcode": "^1.5.4"
   },
   "description": "CineVault local film library",

@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const disk = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
 const vm = require('node:vm');
 const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint');
 
@@ -188,6 +192,73 @@ async function checkScanRoot() {
   }
 }
 checkScanRoot().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function checkStagedUpdate() {
+  const directory = await disk.mkdtemp(path.join(os.tmpdir(), 'cinevault-staged-update-'));
+  try {
+    const resourcesPath = path.join(directory, 'resources');
+    const runtime = path.join(resourcesPath, 'runtime', 'ffmpeg');
+    const updates = path.join(directory, 'updates');
+    await Promise.all([disk.mkdir(runtime, { recursive: true }), disk.mkdir(updates)]);
+    await disk.writeFile(path.join(runtime, 'ffmpeg.exe'), '');
+    await disk.writeFile(path.join(resourcesPath, 'update-runtime.json'), '{"compatibility":"fixture"}');
+
+    const payload = Buffer.from('test application archive');
+    const version = '0.24.100';
+    const name = `CineVault-App-${version}.asar`;
+    const manifest = { version, name, size: payload.length,
+      sha256: createHash('sha256').update(payload).digest('hex'), runtimeCompatibility: 'fixture' };
+    const download = 'https://github.com/jlc12three-ship-it/CineVault/releases/download/v' + version + '/';
+    const assets = [['cinevault-app-update.json', 350], [name, payload.length]].map(([name, size], index) => ({
+      id: index + 1, name, size, browser_download_url: download + name
+    }));
+    const staged = path.join(updates, name);
+    const requests = [];
+
+    async function check() {
+      const handlers = new Map();
+      let status;
+      const electron = {
+        app: { isPackaged: true, getVersion: () => '0.24.98', getPath: () => directory },
+        ipcMain: { handle: (key, handler) => handlers.set(key, handler) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        Menu: { getApplicationMenu: () => ({ append() {} }), setApplicationMenu() {} },
+        MenuItem: class {}
+      };
+      const module = { exports: {} };
+      vm.runInNewContext(fs.readFileSync('updates.js', 'utf8'), {
+        module, require: name => name === 'electron' ? electron : require(name),
+        process: { platform: 'win32', resourcesPath, env: {} }, URL, AbortSignal,
+        fetch: async url => {
+          const request = String(url);
+          if (request.endsWith('/releases/latest')) return Response.json({ tag_name: 'v' + version, assets });
+          if (request === assets[0].browser_download_url) return Response.json(manifest);
+          assert.equal(request, assets[1].browser_download_url);
+          requests.push(request);
+          return new Response(payload);
+        }
+      });
+      module.exports.registerUpdates({ isDestroyed: () => false, webContents: { send: (_topic, next) => { status = next; } } });
+      await handlers.get('update-check')();
+      assert.equal(status.phase, 'ready', status.detail);
+    }
+
+    await disk.writeFile(staged, payload);
+    await check();
+    assert.equal(requests.length, 0, 'An already verified patch must be reused across restarts');
+    await disk.writeFile(staged, Buffer.alloc(payload.length));
+    await check();
+    assert.equal(requests.length, 1, 'A same-size damaged patch must be downloaded again');
+    assert.deepEqual(await disk.readFile(staged), payload);
+  } finally {
+    await disk.rm(directory, { recursive: true, force: true });
+  }
+}
+
+checkStagedUpdate().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -2,6 +2,8 @@ node_modules/
 runtime/
 dist/
 preview/cinevault-tv.js
+preview/hls-player.js
+preview/hls-player.LICENSE.txt
 
 tmdb-config.json
 update-runtime.json

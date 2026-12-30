@@ -20,7 +20,12 @@ async function build() {
     return `// ${file}\n${source}\n;\n`;
   }));
   const { code } = await transform(sources.join('\n'), { target: 'chrome68', legalComments: 'none' });
-  await fs.writeFile(path.join(root, 'preview', 'cinevault-tv.js'), code);
+  const hls = require.resolve('hls.js/dist/hls.min.js');
+  await Promise.all([
+    fs.writeFile(path.join(root, 'preview', 'cinevault-tv.js'), code),
+    fs.copyFile(hls, path.join(root, 'preview', 'hls-player.js')),
+    fs.copyFile(path.join(path.dirname(hls), '..', 'LICENSE'), path.join(root, 'preview', 'hls-player.LICENSE.txt'))
+  ]);
 }
 
 build().catch(error => {

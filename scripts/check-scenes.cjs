@@ -137,6 +137,11 @@ async function checkTranscode() {
     await fs.writeFile(sidecar, '1\n00:00:00,250 --> 00:00:00,875\nEl pasaje secreto está aquí.\n');
     const updated = await search(entries, 'pasaje secreto', { language: 'es' });
     assert.equal(updated.matches[0].time, 0.25);
+    const french = path.join(directory, 'Permitted.fr.srt');
+    await fs.writeFile(french, '1\n00:00:00,125 --> 00:00:00,875\nOn prend ce passage.\n');
+    assert.equal((await reader.tracks(file)).subtitles.some(track => track.language === 'fr'), true);
+    await fs.unlink(french);
+    assert.equal((await reader.tracks(file)).subtitles.some(track => track.language === 'fr'), false);
     assert.equal(updated.matches[0].text, 'El pasaje secreto está aquí.');
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
