@@ -466,7 +466,43 @@ function setArtworkPreference(show){
 function visibleFilmArtwork(f){
   return showTitlesWithoutArtwork||Boolean(image(art(f))||image(filmArtwork(f,'backdrop_path')));
 }
-function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleMobileLibraryRefresh();scheduleIntel()}function setToken(){token=$('tmdbToken').value.trim();try{localStorage.setItem('cv35token',token)}catch{};status(token?'Credential saved locally.':'Credential cleared.')}function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}async function api(endpoint,params={}){if(!token)throw Error('Enter a TMDB API key or read access token in Settings first.');let url=new URL('https://api.themoviedb.org/3/'+endpoint);Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));let headers={Accept:'application/json'};if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);else headers.Authorization='Bearer '+token;for(let attempt=0;attempt<3;attempt++){let r=await fetch(url,{headers,signal:AbortSignal.timeout(20000)});if(r.status===429){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue}if(!r.ok)throw Error('TMDB returned HTTP '+r.status);return r.json()}throw Error('TMDB rate limit reached. Try again later.')}async function testToken(){setToken();try{await api('configuration');status('Connected to TMDB successfully.')}catch(e){status(e.message)}}function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
+function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleMobileLibraryRefresh();scheduleIntel()}
+function hasMetadataConnection(){return Boolean(token||window.desktop?.metadata)}
+function setToken(){
+  token=$('tmdbToken').value.trim();
+  try{localStorage.setItem('cv35token',token)}catch{}
+  status(token?'Personal TMDB credential saved.':window.desktop?.metadata?'Automatic metadata is selected.':'Credential cleared.');
+}
+function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}
+async function api(endpoint,params={}){
+  if(!token&&!window.desktop?.metadata)throw Error('Enter a TMDB API key or read access token in Settings first.');
+  const automatic=!token;
+  let url,headers;
+  if(!automatic){
+    url=new URL('https://api.themoviedb.org/3/'+endpoint);
+    for(const [key,value] of Object.entries(params))url.searchParams.set(key,value);
+    headers={Accept:'application/json'};
+    if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);
+    else headers.Authorization='Bearer '+token;
+  }
+  for(let attempt=0;attempt<3;attempt++){
+    const response=automatic
+      ?await window.desktop.metadata(endpoint,params).catch(()=>{throw Error('Could not reach automatic metadata. Try again later.')})
+      :await fetch(url,{headers,signal:AbortSignal.timeout(20000)});
+    if(response.status===429){
+      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,(response.retryAfter||3*(attempt+1))*1000));
+      continue;
+    }
+    if(automatic){
+      if(response.status===200)return response.data;
+      if(response.status>=500)throw Error('Automatic metadata is temporarily unavailable. Try again later.');
+    }else if(response.ok)return response.json();
+    throw Error('TMDB returned HTTP '+response.status);
+  }
+  throw Error('Metadata rate limit reached. Try again later.');
+}
+async function testToken(){setToken();try{await api('configuration');status(token?'Personal TMDB connection is working.':'Automatic metadata is working.')}catch(e){status(e.message)}}
+function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
 const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,manualLookup,tvEpisodeIdentity,findMatches}=window.CineVaultFilmMatching;
 async function lookup(film,retry=false){
   return findMatches(film,{
@@ -636,7 +672,7 @@ function unmatchedTVShows(series=tvSeries()){
 }
 function retryTVMatches(){
   scheduleTVArtwork(unmatchedTVShows(),true);
-  if(token)notify('Searching for unmatched TV shows in the background.');
+  if(hasMetadataConnection())notify('Searching for unmatched TV shows in the background.');
   else notify('Set up your TMDB connection in Settings to match TV shows.');
 }
 function openMatchReview(media){
@@ -917,9 +953,9 @@ function desktopSettings(){
     <section class="panel settingsCard"><h3>Phone &amp; TV streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
     ${intelPanel()}
   `:`
-    <section class="panel settingsCard"><h3>Metadata connection</h3><label>TMDB API key or read token <input id="tmdbToken" type="password" autocomplete="off"></label><div class="settingsActions"><button onclick="setToken()">Save connection</button><button onclick="testToken()">Test connection</button><button onclick="hydrate()">Refresh metadata</button></div><p id="metaStatus" class="muted" role="status">${esc(scanStatus)}</p></section>
+    <section class="panel settingsCard"><h3>Metadata connection</h3><p class="muted">CineVault looks up titles automatically. Media files and local paths stay on this device.</p><label>Personal TMDB credential (optional) <input id="tmdbToken" type="password" autocomplete="off"></label><div class="settingsActions"><button onclick="setToken()">Save connection</button><button onclick="testToken()">Test connection</button><button onclick="hydrate()">Refresh metadata</button></div><p id="metaStatus" class="muted" role="status">${esc(scanStatus)}</p></section>
     <section class="panel settingsCard"><h3>Library tools</h3><div class="settingsActions"><button onclick="exportLibrary()">Export backup</button><button onclick="$('backupFile').click()">Import backup</button><button onclick="resetPreferences()">Reset preferences</button></div><input hidden type="file" id="backupFile" accept=".json" onchange="importLibrary(this.files[0]);this.value=''"></section>
-    <section class="panel settingsCard"><h3>About CineVault</h3><p class="muted">Uses the TMDB API. TMDB does not endorse or certify CineVault.</p></section>
+    <section class="panel settingsCard"><h3>About CineVault</h3><a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer"><img src="build/tmdb-attribution.png" width="96" alt="The Movie Database"></a><p class="muted">This product uses the TMDB API but is not endorsed or certified by TMDB.</p></section>
   `}</div>`;
 }
 function librarySettings(){return `${window.desktop ? '<div class="panel"><h2>Software updates</h2><p class="muted">Check for the latest CineVault release.</p><button onclick="showDesktopUpdate({phase:\'open\'})">Check for updates</button></div>' : ''}<div class="panel"><h2>Preferences</h2>${window.desktop ? `<label>Appearance <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label>` : ''}<p class="muted">Reset browsing filters and automatic sync preference without removing library data.</p><button onclick="resetPreferences()">Reset preferences</button></div><div class="panel"><h2>Film folders</h2><p>Selected folder: ${esc(localStorage.getItem('cvNativeRoot')||rootHandle?.name||'Not connected (imported Films list)')}</p><button onclick="chooseRoot()">Choose movie folder</button> <button onclick="scanDrive()">Scan for changes</button><label><input type="checkbox" onchange="localStorage.setItem('cvAutoSync',this.checked?'yes':'no')" ${localStorage.getItem('cvAutoSync')==='yes'?'checked':''}> Automatically apply non-empty folder scans</label><p id="driveStatus" class="muted"></p><div id="changes"></div></div><div class="panel"><h2>Match review</h2><button onclick="retryQueue()">Retry uncertain titles automatically</button> <button onclick="hydrate()">Refresh missing film details & logos</button> <button onclick="go('Match review')">Review remaining matches</button></div><div class="panel"><h2>Library backup</h2><button onclick="exportLibrary()">Export backup</button> <button onclick="$('backupFile').click()">Import backup</button><input hidden type="file" id="backupFile" accept=".json" onchange="importLibrary(this.files[0]);this.value=''"></div>`}
@@ -1111,7 +1147,7 @@ async function scanDesktopLibrary(startup=false){
   if(driveChanges)showDriveChanges(true);
   scheduleTVArtwork(tvSeries());
   const inScannedRoot=film=>scanned.has(ownerOf(film.path));
-  if(token&&films.some(film=>inScannedRoot(film)&&!tvEpisode(film)&&film.libraryKind!=='misc'&&!md(film).id&&!queue[film.path])){
+  if(hasMetadataConnection()&&films.some(film=>inScannedRoot(film)&&!tvEpisode(film)&&film.libraryKind!=='misc'&&!md(film).id&&!queue[film.path])){
     await scanMeta(false,inScannedRoot);
   }
   scheduleIntel();
@@ -1310,11 +1346,11 @@ async function commitDriveChanges(changes,candidates){
     return;
   }finally{desktopScanActive=false;refreshDriveStatus();}
   if(changes.added.length)scheduleTVArtwork(tvSeries());
-  if(token&&changes.added.length)await scanMeta();
+  if(hasMetadataConnection()&&changes.added.length)await scanMeta();
   scheduleIntel();
 }
-async function scanDrive(){if(window.desktop)return scanDesktopLibrary();try{if(!rootHandle)throw Error('Choose your Films folder first.');if(running)throw Error('Stop metadata matching before scanning files.');pending=null;if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission not granted. No changes made.');let found=[],handles=new Map();async function walk(h,parts=[]){for await(let [name,item] of h.entries()){if(item.kind==='directory')await walk(item,[...parts,name]);else if(/\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i.test(name)){let path=[rootHandle.name==='Films'?'D:':'Local:',rootHandle.name,...parts,name].join('\\');found.push({path,title:name.replace(/\.[^.]+$/,''),format:name.split('.').pop().toUpperCase()});handles.set(path,item)}}}await walk(rootHandle);fileHandles=handles;let old=new Set(films.map(f=>f.path)),now=new Set(found.map(f=>f.path));pending={found,add:found.filter(f=>!old.has(f.path)),remove:films.filter(f=>!now.has(f.path))};if(!pending.add.length&&!pending.remove.length){driveStatus('No changes found.');if(token)scanMeta();return}if(localStorage.getItem('cvAutoSync')==='yes'&&found.length){await applyChanges();return}if(page!=='Settings')go('Settings');$('changes').innerHTML=`<h3>${pending.add.length} additions · ${pending.remove.length} missing files</h3><p>Review before applying. Missing files are removed from the catalogue only.</p><details><summary>Added files</summary>${pending.add.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><details><summary>Missing files</summary>${pending.remove.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><button onclick="applyChanges()">Apply catalogue changes</button> <button onclick="pending=null;$('changes').innerHTML=''">Cancel</button>`}catch(e){driveStatus(e.message);notify(e.message)}}
-async function applyChanges(){if(!pending)return;films.splice(0,films.length,...pending.found);pending=null;await dbPut('films',films);render();driveStatus('Catalogue updated.');scheduleIntel();if(token)scanMeta()}
+async function scanDrive(){if(window.desktop)return scanDesktopLibrary();try{if(!rootHandle)throw Error('Choose your Films folder first.');if(running)throw Error('Stop metadata matching before scanning files.');pending=null;if(await rootHandle.queryPermission({mode:'read'})!=='granted'&&await rootHandle.requestPermission({mode:'read'})!=='granted')throw Error('Folder permission not granted. No changes made.');let found=[],handles=new Map();async function walk(h,parts=[]){for await(let [name,item] of h.entries()){if(item.kind==='directory')await walk(item,[...parts,name]);else if(/\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i.test(name)){let path=[rootHandle.name==='Films'?'D:':'Local:',rootHandle.name,...parts,name].join('\\');found.push({path,title:name.replace(/\.[^.]+$/,''),format:name.split('.').pop().toUpperCase()});handles.set(path,item)}}}await walk(rootHandle);fileHandles=handles;let old=new Set(films.map(f=>f.path)),now=new Set(found.map(f=>f.path));pending={found,add:found.filter(f=>!old.has(f.path)),remove:films.filter(f=>!now.has(f.path))};if(!pending.add.length&&!pending.remove.length){driveStatus('No changes found.');if(hasMetadataConnection())scanMeta();return}if(localStorage.getItem('cvAutoSync')==='yes'&&found.length){await applyChanges();return}if(page!=='Settings')go('Settings');$('changes').innerHTML=`<h3>${pending.add.length} additions · ${pending.remove.length} missing files</h3><p>Review before applying. Missing files are removed from the catalogue only.</p><details><summary>Added files</summary>${pending.add.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><details><summary>Missing files</summary>${pending.remove.map(f=>`<p>${esc(f.path)}</p>`).join('')}</details><button onclick="applyChanges()">Apply catalogue changes</button> <button onclick="pending=null;$('changes').innerHTML=''">Cancel</button>`}catch(e){driveStatus(e.message);notify(e.message)}}
+async function applyChanges(){if(!pending)return;films.splice(0,films.length,...pending.found);pending=null;await dbPut('films',films);render();driveStatus('Catalogue updated.');scheduleIntel();if(hasMetadataConnection())scanMeta()}
 function reconcileCompletedMovies(){
   let changed=false;
   for(const film of films){
@@ -1569,7 +1605,7 @@ function posterFingerprint(file){
 }
 function warmPosterChoices(film){
   const movie=md(film);
-  if(!token||!movie.id||posterSources.has(movie.id))return;
+  if(!hasMetadataConnection()||!movie.id||posterSources.has(movie.id))return;
   alternatePosterPaths(movie.id).then(paths=>Promise.allSettled(paths.slice(0,12).map(posterFingerprint))).catch(()=>{});
 }
 async function readPosterPreview(file){
@@ -2034,7 +2070,7 @@ async function fetchTVDetails(key,match){
   return true;
 }
 function scheduleTVArtwork(series,retry=false){
-  if(!token||kidsMode)return;
+  if(!hasMetadataConnection()||kidsMode)return;
   for(const show of series){
     const record=storedTVArtwork(show.key);
     const needsArtwork=record?.id?!Array.isArray(record.genre_names):(retry||!(Date.now()-record?.checked<7*86400000));
@@ -2047,7 +2083,7 @@ function scheduleTVArtwork(series,retry=false){
   void (async()=>{
     try{
       for(const [key,show] of pendingTVArtwork){
-        if(kidsMode||!token)break;
+        if(kidsMode||!hasMetadataConnection())break;
         let match=storedTVArtwork(key),changed=false;
         if(!match?.id){
           const {title,year}=tvLookupTitle(show);
@@ -2081,7 +2117,7 @@ function scheduleTVArtwork(series,retry=false){
 }
 function matchTVArtwork(index){
   if(kidsMode)return;
-  if(!token){notify('Set up your TMDB connection in Settings before matching TV artwork.');return;}
+  if(!hasMetadataConnection()){notify('Set up your TMDB connection in Settings before matching TV artwork.');return;}
   const show=tvSeries().find(series=>series.index===index);
   if(!show)return;
   const dialog=$('appPrompt');
@@ -2433,7 +2469,7 @@ const movieBackdropCache=new Map();
 function movieBackdrop(f,size='w1280'){return image(filmArtwork(f,'backdrop_path'),size);}
 function warmFilmBackdrop(target){
   const picker=target.closest('[data-poster-picker]');
-  if(picker&&token){
+  if(picker&&hasMetadataConnection()){
     const film=films[Number(picker.dataset.posterPicker)];
     if(film)warmPosterChoices(film);
   }
@@ -2466,7 +2502,7 @@ function filmOriginFlags(movie){
 }
 const originRequests=new Map();
 async function refreshFilmOrigin(i,movie){
-  if(!movie.id||Array.isArray(movie.origin_country)||!token)return;
+  if(!movie.id||Array.isArray(movie.origin_country)||!hasMetadataConnection())return;
   const film=films[i],id=movie.id;
   if(!originRequests.has(id)){
     originRequests.set(id,api('movie/'+id).then(result=>Array.isArray(result.origin_country)?result.origin_country:[]).finally(()=>originRequests.delete(id)));
@@ -3557,6 +3593,7 @@ body[data-theme] .tile:hover .poster { outline-color:var(--theme-accent); }
     </label>
     <button type="button" id="setupChoose">Choose Films folder</button>
     <p id="setupFolder" class="muted">Select the folder containing your films and subfolders.</p>
+    <p class="muted">CineVault looks up film and TV titles online to find artwork and descriptions.</p>
     <p id="setupStatus" role="status"></p>
     <div class="roomChoices">
       <button class="primary" id="setupScan" disabled>Scan and open library</button>

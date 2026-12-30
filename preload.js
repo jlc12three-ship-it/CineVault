@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('desktop', {
   validateDriveMoves: moves => ipcRenderer.invoke('validate-drive-moves', moves),
   probeTitleFrame: (file, seconds) => ipcRenderer.invoke('probe-title-frame', file, seconds),
   posterThumbnail: file => ipcRenderer.invoke('poster-thumbnail', file),
+  metadata: (endpoint, params) => ipcRenderer.invoke('tmdb-metadata', endpoint, params),
   probeFilm: file => ipcRenderer.invoke('probe-film', file),
   play: (file, resumeAt, presentation) => ipcRenderer.invoke('play', file, resumeAt, presentation),
   warmPlaybackLogo: logo => ipcRenderer.invoke('warm-playback-logo', logo),

@@ -151,7 +151,7 @@ async function startDesktop() {
         films.splice(0, films.length, ...found);
         finish();
         go('Home');
-        if (token) void scanMeta();
+        if (hasMetadataConnection()) void scanMeta();
         else notify('Library scanned. TMDB artwork becomes available once a metadata key is configured.');
       } catch (error) {
         feedback.textContent = error.message;

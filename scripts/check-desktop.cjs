@@ -2,8 +2,41 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint');
+const { requestMetadata } = require('../metadata-gateway');
 
 (async () => {
+  const metadataRequests = [];
+  const fakeFetch = async (url, options) => {
+    metadataRequests.push({ url: new URL(url), options });
+    return Response.json({ results: [{ id: 210, title: 'Metadata fixture' }] });
+  };
+  assert.deepEqual(await requestMetadata(fakeFetch, 'search/movie', { query: 'A Film & A Name', year: 2020 }),
+    { status: 200, data: { results: [{ id: 210, title: 'Metadata fixture' }] } });
+  assert.equal(metadataRequests[0].url.pathname, '/v1/tmdb/search/movie');
+  assert.equal(metadataRequests[0].url.searchParams.get('query'), 'A Film & A Name');
+  assert.equal(metadataRequests[0].options.headers.Authorization, undefined);
+  assert.equal(metadataRequests[0].options.redirect, 'error');
+  await assert.rejects(requestMetadata(fakeFetch, 'https://example.com/', {}), /Invalid metadata request/);
+  await assert.rejects(requestMetadata(fakeFetch, 'configuration', { api_key: 'fake' }), /Invalid metadata parameters/);
+  assert.equal(metadataRequests.length, 1);
+
+  const markup = fs.readFileSync('index.html', 'utf8');
+  const startMetadata = markup.indexOf('function hasMetadataConnection()');
+  const endMetadata = markup.indexOf('function saveQueue()', startMetadata);
+  assert.ok(startMetadata >= 0 && endMetadata > startMetadata);
+  const renderer = vm.createContext({
+    window: { desktop: { metadata: (endpoint, params) => requestMetadata(fakeFetch, endpoint, params) } },
+    token: '', URL, AbortSignal, fetch: fakeFetch
+  });
+  vm.runInContext(markup.slice(startMetadata, endMetadata), renderer);
+  assert.equal(vm.runInContext('hasMetadataConnection()', renderer), true, 'A new install has an automatic connection');
+  await vm.runInContext("api('configuration')", renderer);
+  assert.equal(metadataRequests.at(-1).url.pathname, '/v1/tmdb/configuration');
+  renderer.token = 'personal-test-credential';
+  await vm.runInContext("api('configuration')", renderer);
+  assert.equal(metadataRequests.at(-1).url.origin, 'https://api.themoviedb.org');
+  assert.equal(metadataRequests.at(-1).options.headers.Authorization, 'Bearer personal-test-credential');
+
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
@@ -23,6 +56,7 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
     library: () => new Promise(resolve => { finishLibraryLookup = resolve; }),
     choose: async () => 'C:\\Films',
     scan: async () => [{ title: 'Test film' }],
+    metadata: (endpoint, params) => requestMetadata(fakeFetch, endpoint, params),
     onUpdate: callback => { onUpdate = callback; },
     checkUpdate: () => calls.push('check'),
     installUpdate: () => calls.push('install')
@@ -30,7 +64,7 @@ const { fingerprintPattern, fingerprintStamp } = require('../media-fingerprint')
   const context = vm.createContext({
     window: { desktop }, document: { documentElement: { classList: { add() {} } }, querySelectorAll: () => [], body: { dataset: {}, classList: { toggle() {} } } },
     localStorage: { getItem: key => settings.get(key), setItem: (key, value) => settings.set(key, value) },
-    $: element, films, token: 'test-key', dbGet: async () => { readCatalogue = true; }, dbPut: async () => calls.push('save'),
+    $: element, films, hasMetadataConnection: () => Boolean(desktop.metadata), dbGet: async () => { readCatalogue = true; }, dbPut: async () => calls.push('save'),
     scanMeta: () => calls.push('metadata'), scanDesktopLibrary: startup => calls.push(['startup scan', startup]), go: page => calls.push(page), notify: assert.fail, render() {}
   });
   vm.runInContext(fs.readFileSync('desktop-profiles.js', 'utf8') + '\n' + fs.readFileSync('desktop-ui.js', 'utf8'), context);

@@ -9,11 +9,10 @@ connection is needed for this download. GPU use depends on compatible
 hardware and NVIDIA drivers.
 
 On first launch, choose a theme and Films folder. CineVault scans that folder
-before opening your library. Artwork loads as titles are matched with TMDB.
-Release builds can bundle a default TMDB credential from the repository's
-CINEVAULT_TMDB_KEY Actions secret. Only use an application credential intended
-for distribution, since packaged desktop resources can be read by users.
-Without that build setting, enter a TMDB credential in Settings.
+before opening your library. CineVault looks up film and TV titles through the
+CineVault Metadata service and loads artwork from TMDB. The request contains
+the title, year or catalogue ID. Media files and local paths stay on your PC.
+You can also use your own TMDB credential under Settings > Advanced.
 Browser data is stored separately from the desktop app.
 
 Updates

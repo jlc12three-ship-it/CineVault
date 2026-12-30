@@ -80,7 +80,7 @@ function driveRenderer(source, found, { rootsOffline = false, interrupt = false 
   let preventSave = interrupt;
   return vm.createContext({
     films: [source], restoringLibrary: false, desktopScanActive: false, driveAvailable: null, driveChanges: null,
-    offlineLibraryRoots: new Set(), running: false, token: '', crypto: { randomUUID: () => 'fixture-id' },
+    offlineLibraryRoots: new Set(), running: false, hasMetadataConnection: () => false, crypto: { randomUUID: () => 'fixture-id' },
     assignedLibraryRoots: () => roots,
     desktopScanStatus() {}, refreshDriveStatus() {}, showDriveChanges() {}, render() {},
     scheduleTVArtwork() {}, scheduleIntel() {}, tvSeries() {}, tvEpisode: () => null,

@@ -7,6 +7,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { hasReachedMovieCredits } = require('./playback-progress');
 const { fingerprintPattern, fingerprintStamp, mediaFingerprint } = require('./media-fingerprint');
+const { requestMetadata } = require('./metadata-gateway');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
 const model = 'qwen2.5:7b';
@@ -38,6 +39,13 @@ async function storeLibraryRoots(roots) {
 let ollama;
 let serverReady;
 let modelReady;
+
+ipcMain.handle('tmdb-metadata', (event, endpoint, params) => {
+  if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw Error('Invalid metadata caller.');
+  }
+  return requestMetadata((url, options) => electronNet.fetch(url, options), endpoint, params);
+});
 
 ipcMain.handle('poster-thumbnail', async (event, file) => {
   if (event.sender !== window?.webContents || typeof file !== 'string' || !/^\/[A-Za-z0-9_-]+\.jpe?g$/i.test(file)) {
