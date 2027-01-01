@@ -8,8 +8,9 @@ dest=$(cd -- "$dest" && pwd)
 staging=$(mktemp -d)
 trap 'rm -rf -- "$staging"' EXIT
 
-mkdir -p "$staging/app" "$staging/output"
-cp "$repo/companion/webos/"{appinfo.json,index.html,launcher.css,launcher.js} "$staging/app/"
+mkdir -p "$staging/app" "$staging/service" "$staging/output"
+cp "$repo/companion/webos/"{appinfo.json,index.html,launcher.css,launcher.js,webOSTV.js,webOSTV.LICENSE.txt} "$staging/app/"
+cp "$repo/companion/webos/service/"{package.json,services.json,service.js} "$repo/tv-discovery.js" "$staging/service/"
 
 node - "$repo/package.json" "$staging/app/appinfo.json" <<'JS'
 const fs = require('node:fs');
@@ -28,6 +29,6 @@ fi
 "$resize" "$repo/preview/app-icon.png" -resize 80x80 "$staging/app/icon.png"
 "$resize" "$repo/preview/app-icon.png" -resize 130x130 "$staging/app/largeicon.png"
 
-npx --yes --package=@webos-tools/cli@3.2.6 ares-package --no-minify -o "$staging/output" "$staging/app"
+npx --yes --package=@webos-tools/cli@3.2.6 ares-package --no-minify -o "$staging/output" "$staging/app" "$staging/service"
 cp "$staging/output/"*.ipk "$dest/CineVault-LG-TV-Preview.ipk"
 cp "$repo/companion/webos/TV-Setup.md" "$dest/CineVault-TV-Setup.md"

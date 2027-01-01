@@ -13,37 +13,122 @@ function tvAddress(value) {
 
 (function setupLauncher() {
   const storageKey = 'cinevault-pc-address';
+  const idKey = 'cinevault-pc-id';
+  const returnKey = 'cinevault-back-to-pcs';
   const form = document.getElementById('connect');
   const address = document.getElementById('address');
   const open = document.getElementById('open');
   const status = document.getElementById('status');
+  const pcs = document.getElementById('pcs');
+  const find = document.getElementById('find');
+  const manual = document.getElementById('manual');
+  let savedId = '';
+  let returned = false;
+  let searchId = 0;
 
   try {
     const saved = localStorage.getItem(storageKey) || '';
     if (tvAddress(saved)) address.value = saved;
+    savedId = localStorage.getItem(idKey) || '';
+    returned = sessionStorage.getItem(returnKey) === '1';
+    sessionStorage.removeItem(returnKey);
   } catch (_error) {
-    // The TV can still connect even if local storage is unavailable.
+    // Discovery also works without saved preferences.
   }
-  (address.value ? open : address).focus();
 
+  function connect(host, id) {
+    const destination = tvAddress(host);
+    if (!destination) return;
+    try {
+      localStorage.setItem(storageKey, new URL(destination).hostname);
+      if (id) localStorage.setItem(idKey, id);
+      else localStorage.removeItem(idKey);
+      sessionStorage.setItem(returnKey, '1');
+    } catch (_error) {}
+    status.textContent = 'Opening CineVault…';
+    window.location.href = destination;
+  }
+
+  function showResults(results, reconnect) {
+    const valid = results.filter(pc => pc && typeof pc.address === 'string' && tvAddress(pc.address) &&
+      /^[a-f0-9-]{36}$/.test(pc.id) && /^[A-Za-z0-9 ._-]{1,48}$/.test(pc.name));
+    if (reconnect && savedId) {
+      const remembered = valid.find(pc => pc.id === savedId);
+      if (remembered) {
+        connect(remembered.address, remembered.id);
+        return;
+      }
+    }
+    pcs.textContent = '';
+    for (const pc of valid) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = pc.name;
+      button.addEventListener('click', function () { connect(pc.address, pc.id); });
+      pcs.appendChild(button);
+    }
+    if (!valid.length && address.value) {
+      const saved = document.createElement('button');
+      saved.type = 'button';
+      saved.textContent = 'Open saved PC';
+      saved.addEventListener('click', function () { connect(address.value, savedId); });
+      pcs.appendChild(saved);
+    }
+    status.textContent = valid.length ? 'Choose your CineVault PC.' : 'No PCs found. Open CineVault on your PC and try again.';
+    if (form.hidden) (pcs.firstElementChild || find).focus();
+  }
+
+  function search(reconnect) {
+    const attempt = ++searchId;
+    status.textContent = 'Finding CineVault PCs…';
+    pcs.textContent = '';
+    const finish = function (results) {
+      if (attempt !== searchId) return;
+      ++searchId;
+      clearTimeout(deadline);
+      showResults(results, reconnect && form.hidden);
+    };
+    const deadline = setTimeout(function () { finish([]); }, 2800);
+    if (!window.webOS || !window.webOS.service) {
+      finish([]);
+      return;
+    }
+    try {
+      window.webOS.service.request('luna://local.cinevault.tv.discovery', {
+        method: 'find',
+        parameters: { savedAddress: address.value },
+        onSuccess: function (reply) { finish(Array.isArray(reply.servers) ? reply.servers : []); },
+        onFailure: function () { finish([]); }
+      });
+    } catch (_error) {
+      finish([]);
+    }
+  }
+
+  find.addEventListener('click', function () { search(false); });
+  manual.addEventListener('click', function () {
+    form.hidden = !form.hidden;
+    manual.textContent = form.hidden ? 'Enter address' : 'Hide address';
+    (form.hidden ? manual : address).focus();
+  });
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+      try { sessionStorage.removeItem(returnKey); } catch (_error) {}
+      search(false);
+    }
+  });
   address.addEventListener('input', function () {
     status.textContent = '';
     address.removeAttribute('aria-invalid');
   });
-
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    const destination = tvAddress(address.value);
-    if (!destination) {
-      status.textContent = 'Enter your PC’s local address, for example 192.168.1.15.';
+    if (tvAddress(address.value)) connect(address.value, '');
+    else {
+      status.textContent = 'Enter the PC address shown in CineVault Settings.';
       address.setAttribute('aria-invalid', 'true');
       address.focus();
-      return;
     }
-
-    try { localStorage.setItem(storageKey, new URL(destination).hostname); } catch (_error) {}
-    status.textContent = 'Opening CineVault…';
-    window.location.href = destination;
   });
 
   let systemKeyboardVisible = false;
@@ -55,18 +140,29 @@ function tvAddress(value) {
     const code = event.keyCode || event.which;
     const active = document.activeElement;
     if (active === address && systemKeyboardVisible) return;
-    if ((event.key === 'ArrowUp' || event.key === 'Up' || code === 38) && active === open) {
+    const steps = Array.from(pcs.children).map(button => [button]);
+    steps.push([find, manual]);
+    if (!form.hidden) steps.push([address], [open]);
+    const row = steps.findIndex(buttons => buttons.includes(active));
+    const col = row < 0 ? 0 : steps[row].indexOf(active);
+    let target;
+    if (code === 38 || event.key === 'ArrowUp') target = steps[row - 1] && steps[row - 1][0];
+    else if (code === 40 || event.key === 'ArrowDown') target = steps[row + 1] && steps[row + 1][0];
+    else if (code === 37 || event.key === 'ArrowLeft') target = steps[row] && steps[row][col - 1];
+    else if (code === 39 || event.key === 'ArrowRight') target = steps[row] && steps[row][col + 1];
+    else if ((event.key === 'Enter' || event.key === 'OK' || code === 13) && active.tagName === 'BUTTON') {
       event.preventDefault();
-      address.focus();
-    } else if ((event.key === 'ArrowDown' || event.key === 'Down' || code === 40) && active === address) {
-      event.preventDefault();
-      open.focus();
-    } else if ((event.key === 'Enter' || event.key === 'OK' || code === 13) && active === open) {
-      event.preventDefault();
-      if (!event.repeat) open.click();
+      if (!event.repeat) active.click();
     } else if (event.key === 'BrowserBack' || code === 461) {
       event.preventDefault();
       if (!event.repeat) window.close();
     }
+    if (target) {
+      event.preventDefault();
+      target.focus();
+    }
   });
+
+  find.focus();
+  search(!returned);
 })();

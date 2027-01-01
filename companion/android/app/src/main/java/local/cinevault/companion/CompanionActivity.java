@@ -22,9 +22,15 @@ import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class CompanionActivity extends Activity {
-    private static final int PORT = 47831;
+    private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private int connectionRequest;
+    private String serverId;
     private WebView library;
     private String server;
     private TextView status;
@@ -48,11 +54,11 @@ public final class CompanionActivity extends Activity {
         retry = new Button(this);
         retry.setText("Retry");
         retry.setVisibility(View.GONE);
-        retry.setOnClickListener(view -> openServer());
+        retry.setOnClickListener(view -> findPcs(true));
         bar.addView(retry);
         Button change = new Button(this);
         change.setText("Change PC");
-        change.setOnClickListener(view -> chooseServer());
+        change.setOnClickListener(view -> findPcs(false));
         bar.addView(change);
         layout.addView(bar);
 
@@ -107,13 +113,98 @@ public final class CompanionActivity extends Activity {
         setContentView(layout);
 
         server = getPreferences(MODE_PRIVATE).getString("server", null);
-        if (server == null) chooseServer();
-        else openServer();
+        serverId = getPreferences(MODE_PRIVATE).getString("server-id", null);
+        if (server != null && serverId == null) {
+            // Preserve the address saved by older CineVault versions.
+            openServer();
+        } else {
+            findPcs(true);
+        }
     }
 
     private boolean sameServer(Uri url) {
         String origin = server;
         return origin != null && origin.equals(url.getScheme() + "://" + url.getEncodedAuthority());
+    }
+
+    private void findPcs(boolean reconnect) {
+        int request = ++connectionRequest;
+        String savedOrigin = server;
+        String savedId = serverId;
+        status.setText("Finding CineVault PCs…");
+        retry.setVisibility(View.GONE);
+        network.execute(() -> {
+            TvDiscovery.Pc direct = reconnect && savedOrigin != null && savedId != null
+                ? TvDiscovery.verify(savedOrigin, savedId) : null;
+            if (direct != null) {
+                runOnUiThread(() -> { if (isCurrent(request)) connect(direct); });
+                return;
+            }
+            List<TvDiscovery.Pc> matches = new ArrayList<>();
+            try { matches = TvDiscovery.find(); } catch (java.io.IOException unavailable) { /* Show retry. */ }
+            final List<TvDiscovery.Pc> results = matches;
+            runOnUiThread(() -> {
+                if (!isCurrent(request)) return;
+                if (reconnect && savedId != null) {
+                    for (TvDiscovery.Pc pc : results) {
+                        if (savedId.equals(pc.id)) {
+                            verifyAndConnect(pc);
+                            return;
+                        }
+                    }
+                }
+                choosePc(results);
+            });
+        });
+    }
+
+    private boolean isCurrent(int request) {
+        return request == connectionRequest && !isFinishing() && !isDestroyed();
+    }
+
+    private void choosePc(List<TvDiscovery.Pc> results) {
+        status.setText(results.isEmpty() ? "CineVault PC unavailable" : "Choose your PC");
+        retry.setVisibility(View.VISIBLE);
+        AlertDialog.Builder prompt = new AlertDialog.Builder(this)
+            .setTitle(results.isEmpty() ? "No CineVault PCs found" : "Choose your CineVault PC")
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Enter address", (dialog, button) -> chooseServer());
+        if (results.isEmpty()) {
+            prompt.setMessage("Open CineVault on your PC and connect both devices to the same home network.")
+                .setPositiveButton("Try again", (dialog, button) -> findPcs(true));
+        } else {
+            String[] names = new String[results.size()];
+            for (int i = 0; i < results.size(); i++) names[i] = results.get(i).name;
+            prompt.setItems(names, (dialog, index) -> verifyAndConnect(results.get(index)));
+        }
+        prompt.show();
+    }
+
+    private void verifyAndConnect(TvDiscovery.Pc pc) {
+        int request = ++connectionRequest;
+        status.setText("Connecting to " + pc.name + "…");
+        network.execute(() -> {
+            TvDiscovery.Pc verified = TvDiscovery.verify(pc.origin, pc.id);
+            runOnUiThread(() -> {
+                if (!isCurrent(request)) return;
+                if (verified != null) connect(verified);
+                else {
+                    status.setText("PC unavailable. Check the connection and try again.");
+                    retry.setVisibility(View.VISIBLE);
+                }
+            });
+        });
+    }
+
+    private void connect(TvDiscovery.Pc pc) {
+        saveServer(pc.origin, pc.id);
+        openServer();
+    }
+
+    private void saveServer(String origin, String id) {
+        server = origin;
+        serverId = id;
+        getPreferences(MODE_PRIVATE).edit().putString("server", origin).putString("server-id", id).apply();
     }
 
     private void chooseServer() {
@@ -130,10 +221,17 @@ public final class CompanionActivity extends Activity {
             .create();
         prompt.setOnShowListener(ignored -> prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
-                server = serverOrigin(field.getText().toString().trim());
-                getPreferences(MODE_PRIVATE).edit().putString("server", server).apply();
+                String origin = serverOrigin(field.getText().toString().trim());
                 prompt.dismiss();
-                openServer();
+                int request = ++connectionRequest;
+                network.execute(() -> {
+                    TvDiscovery.Pc verified = TvDiscovery.verify(origin, null);
+                    runOnUiThread(() -> {
+                        if (!isCurrent(request)) return;
+                        saveServer(origin, verified == null ? null : verified.id);
+                        openServer();
+                    });
+                });
             } catch (IllegalArgumentException error) {
                 field.setError("Enter a local address such as 192.168.1.20");
             }
@@ -144,11 +242,11 @@ public final class CompanionActivity extends Activity {
     private static String serverOrigin(String address) {
         URI uri = URI.create(address.contains("://") ? address : "http://" + address);
         String host = uri.getHost();
-        int port = uri.getPort() < 0 ? PORT : uri.getPort();
+        int port = uri.getPort() < 0 ? TvDiscovery.PORT : uri.getPort();
         if (!"http".equals(uri.getScheme()) || host == null || uri.getUserInfo() != null ||
-            port != PORT || uri.getQuery() != null || uri.getFragment() != null ||
+            port != TvDiscovery.PORT || uri.getQuery() != null || uri.getFragment() != null ||
             (!uri.getPath().isEmpty() && !"/".equals(uri.getPath()) && !"/tv".equals(uri.getPath())) ||
-            !host.matches("(?:10\\.|192\\.168\\.|172\\.(?:1[6-9]|2[0-9]|3[01])\\.|169\\.254\\.)[0-9.]+")) {
+            !TvDiscovery.privateAddress(host)) {
             throw new IllegalArgumentException("Expected a private IPv4 address");
         }
         return "http://" + host + ":" + port;
@@ -171,6 +269,13 @@ public final class CompanionActivity extends Activity {
             "return !(document.activeElement || document).dispatchEvent(new KeyboardEvent('keydown', " +
             "{key, bubbles: true, cancelable: true})); })()",
             handled -> { if (!"true".equals(handled)) finish(); });
+    }
+
+    @Override
+    protected void onDestroy() {
+        connectionRequest++;
+        network.shutdownNow();
+        super.onDestroy();
     }
 
     @Override

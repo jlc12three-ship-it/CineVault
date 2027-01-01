@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.102",
+  "version": "0.24.103",
   "main": "main.js",
   "scripts": {
     "build:tv": "node scripts/build-tv.cjs",
@@ -54,6 +54,7 @@
       "build/logo.svg",
       "updates.js",
       "mobile-streaming.js",
+      "tv-discovery.js",
       "mobile-transcode.js",
       "mobile-library-state.js",
       "household-profiles.js",

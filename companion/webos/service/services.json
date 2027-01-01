@@ -1,0 +1,7 @@
+{
+  "id": "local.cinevault.tv.discovery",
+  "description": "CineVault PC discovery",
+  "services": [
+    { "name": "local.cinevault.tv.discovery" }
+  ]
+}

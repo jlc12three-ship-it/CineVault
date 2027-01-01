@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { mock } = require('node:test');
 const { setTimeout: pause } = require('node:timers/promises');
+const { discoverPcs } = require('../tv-discovery');
 const { createMobileStreaming } = require('../mobile-streaming');
 
 function inputLog(ffmpeg, file) {
@@ -25,9 +26,10 @@ async function check() {
   const embedded = path.join(directory, 'embedded.srt');
   const sidecar = path.join(directory, 'Multi.es.forced.srt');
   const key = 'ef'.repeat(24);
+  const discoveryId = '1357d900-7df8-48cc-ba8c-9f409df63807';
   const queries = [];
   const server = createMobileStreaming(async file => file, undefined, ffmpeg, {
-    loadKey: async () => key,
+    loadKey: async () => key, loadDiscoveryId: async () => discoveryId,
     async search(query) {
       queries.push(query);
       return [multi, path.join(directory, 'Unlisted.mkv'), mp4];
@@ -82,10 +84,16 @@ async function check() {
     const starting = server.start([]);
     const alsoStarting = server.start(entries.slice(0, 1));
     server.update(entries);
-    const [{ urls, code, count }] = await Promise.all([starting, alsoStarting]);
+    const [{ urls, code, count, tvDiscovery, serverName }] = await Promise.all([starting, alsoStarting]);
     assert.equal(count, entries.length, 'Publish the latest catalogue received during startup');
     const link = new URL(urls[0]);
     const origin = 'http://127.0.0.1:' + link.port;
+    const findPc = () => discoverPcs({ port: Number(link.port), targets: ['127.0.0.1'], timeout: 350 });
+    const fingerprint = { id: discoveryId, name: serverName };
+    assert.equal(tvDiscovery, true);
+    assert.deepEqual(await findPc(), [{ address: '127.0.0.1', ...fingerprint }]);
+    assert.deepEqual(await (await fetch(origin + '/discovery')).json(), fingerprint);
+    assert.equal((await fetch(origin + '/catalogue')).status, 401, 'Discovery must not pair the TV');
     const page = await (await fetch(origin)).text();
     assert.match(page, /<script src="\/mobile-library\.js">/);
     assert.match(page, /<script src="\/mobile-player-controls\.js"><\/script><script src="\/cinema-player-ui\.js"><\/script><script src="\/mobile-library\.js">/);
@@ -308,11 +316,13 @@ async function check() {
     // The selected source is 880 Hz, not the 440 Hz default track.
     assert.ok(crossings >= 200 && crossings <= 240, 'Expected the second audio track');
     await server.stop();
+    assert.deepEqual(await findPc(), [], 'Stopping streaming must remove the PC from discovery');
     const restarted = createMobileStreaming(async file => file, undefined, ffmpeg, {
-      port: Number(link.port), loadKey: async () => key
+      port: Number(link.port), loadKey: async () => key, loadDiscoveryId: async () => discoveryId
     });
     try {
       await restarted.start(entries);
+      assert.deepEqual(await findPc(), [{ address: '127.0.0.1', ...fingerprint }]);
       assert.deepEqual(await (await fetch(origin + '/catalogue', { headers })).json(), catalogue);
     } finally { await restarted.stop(); }
   } finally {

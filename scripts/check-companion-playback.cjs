@@ -70,6 +70,63 @@ function fixture(respond, startAt = 0) {
   };
 }
 
+function checkWebosDiscovery() {
+  const source = fs.readFileSync(path.join(__dirname, '../companion/webos/launcher.js'), 'utf8');
+  const pc = { address: '192.168.10.73', id: '1357d900-7df8-48cc-ba8c-9f409df63807', name: 'Lounge PC' };
+  const matchingUrl = 'http://' + pc.address + ':47831/tv?launcher=webos';
+  const elements = {};
+  const stored = new Map();
+  const session = new Map();
+  const document = new EventTarget();
+  const storage = records => ({
+    getItem: key => records.get(key), setItem: (key, value) => records.set(key, value),
+    removeItem: key => records.delete(key)
+  });
+  class Control extends EventTarget {
+    children = [];
+    value = '';
+    hidden = false;
+    set textContent(value) { this.label = value; this.children = []; }
+    get textContent() { return this.label; }
+    get firstElementChild() { return this.children[0]; }
+    appendChild(button) { this.children.push(button); }
+    focus() { document.activeElement = this; }
+    click() { this.dispatchEvent(new Event('click')); }
+  }
+  document.getElementById = id => elements[id] ??= new Control();
+  document.createElement = () => new Control();
+  const launch = (results, prefs = new Map(), sessionRecords = new Map()) => {
+    const window = new EventTarget();
+    window.location = {};
+    window.webOS = { service: { request(uri, request) {
+      assert.equal(uri, 'luna://local.cinevault.tv.discovery');
+      assert.equal(request.method, 'find');
+      request.onSuccess({ servers: results });
+    } } };
+    document.getElementById('connect').hidden = true;
+    vm.runInNewContext(source, {
+      window, document, URL, setTimeout, clearTimeout,
+      localStorage: storage(prefs), sessionStorage: storage(sessionRecords)
+    });
+    return window;
+  };
+
+  const first = launch([pc, { ...pc, address: 'https://example.com' }], stored, session);
+  assert.equal(first.location.href, undefined, 'Ask the user to choose before the first connection');
+  assert.equal(elements.pcs.children.length, 1);
+  assert.equal(document.activeElement, elements.pcs.firstElementChild);
+  assert.equal(elements.pcs.firstElementChild.textContent, pc.name);
+  elements.pcs.firstElementChild.click();
+  assert.equal(first.location.href, matchingUrl);
+  assert.equal(stored.get('cinevault-pc-id'), pc.id);
+  assert.equal(launch([pc], stored).location.href, matchingUrl);
+  const moved = launch([{ ...pc, address: '192.168.10.55' }], stored);
+  assert.equal(moved.location.href, 'http://192.168.10.55:47831/tv?launcher=webos');
+  assert.equal(launch([pc], stored, session).location.href, undefined, 'Going back must allow PC selection');
+  assert.equal(launch([]).location.href, undefined);
+  assert.match(elements.status.textContent, /No PCs found/);
+}
+
 (async () => {
   let online = true;
   const directTest = fixture(() => {
@@ -188,5 +245,6 @@ function fixture(respond, startAt = 0) {
   assert.match(busy.states.at(-1).message, /two devices/);
   assert.equal(busy.states.at(-1).retry, true);
   busy.close();
-  console.log('Companion playback recovery checks passed.');
+  checkWebosDiscovery();
+  console.log('Companion playback recovery and webOS discovery checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

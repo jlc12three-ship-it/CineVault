@@ -1,0 +1,6 @@
+{
+  "name": "local.cinevault.tv.discovery",
+  "version": "1.0.0",
+  "description": "Find CineVault PCs on the same network",
+  "main": "service.js"
+}

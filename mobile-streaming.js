@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, randomInt, randomUUID, createHmac } = require('node:crypto');
+const { listenForTvDiscovery, tvServerInfo } = require('./tv-discovery');
 const { createMobileTranscode, shiftSubtitle } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
 const { LibraryStateError } = require('./mobile-library-state');
@@ -130,7 +131,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     addresses = networkAddresses();
     refreshAddressesAt = Date.now() + 5000;
     const urls = addresses.map(address => `http://${address}:${active.port}/#${active.key}`);
-    return { running: true, urls, count: active.items.size, code: active.code };
+    return { running: true, urls, count: active.items.size, code: active.code,
+      tvDiscovery: Boolean(active.discoverySocket), serverName: active.discovery?.name };
   }
 
   function update(entries) {
@@ -250,6 +252,8 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       key, code: String(randomInt(10000000, 100000000)), items: new Map(), transcode,
       catalogueRevision: 0, catalogueEpoch: randomUUID()
     };
+    const discoveryId = await Promise.resolve().then(options.loadDiscoveryId).catch(() => null);
+    if (typeof discoveryId === 'string' && /^[a-f0-9-]{36}$/.test(discoveryId)) state.discovery = tvServerInfo(discoveryId);
     let codeAttempts = 0;
     let resetAttemptsAt = 0;
 
@@ -284,6 +288,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return;
       }
       const read = req.method === 'GET' || req.method === 'HEAD';
+      if (read && route === '/discovery' && state.discovery) {
+        return textAsset(JSON.stringify(state.discovery), 'application/json; charset=utf-8')(req, res);
+      }
       if (read && route === '/app-icon.png') {
         res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': icon.length })
           .end(req.method === 'HEAD' ? undefined : icon);
@@ -523,6 +530,10 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     });
     state.port = server.address().port;
     state.server = server;
+    if (state.discovery) {
+      state.discoverySocket = await listenForTvDiscovery(state.port, state.discovery);
+      state.discoverySocket?.once('close', () => { state.discoverySocket = null; });
+    }
     active = state;
     return update(openingEntries);
   }
@@ -533,9 +544,13 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const server = state?.server;
     active = undefined;
     if (server) {
+      const discoveryClosed = new Promise(resolve => {
+        if (state.discoverySocket) state.discoverySocket.close(resolve);
+        else resolve();
+      });
       const closed = new Promise(resolve => server.close(resolve));
       server.closeAllConnections();
-      await closed;
+      await Promise.all([closed, discoveryClosed]);
       await state.transcode.stop();
     }
     return status();

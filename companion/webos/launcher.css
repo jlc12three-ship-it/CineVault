@@ -15,3 +15,10 @@ button { padding: 10px 24px; border: 1px solid #ead09f; background: #ead09f; col
 input:focus, button:focus { outline: 3px solid #f6d795; outline-offset: 4px; }
 #status { min-height: 32px; margin: 9px 0; color: #ffd4b8; }
 @media (max-width: 600px) { main { padding: 22px; } h1 { font-size: 34px; } }
+
+[hidden] { display: none !important; }
+#pcs:not(:empty) { margin-top: 18px; }
+#pcs button { display: block; width: 100%; margin-bottom: 10px; text-align: left; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+#manual { border-color: #766755; background: #29252a; color: #f4efe6; }
+#open { margin-top: 14px; }

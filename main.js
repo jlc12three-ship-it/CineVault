@@ -388,9 +388,26 @@ function loadStreamingKey() {
   })().catch(error => { streamingKey = undefined; throw error; });
   return streamingKey;
 }
+let streamingDiscoveryId;
+function loadStreamingDiscoveryId() {
+  streamingDiscoveryId ??= (async () => {
+    const file = path.join(app.getPath('userData'), 'mobile-discovery-id');
+    const saved = await fs.readFile(file, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return '';
+    });
+    if (/^[a-f0-9-]{36}$/.test(saved)) return saved;
+    const id = randomUUID();
+    await fs.writeFile(file + '.next', id);
+    await fs.rename(file + '.next', file);
+    return id;
+  })().catch(error => { streamingDiscoveryId = undefined; throw error; });
+  return streamingDiscoveryId;
+}
 const mobileStreaming = createMobileStreaming(
   libraryFilmPath, __dirname, streamingFfmpeg,
-  { port: 47831, loadKey: loadStreamingKey, profiles: householdProfiles, search: searchCompanionLibrary }
+  { port: 47831, loadKey: loadStreamingKey, loadDiscoveryId: loadStreamingDiscoveryId,
+    profiles: householdProfiles, search: searchCompanionLibrary }
 );
 
 function verifyMobileSender(event) {

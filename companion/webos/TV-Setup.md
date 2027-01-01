@@ -1,20 +1,12 @@
 # CineVault on your TV
 
-Update CineVault on the PC that stores your films. In **Settings → Phone & TV streaming**, copy or note the **TV browser address** and the pairing code. Keep your PC and TV on the same home network.
-
-## Use your TV’s browser
-
-1. Open your TV’s browser and enter the TV address from CineVault. The address starts with `http://` and ends with `/tv`.
-2. Enter the pairing code shown on the PC.
-3. Save the page as a bookmark or add it to Home if your browser offers that option. Open the saved shortcut whenever you want CineVault.
-
-Use the remote’s arrows to move the focus ring, **OK** to select, and **Back** to close the current screen. In the player, use **Left** and **Right** on the timeline to jump 10 seconds. Audio, subtitles, and fullscreen are also available from the playback controls.
-
-Browser features vary by model. For playback on a TV with an incompatible browser, use the Android preview on a compatible Android TV or Google TV device, or connect your PC over HDMI.
+Update CineVault on the PC that stores your films. Keep CineVault open and connect both devices to the same home network. The first time a TV connects, enter the code from **Settings → Phone & TV streaming**.
 
 ## Android TV or Google TV preview
 
-Install `CineVault-Android-Preview.apk` on a device that allows app installation from files. Open CineVault, enter the PC address, and pair with the code from desktop Settings. The app remembers the PC address. Use **Change PC** if the address changes.
+1. Install `CineVault-Android-Preview.apk` on a device that supports installing apps from files.
+2. Open CineVault and select your PC when it appears. Enter the pairing code to open your library.
+3. Open the CineVault tile to reconnect next time. Use **Change PC** to select another server.
 
 ## LG webOS Developer Mode preview
 
@@ -27,6 +19,16 @@ The LG preview adds a CineVault tile to the LG Home screen during your Developer
    ares-install --device cinevault-tv CineVault-LG-TV-Preview.ipk
    ```
 
-3. Open **CineVault** from LG Home. Enter the PC address, choose **Open CineVault**, and pair with the code shown in desktop Settings. Later launches remember the PC address. Use **Change PC address** to edit it.
+3. Open **CineVault** from LG Home, select your PC and enter the pairing code. Later launches find your saved PC automatically. Use **Find PCs** to refresh the list.
 
 LG may remove Developer Mode apps when the session expires. See LG’s [Developer Mode session instructions](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app#extending-developer-mode-time).
+
+## TV browser
+
+Open **TV browser address and phone pairing** in CineVault Settings. Enter the TV address in your TV browser and pair with the code. Bookmark the page for later.
+
+Use your remote’s arrows to move the focus, **OK** to select, and **Back** to close the current screen. In the player, use **Left** and **Right** on the timeline to jump 10 seconds.
+
+## If the PC doesn’t appear
+
+Open CineVault on your PC and check that both devices use the same home network. Guest networks and access-point isolation can block discovery. Use **Find PCs** to try again. The app’s **Enter address** option and the TV browser address are available when discovery is blocked. A new IP address may require pairing again.

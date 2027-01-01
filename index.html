@@ -876,11 +876,7 @@ function mobileCatalogEntries(){
 function showMobileStreaming(status){
   const settings=$('mobileStreamingStatus');
   if(!settings)return;
-  const install=`<details><summary>TV app previews and other options</summary>
-    <p><strong>Android TV or Google TV</strong> · Install the Android preview APK on a device that supports installing apps from files. Open CineVault and enter the PC address.</p>
-    <p><strong>LG webOS</strong> · Install the CineVault LG TV preview with LG’s Developer Mode tools. The preview is available during your Developer Mode session.</p>
-    <p><a href="https://github.com/jlc12three-ship-it/CineVault/releases/latest" target="_blank" rel="noopener noreferrer">Get TV app previews and setup instructions</a></p>
-    <p class="muted">If your TV browser cannot play the stream, use a compatible Android TV or Google TV device, or connect the PC over HDMI.</p></details>`;
+  const install=`<p><a href="https://github.com/jlc12three-ship-it/CineVault/releases/latest" target="_blank" rel="noopener noreferrer">Get the Android TV, Google TV and LG webOS previews</a></p>`;
   if(status.urls.length){
     const addresses=status.urls.map((url,index)=>`<div class="streamingAddress">
       <strong>TV browser address</strong><code>${esc(new URL('/tv',url).href)}</code>
@@ -891,12 +887,12 @@ function showMobileStreaming(status){
       </details></div>`).join('');
     settings.innerHTML=`<ol class="streamingGuide">
       <li>Keep CineVault open on this PC and connect the TV to the same home network.</li>
-      <li>Open your TV’s web browser, enter the TV address below, and pair with <strong>${esc(status.code)}</strong>.</li>
-      <li>Save the page as a bookmark or use the browser’s Home shortcut option if your TV offers it.</li>
-    </ol><div class="streamingAddresses">${addresses}</div>
-    <p class="muted">${status.count} titles available.</p>${install}`;
+      <li>${status.tvDiscovery?`Open the CineVault TV app and choose <strong>${esc(status.serverName)}</strong>.`:'Open the CineVault TV app. The TV browser address below is available if the PC doesn’t appear.'}</li>
+      <li>Enter the pairing code <strong>${esc(status.code)}</strong> on the TV.</li>
+    </ol>${install}<details><summary>TV browser address and phone pairing</summary><div class="streamingAddresses">${addresses}</div></details>
+    <p class="muted">${status.count} titles available.</p>`;
   }else{
-    settings.innerHTML=`<p class="muted">${status.running?'Waiting for a Wi-Fi or Ethernet connection.':'Start streaming to see your TV address and phone pairing QR code.'}</p>${install}`;
+    settings.innerHTML=`<p class="muted">${status.running?'Waiting for a Wi-Fi or Ethernet connection.':'Start streaming to connect your TV or phone.'}</p>${install}`;
   }
   $('startMobileStreaming').textContent=status.running?'Refresh library':'Start streaming';
   $('stopMobileStreaming').hidden=!status.running;
