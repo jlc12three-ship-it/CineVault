@@ -8,9 +8,36 @@ if (versionParts.size() != 3 || versionParts.any { it < 0 || it > 999 }) {
     throw new GradleException('Expected a three-part CineVault version with each part below 1000')
 }
 
+// The public store bundle uses a separately managed upload key. Preview builds
+// never borrow it and continue to use Android's development signer.
+def storeSigningVariables = [
+    'CINEVAULT_ANDROID_KEYSTORE', 'CINEVAULT_ANDROID_STORE_PASSWORD',
+    'CINEVAULT_ANDROID_KEY_ALIAS', 'CINEVAULT_ANDROID_KEY_PASSWORD'
+]
+def storeSigning = storeSigningVariables.collectEntries { name -> [(name): System.getenv(name)] }
+def storeRequested = providers.gradleProperty('cinevaultStoreRelease').isPresent()
+if (storeRequested && storeSigningVariables.any { !storeSigning[it] }) {
+    throw new GradleException('Android store signing requires all four CINEVAULT_ANDROID signing variables.')
+}
+if (storeRequested && !rootProject.file(storeSigning['CINEVAULT_ANDROID_KEYSTORE']).isFile()) {
+    throw new GradleException('Android store signing requires a readable upload keystore.')
+}
+
 android {
     namespace 'local.cinevault.companion'
     compileSdk 35
+
+    if (storeRequested) {
+        signingConfigs {
+            store {
+                storeFile rootProject.file(storeSigning['CINEVAULT_ANDROID_KEYSTORE'])
+                storePassword storeSigning['CINEVAULT_ANDROID_STORE_PASSWORD']
+                keyAlias storeSigning['CINEVAULT_ANDROID_KEY_ALIAS']
+                keyPassword storeSigning['CINEVAULT_ANDROID_KEY_PASSWORD']
+            }
+        }
+        buildTypes.getByName('release').signingConfig = signingConfigs.getByName('store')
+    }
 
     defaultConfig {
         applicationId 'local.cinevault.companion'
