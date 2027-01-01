@@ -467,18 +467,18 @@ function visibleFilmArtwork(f){
   return showTitlesWithoutArtwork||Boolean(image(art(f))||image(filmArtwork(f,'backdrop_path')));
 }
 function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleMobileLibraryRefresh();scheduleIntel()}function setToken(){token=$('tmdbToken').value.trim();try{localStorage.setItem('cv35token',token)}catch{};status(token?'Credential saved locally.':'Credential cleared.')}function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}async function api(endpoint,params={}){if(!token)throw Error('Enter a TMDB API key or read access token in Settings first.');let url=new URL('https://api.themoviedb.org/3/'+endpoint);Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));let headers={Accept:'application/json'};if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);else headers.Authorization='Bearer '+token;for(let attempt=0;attempt<3;attempt++){let r=await fetch(url,{headers,signal:AbortSignal.timeout(20000)});if(r.status===429){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue}if(!r.ok)throw Error('TMDB returned HTTP '+r.status);return r.json()}throw Error('TMDB rate limit reached. Try again later.')}async function testToken(){setToken();try{await api('configuration');status('Connected to TMDB successfully.')}catch(e){status(e.message)}}function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
-const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,isMatchingExtra,manualLookup,tvEpisodeIdentity,findMatches}=window.CineVaultFilmMatching;
-async function lookup(film,retry=false,request=api){
+const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,isMatchingExtra,manualLookup,tvEpisodeIdentity,findMatches,runtimeTolerance,framePositions,matchingFrames}=window.CineVaultFilmMatching;
+async function lookup(film,retry=false,request=api,readReferenceFrames){
   return findMatches(film,{
     api:request,
     readEvidence:f=>{
       const cached=f.localEvidence;
-      if(cached?.runtime||!retry&&f.evidenceRetryAfter>Date.now())return cached||{};
+      if(cached?.runtime&&(!window.desktop?.probeFilm||cached.tagProbe)||!retry&&f.evidenceRetryAfter>Date.now())return cached||{};
       return localEvidence(f);
     },
-    readTitleCard:deepEvidence,
+    readTitleCard:deepEvidence,readReferenceFrames,
     isStopped:()=>stop,
-    onVisualError:error=>status('Title card scan unavailable: '+error.message)
+    onVisualError:error=>status('Frame scan unavailable: '+error.message)
   });
 }
 function fullMovieMatch(id,request=api){
@@ -509,6 +509,7 @@ async function scanMeta(retry=false,eligible=()=>true){
   refreshMatchProgress();
   try{
     await api('configuration');
+    const readReferenceFrames=window.desktop?.probeReferenceFrame?createReferenceMatcher():undefined;
     for(const film of films){
       if(stop)break;
       if(!eligible(film)||md(film).id){
@@ -526,7 +527,7 @@ async function scanMeta(retry=false,eligible=()=>true){
       }
       let ranked,movie;
       try{
-        const results=await lookup(film,retry,request);
+        const results=await lookup(film,retry,request,readReferenceFrames);
         if(stop)break;
         if(md(film).id){matchProgress.done=++done;continue;}
         ranked=rankMatches(film,results);
@@ -562,15 +563,18 @@ async function approve(index,id){
   const film=films[index];
   if(!film)return false;
   try{
-    storeFilmMatch(film,await fullMovieMatch(id));
+    storeFilmMatch(film,await fullMovieMatch(id),true);
     render();
     return true;
   }catch(error){status(error.message);notify(error.message);return false;}
 }
 
-function storeFilmMatch(film,movie){
+function storeFilmMatch(film,movie,confirmed=false){
   const previous=meta[film.path];
-  meta[film.path]=compact({...movie});
+  meta[film.path]=compact({...movie,
+    confirmed_match:confirmed||undefined,
+    reference_match_signature:film.referenceMatchIds?.includes(movie.id)?film.fileSignature:undefined});
+  delete film.referenceMatchIds;
   try{saveMeta();}
   catch(error){
     if(previous)meta[film.path]=previous;
@@ -589,34 +593,32 @@ function reviewRuntime(f){
     if(page==='Match review'&&!$('search').value)render();
   });
 }
-function reviewCandidate(f,{r,filename,tagged,weak,visual,identified,near,typoVerified,year,typoYear,conflicts}){
+const matchingTitleLabels={exact:'Title match',cleaned:'Cleaned filename matches',series:'Series number matches',
+  possible:'Possible filename title',reordered:'Title words in a different order',spelling:'Similar title spelling'};
+function reviewCandidate(f,{r,titleTier,tagged,visual,frames,identified,matchingYear,delta,closeRuntime,conflicts}){
   const {id,title,release_date,poster_path,runtime}=r;
   const evidence=f.localEvidence||{};
   const reasons=[];
   if(identified)reasons.push('Movie ID matches the filename');
-  if(filename)reasons.push('Title match');
-  if(weak&&!filename)reasons.push('Possible filename title');
-  if(near)reasons.push(typoVerified?'Possible spelling error, year and runtime agree':'Similar title spelling');
+  if(titleTier)reasons.push(matchingTitleLabels[titleTier]);
   if(tagged)reasons.push('Embedded title matches');
   if(visual)reasons.push('Title card match');
-  const expectedYear=year||typoYear;
-  if(expectedYear&&release_date?.startsWith(expectedYear))reasons.push('Release year matches');
-  if(evidence.runtime&&runtime){
-    const difference=Math.abs(Math.round(evidence.runtime)-Math.round(runtime));
-    reasons.push(difference?difference+' min runtime difference':'Same runtime');
-  }
+  if(frames)reasons.push('Three frames match a local copy');
+  if(matchingYear)reasons.push('Release year matches');
+  if(delta!==null)reasons.push(delta<.05?'Same runtime':delta.toFixed(1)+' min runtime difference');
   const taggedTitle=norm(evidence.title);
   const actor=r.credits?.cast?.slice(0,15).find(person=>norm(person.name).length>=7&&taggedTitle.includes(norm(person.name)));
   if(actor)reasons.push('Embedded cast name: '+actor.name);
-  return {id,title,release_date,poster_path,runtime,reasons:[...reasons,...conflicts],conflicts};
+  return {id,title,release_date,poster_path,runtime,closeRuntime,reasons:[...reasons,...conflicts],conflicts};
 }
 let reviewApproving=false,reviewFilter='all';
 function reviewGroup(f,candidates){
   if(householdFilmDetails[f.path]?.reviewSkipped)return 'skipped';
   if(!candidates.length)return 'empty';
   const strong=candidate=>!candidate.conflicts?.length&&Boolean(candidate.reasons?.some(reason=>
-    reason==='Movie ID matches the filename'||['Title match','Title card match','Embedded title matches'].includes(reason)&&
-    candidate.reasons.some(signal=>['Release year matches','Same runtime'].includes(signal))));
+    reason==='Movie ID matches the filename'||reason==='Three frames match a local copy'||
+    [...Object.values(matchingTitleLabels),'Title card match','Embedded title matches'].includes(reason)&&
+    (candidate.closeRuntime||candidate.reasons.some(signal=>['Release year matches','Same runtime'].includes(signal)))));
   return strong(candidates[0])&&!candidates.slice(1).some(strong)?'strong':'uncertain';
 }
 function changeReviewFilter(filter){
@@ -1687,7 +1689,7 @@ async function changeFilmArtwork(i){
   }catch(error){if(active())grid.textContent=error.message;}
 }
 
-async function hydrate(){if(running)return;running=true;stop=false;try{for(let f of films){if(stop)break;if(md(f).id&&(!md(f).enriched||!('feature_backdrop' in md(f))||!('runtime' in md(f))||!('production_countries' in md(f))||!('release_dates' in md(f))||!Array.isArray(md(f).search_aliases))){let r=await api('movie/'+md(f).id,{append_to_response:'release_dates,images,credits,keywords,alternative_titles',include_image_language:'en,null'});meta[f.path]=compact(r);saveMeta();status('Updated '+f.title)}}}catch(e){status(e.message)}finally{running=false;render()}}
+async function hydrate(){if(running)return;running=true;stop=false;try{for(let f of films){if(stop)break;if(md(f).id&&(!md(f).enriched||!('feature_backdrop' in md(f))||!('runtime' in md(f))||!('production_countries' in md(f))||!('release_dates' in md(f))||!Array.isArray(md(f).search_aliases))){let r=await api('movie/'+md(f).id,{append_to_response:'release_dates,images,credits,keywords,alternative_titles',include_image_language:'en,null'});meta[f.path]=compact({...md(f),...r});saveMeta();status('Updated '+f.title)}}}catch(e){status(e.message)}finally{running=false;render()}}
 let restoringLibrary=false;
 async function exportLibrary(){
   try{
@@ -2609,7 +2611,7 @@ function preferredBackdrop(images){
   const score=item=>(item.iso_639_1?0:4)+((item.vote_average||5)*Math.min(item.vote_count||0,15)+50)/(Math.min(item.vote_count||0,15)+10)+Math.min(item.width,3840)/1920;
   return candidates.sort((a,b)=>score(b)-score(a))[0]?.file_path||null;
 }
-function compact(r){r.feature_backdrop=preferredBackdrop(r.images?.backdrops);r.logo_path=(r.images?.logos||[]).filter(x=>x.iso_639_1==='en'||!x.iso_639_1).sort((a,b)=>(b.vote_average||0)-(a.vote_average||0))[0]?.file_path||null;r.search_data=[...(r.credits?.cast||[]).slice(0,15).map(x=>x.name),...(r.credits?.crew||[]).filter(x=>x.job==='Director').map(x=>x.name),...(r.keywords?.keywords||[]).map(x=>x.name)].join(' ');r.search_aliases=metadataTitleAliases(r);r.enriched=true;return Object.fromEntries(["id","imdb_id","title","release_date","poster_path","backdrop_path","feature_backdrop","overview","vote_average","vote_count","runtime","genres","original_language","production_countries","origin_country","adult","release_dates","logo_path","search_data","enriched","keywords","credits","tagline","original_title","search_aliases","alternative_titles"].map(k=>[k,r[k]]))}
+function compact(r){r.feature_backdrop=preferredBackdrop(r.images?.backdrops);r.logo_path=(r.images?.logos||[]).filter(x=>x.iso_639_1==='en'||!x.iso_639_1).sort((a,b)=>(b.vote_average||0)-(a.vote_average||0))[0]?.file_path||null;r.search_data=[...(r.credits?.cast||[]).slice(0,15).map(x=>x.name),...(r.credits?.crew||[]).filter(x=>x.job==='Director').map(x=>x.name),...(r.keywords?.keywords||[]).map(x=>x.name)].join(' ');r.search_aliases=metadataTitleAliases(r);r.enriched=true;return Object.fromEntries(["id","imdb_id","title","release_date","poster_path","backdrop_path","feature_backdrop","overview","vote_average","vote_count","runtime","genres","original_language","production_countries","origin_country","adult","release_dates","logo_path","search_data","enriched","keywords","credits","tagline","original_title","search_aliases","alternative_titles","confirmed_match","reference_match_signature"].map(k=>[k,r[k]]))}
 
 // Local evidence: bounded reads, never upload video bytes.
 const evidenceCache=new Map();
@@ -2622,6 +2624,55 @@ async function watchTrailer(i){try{let m=md(films[i]);if(!m.id)throw Error('Matc
 let ocrWorkerPromise;
 async function getOCR(){if(!ocrWorkerPromise)ocrWorkerPromise=(async()=>{if(!window.Tesseract)await new Promise((resolve,reject)=>{let script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';let timer=setTimeout(()=>reject(Error('OCR download timed out')),30000);script.onload=()=>{clearTimeout(timer);resolve()};script.onerror=()=>{clearTimeout(timer);reject(Error('OCR unavailable'))};document.head.append(script)});return Tesseract.createWorker('eng')})().catch(error=>{ocrWorkerPromise=null;throw error});return ocrWorkerPromise}
 function videoEvent(v,event,action,ms=7000){return new Promise((resolve,reject)=>{let timer;const finish=(err)=>{clearTimeout(timer);v.removeEventListener(event,ok);v.removeEventListener('error',bad);err?reject(err):resolve()};const ok=()=>finish(),bad=()=>finish(Error('Video unavailable'));v.addEventListener(event,ok,{once:true});v.addEventListener('error',bad,{once:true});timer=setTimeout(()=>finish(Error('Video timed out')),ms);action()})}
+function createReferenceMatcher(){
+  const references=new Map();
+  for(const film of films){
+    const movie=md(film),runtime=film.localEvidence?.runtime;
+    if(!movie.id||!film.fileSignature||!runtime||runtime*60<=framePositions.at(-1)||film.libraryKind==='misc')continue;
+    const [match]=rankMatches(film,[movie]);
+    if(!movie.confirmed_match&&!match.identified&&!(match.filename&&match.year&&match.yearOK))continue;
+    if(match.conflicts.length||!match.closeRuntime)continue;
+    const copies=references.get(movie.id)||[];
+    copies.push({film,runtime});
+    references.set(movie.id,copies);
+  }
+  return async(film,candidates)=>{
+    const runtime=film.localEvidence?.runtime;
+    if(!runtime||runtime*60<=framePositions.at(-1))return [];
+    const comparisons=candidates.flatMap(movie=>{
+      const copy=references.get(movie.id)?.find(reference=>reference.film.path!==film.path&&
+        Math.abs(reference.runtime-runtime)<=runtimeTolerance);
+      return copy?[{id:movie.id,reference:copy.film}]:[];
+    });
+    if(!comparisons.length||comparisons.length>3)return [];
+    status('Comparing frames with local copies: '+film.title);
+    const source=await localMatchFrames(film).catch(()=>null);
+    if(!source?.every(Boolean))return [];
+    const matched=[];
+    for(const {id,reference} of comparisons){
+      if(stop)break;
+      if(matchingFrames(source,await localMatchFrames(reference).catch(()=>null)))matched.push(id);
+    }
+    return matched;
+  };
+}
+
+async function localMatchFrames(film){
+  if(stop)return null;
+  const key=film.fileSignature?'match-frames-1:'+film.path+'|'+film.fileSignature:null;
+  const cached=key&&await dbGet(key).catch(()=>null);
+  if(Array.isArray(cached))return cached;
+  const frames=[];
+  for(const seconds of framePositions){
+    if(stop)return null;
+    const frame=await window.desktop.probeReferenceFrame(film.path,seconds);
+    frames.push(frame);
+    if(!frame)break;
+  }
+  if(key&&!stop)await dbPut(key,frames).catch(()=>{});
+  return frames;
+}
+
 async function desktopTitleEvidence(f){
   const key=f.fileSignature?'desktop-ocr:'+f.path+'|'+f.fileSignature:null;
   if(key){

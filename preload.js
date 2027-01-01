@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('desktop', {
   driveAvailable: directory => ipcRenderer.invoke('drive-available', directory),
   scan: (directory, cached) => ipcRenderer.invoke('scan', directory, cached),
   validateDriveMoves: moves => ipcRenderer.invoke('validate-drive-moves', moves),
+  probeReferenceFrame: (file, seconds) => ipcRenderer.invoke('probe-reference-frame', file, seconds),
   probeTitleFrame: (file, seconds) => ipcRenderer.invoke('probe-title-frame', file, seconds),
   posterThumbnail: file => ipcRenderer.invoke('poster-thumbnail', file),
   probeFilm: file => ipcRenderer.invoke('probe-film', file),

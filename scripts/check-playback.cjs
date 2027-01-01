@@ -90,6 +90,34 @@ const { hasReachedMovieCredits } = require('../playback-progress');
         assert.equal(result.status, 0, log);
         assert.doesNotMatch(log, /ignoring unknown key|unknown option|Unknown profile|Lua error|Error loading script/i);
       }
+      // Verify CineVault's actual metadata and frame readers with the shipped Windows decoder.
+      const ffmpeg = path.resolve(path.dirname(process.argv[2]), '..', 'ffmpeg', 'ffmpeg.exe');
+      if (fs.existsSync(ffmpeg)) {
+        const tagged = path.join(temporary, 'tagged.mkv');
+        const encode = spawnSync(ffmpeg, [
+          '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=duration=2:size=96x64:rate=1',
+          '-metadata', 'title=CineVault: Film evidence', '-metadata', 'DATE_RELEASED=2014-01-01',
+          '-c:v', 'ffv1', '-an', tagged
+        ], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+        assert.equal(encode.status, 0, encode.error || encode.stderr);
+        const evidenceSource = main.slice(main.indexOf('let filmEvidenceScript;'), main.indexOf("ipcMain.handle('probe-title-frame'"));
+        const handlers = {};
+        const { execFile } = require('node:child_process');
+        const { promisify } = require('node:util');
+        const { readFilmFrame } = vm.runInNewContext(evidenceSource + '\n({ readFilmFrame })', {
+          fs: fs.promises, path, __dirname: path.resolve('.'), runtime: path.resolve(path.dirname(process.argv[2]), '..'),
+          execFileAsync: promisify(execFile), app: { getPath: () => temporary },
+          ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
+          libraryFilmPath: async file => file
+        });
+        const evidence = await handlers['probe-film']({}, tagged);
+        assert.equal(evidence.title, 'CineVault: Film evidence');
+        assert.equal(evidence.tagYear, '2014');
+        assert.equal(evidence.tagProbe, true);
+        assert.equal(evidence.runtime, 2 / 60);
+        const frame = await readFilmFrame(tagged, 1, 192);
+        assert.ok(frame?.[0] === 0xff && frame?.[1] === 0xd8, 'The decoder should return a JPEG frame at the requested position');
+      }
     } finally {
       fs.rmSync(temporary, { recursive: true, force: true });
     }

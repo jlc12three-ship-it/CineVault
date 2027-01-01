@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.101",
+  "version": "0.24.102",
   "main": "main.js",
   "scripts": {
     "build:tv": "node scripts/build-tv.cjs",
@@ -48,6 +48,7 @@
       "search-index-worker.js",
       "title-search.js",
       "film-matching.js",
+      "film-evidence.lua",
       "scene-search.js",
       "dialogue-search-ui.js",
       "build/logo.svg",

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {
-  parseTitle, rankMatches, confident, bindingIssues, isMatchingExtra, parseReference, manualLookup, findMatches, tvEpisodeIdentity
+  parseTitle, rankMatches, confident, bindingIssues, framePositions, frameSignature, matchingFrames, runtimeTolerance, isMatchingExtra, parseReference, manualLookup, findMatches, tvEpisodeIdentity
 } = require('../film-matching.js');
 
 const alien = { id: 348, title: 'Alien', release_date: '1979-05-25', runtime: 117 };
@@ -12,6 +12,8 @@ const otherAlien = { id: 9000, title: 'Alien', release_date: '2015-07-18', runti
 const potterFirst = { id: 671, title: "Harry Potter and the Philosopher's Stone", release_date: '2001-11-16', runtime: 152 };
 const potterSecond = { id: 672, title: 'Harry Potter and the Chamber of Secrets', release_date: '2002-11-13', runtime: 161 };
 const jurassic = { id: 329, title: 'Jurassic Park', release_date: '1993-06-11', runtime: 127 };
+const hercules = { id: 1, title: 'Hercules', release_date: '2014-07-23', runtime: 98 };
+const animatedHercules = { id: 2, title: 'Hercules', release_date: '1997-06-13', runtime: 93 };
 const file = (title, localEvidence = {}) => ({ title, path: '/films/' + title, localEvidence });
 const match = (film, candidates) => confident(film, rankMatches(film, candidates));
 const page = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -87,6 +89,84 @@ async function run() {
   assert.equal(match(typo, [jurassic, { ...jurassic, id: 11111, title: 'Jurrasik Park' }]), null);
   assert.equal(match(typo, [jurassic, { ...jurassic, id: 11111, runtime: undefined }]), null);
   assert.equal(match(typo, [jurassic, { ...jurassic, id: 11111, runtime: 145 }]).id, jurassic.id);
+  const runtimeFilm = file('Hercules', { runtime: 97 });
+  assert.equal(match(runtimeFilm, [animatedHercules, hercules]).id, hercules.id);
+  assert.equal(match(file('Hercules', { runtime: 96 }), [hercules, animatedHercules]).id, hercules.id);
+  assert.equal(match(file('Hercules', { runtime: 100 }), [hercules, animatedHercules]).id, hercules.id);
+  assert.equal(match(file('Hercules', { runtime: 100.05 }), [hercules, animatedHercules]), null);
+  const sameLengthHercules = { ...animatedHercules, runtime: 96 };
+  assert.equal(match(runtimeFilm, [hercules, sameLengthHercules]), null);
+  assert.equal(match(runtimeFilm, [hercules, { ...animatedHercules, runtime: undefined }]), null);
+  assert.equal(match(file('Hercules', { runtime: 102, title: 'Hercules', tagYear: '2014' }), [hercules, animatedHercules]).id, hercules.id);
+  assert.equal(match(file('Hercules', { runtime: 102 }), [hercules]), null);
+  assert.equal(match(file('Hercuels', { runtime: 97, ocr: ['Hercules'] }), [hercules]).id, hercules.id);
+  assert.equal(match(file('Hercuels', { runtime: 100.05, ocr: ['Hercules'] }), [hercules]), null);
+  assert.equal(match(file('Park Jurassic (1993)', { runtime: 126 }), [jurassic]).id, jurassic.id);
+  assert.equal(match(file('Park Jurassic', { runtime: 126 }), [jurassic]), null);
+  assert.equal(match(file('Park Jurassic 2 (1993)', { runtime: 126 }), [jurassic]), null);
+  assert.equal(match(file('Jurassic.Park.1993.WEB-DL.DDP5.1-release.mkv', { runtime: 128 }), [jurassic]).id, jurassic.id);
+  assert.equal(rankMatches(file('Park Jurassic (1993)', { runtime: 126 }), [jurassic])[0].titleTier, 'reordered');
+  assert.equal(rankMatches(file('Jurassic.Park.1080p.mkv', { runtime: 126 }), [jurassic])[0].titleTier, 'cleaned');
+  assert.equal(rankMatches(typo, [jurassic])[0].titleTier, 'spelling');
+
+  // Three distinct scenes, the same scenes with small decode differences, and a clip of repeated shots.
+  const signature = (kind, drift = 0) => {
+    const bitmap = Buffer.alloc(24 * 24 * 4, 255);
+    for (let index = 0; index < 24 * 24; index++) {
+      const x = index % 24, y = Math.floor(index / 24);
+      const stripes = [x, y, x + y][kind];
+      const value = (Math.floor(stripes / 3) % 2 ? 160 : 70) + drift + index % 7;
+      bitmap.fill(value, index * 4, index * 4 + 3);
+    }
+    return frameSignature(bitmap);
+  };
+  const scenes = framePositions.map((_, index) => signature(index));
+  const reencoded = framePositions.map((_, index) => signature(index, 9));
+  assert.equal(matchingFrames(scenes, reencoded), true);
+  assert.equal(matchingFrames(scenes, [reencoded[0], reencoded[2], reencoded[1]]), false);
+  assert.equal(matchingFrames([scenes[0], scenes[0], scenes[0]], [scenes[0], scenes[0], scenes[0]]), false);
+  assert.equal(frameSignature(Buffer.alloc(24 * 24 * 4)), null);
+  assert.equal(matchingFrames(scenes, [null, reencoded[1], reencoded[2]]), false);
+
+  let visualChecks = 0;
+  const movieApi = async route => route === 'search/movie' ? { results: [hercules, sameLengthHercules] }
+    : route === 'movie/1' ? hercules : sameLengthHercules;
+  const visualFallback = file('Hercules', { runtime: 97 });
+  const visualResults = await findMatches(visualFallback, {
+    api: movieApi, readEvidence: async film => film.localEvidence,
+    readTitleCard: async () => ['Hercules'],
+    readReferenceFrames: async (_, candidates) => {
+      visualChecks++;
+      assert.equal(candidates.length, 2);
+      return [hercules.id];
+    }
+  });
+  assert.equal(visualChecks, 1);
+  assert.equal(match(visualFallback, visualResults).id, hercules.id);
+  visualFallback.referenceMatchIds.push(sameLengthHercules.id);
+  assert.equal(match(visualFallback, visualResults), null);
+  const explicitConflict = { ...file('Hercules (2014)', { runtime: 97 }), referenceMatchIds: [sameLengthHercules.id] };
+  assert.equal(match(explicitConflict, [sameLengthHercules]), null);
+
+  const knownCopy = { ...file('Hercules (2014)', { runtime: 98 }), fileSignature: 'known' };
+  const readFrames = [], frameCache = new Map();
+  const createMatcher = vm.runInNewContext(
+    page.slice(page.indexOf('function createReferenceMatcher()'), page.indexOf('async function desktopTitleEvidence(')) +
+      '\ncreateReferenceMatcher',
+    { films: [knownCopy], md: () => hercules, rankMatches, runtimeTolerance, framePositions, matchingFrames,
+      stop: false, status() {}, dbGet: async key => frameCache.get(key), dbPut: async (key, value) => frameCache.set(key, value),
+      window: { desktop: { probeReferenceFrame: async (path, position) => {
+        readFrames.push(path);
+        return (path === knownCopy.path ? scenes : reencoded)[framePositions.indexOf(position)];
+      } } } }
+  );
+  const matchWithLocal = createMatcher();
+  assert.equal((await matchWithLocal(runtimeFilm, [animatedHercules])).length, 0);
+  assert.equal(readFrames.length, 0);
+  assert.deepEqual([...(await matchWithLocal(runtimeFilm, [hercules, animatedHercules]))], [hercules.id]);
+  assert.equal(readFrames.length, 6);
+  assert.deepEqual([...(await matchWithLocal(runtimeFilm, [hercules]))], [hercules.id]);
+  assert.equal(readFrames.length, 9, 'The known copy should use cached frames on the second comparison');
   assert.equal(isMatchingExtra(file('Jurassic Park - Trailer [1080p].mkv')), true);
   assert.equal(isMatchingExtra(file('Jurassic Park [Sample].mkv')), true);
   assert.equal(isMatchingExtra({ ...file('Cast interview'), path: '/films/Jurassic Park/Extras/Cast interview.mkv', libraryRoot: '/films' }), true);

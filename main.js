@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const net = require('node:net');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
+const { framePositions, frameSignature } = require('./film-matching');
 const { hasReachedMovieCredits } = require('./playback-progress');
 const { fingerprintPattern, fingerprintStamp, mediaFingerprint } = require('./media-fingerprint');
 
@@ -554,18 +555,42 @@ async function readMovieEvidence(file) {
   }
 }
 
+let filmEvidenceScript;
+function localFilmEvidenceScript() {
+  filmEvidenceScript ??= (async () => {
+    const script = await fs.readFile(path.join(__dirname, 'film-evidence.lua'));
+    const directory = path.join(app.getPath('userData'), 'playback-scripts');
+    await fs.mkdir(directory, { recursive: true });
+    const target = path.join(directory, 'film-evidence.lua');
+    await fs.writeFile(target, script);
+    return target;
+  })().catch(error => {
+    filmEvidenceScript = null;
+    throw error;
+  });
+  return filmEvidenceScript;
+}
+
 async function probeFilmEvidence(file) {
   const evidence = /\.(mp4|m4v|mov)$/i.test(file) ? await readMovieEvidence(file).catch(() => null) || {} : {};
-  if (evidence.runtime) return evidence;
+  if (evidence.runtime) return { ...evidence, tagProbe: true };
   try {
+    const script = await localFilmEvidenceScript();
     const { stdout, stderr } = await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
       '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio',
-      '--vo=null', '--untimed', '--frames=1',
+      '--vo=null', '--untimed', '--frames=1', '--script=' + script,
       '--term-playing-msg=CINEVAULT_DURATION=${=duration}',
       '--', file
     ], { timeout: 7000, maxBuffer: 128 * 1024, windowsHide: true });
-    const duration = Number((stdout + '\n' + stderr).match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
-    return Number.isFinite(duration) && duration > 0 ? { ...evidence, runtime: duration / 60 } : evidence;
+    const output = stdout + '\n' + stderr;
+    const duration = Number(output.match(/CINEVAULT_DURATION=(\d+(?:\.\d+)?)/)?.[1]);
+    const rawTags = output.match(/CINEVAULT_TAGS=(.+)/)?.[1];
+    const tags = rawTags ? JSON.parse(rawTags) : {};
+    const year = tags.date?.match(/^(?:18|19|20)\d{2}(?=\D|$)/)?.[0];
+    if (Number.isFinite(duration) && duration > 0) evidence.runtime = duration / 60;
+    if (typeof tags.title === 'string' && tags.title.trim()) evidence.title ||= tags.title.trim();
+    if (year) evidence.tagYear ||= year;
+    return { ...evidence, tagProbe: Boolean(rawTags) };
   } catch (error) {
     if (!Object.keys(evidence).length) throw error;
     return evidence;
@@ -574,22 +599,35 @@ async function probeFilmEvidence(file) {
 
 ipcMain.handle('probe-film', async (_event, requestedPath) => probeFilmEvidence(await libraryFilmPath(requestedPath)));
 
-ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
-  if (![12, 30, 60, 100].includes(seconds)) throw Error('Invalid title-card position.');
-  const file = await libraryFilmPath(requestedPath);
-  const output = await fs.mkdtemp(path.join(app.getPath('temp'), 'cinevault-title-'));
+async function readFilmFrame(file, seconds, width) {
+  const output = await fs.mkdtemp(path.join(app.getPath('temp'), 'cinevault-frame-'));
   try {
     await execFileAsync(path.join(runtime, 'mpv', 'mpv.com'), [
       '--no-config', '--load-scripts=no', '--no-resume-playback', '--no-audio', '--sid=no',
       '--vo=image', '--vo-image-format=jpg', '--vo-image-outdir=' + output,
-      '--vf=lavfi=[scale=960:-2]', '--start=' + seconds, '--frames=1', '--untimed', '--', file
+      '--vf=lavfi=[scale=' + width + ':-2]', '--hr-seek=yes', '--start=' + seconds, '--frames=1', '--untimed', '--', file
     ], { timeout: 9000, maxBuffer: 128 * 1024, windowsHide: true });
     const frame = (await fs.readdir(output)).find(name => /^\d+\.jpg$/.test(name));
-    if (!frame) return null;
-    return 'data:image/jpeg;base64,' + (await fs.readFile(path.join(output, frame))).toString('base64');
+    return frame ? await fs.readFile(path.join(output, frame)) : null;
   } finally {
     await fs.rm(output, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+ipcMain.handle('probe-title-frame', async (_event, requestedPath, seconds) => {
+  if (![12, 30, 60, 100].includes(seconds)) throw Error('Invalid title-card position.');
+  const frame = await readFilmFrame(await libraryFilmPath(requestedPath), seconds, 960);
+  return frame ? 'data:image/jpeg;base64,' + frame.toString('base64') : null;
+});
+
+ipcMain.handle('probe-reference-frame', async (event, requestedPath, seconds) => {
+  verifyMobileSender(event);
+  if (!framePositions.includes(seconds)) throw Error('Invalid reference frame position.');
+  const frame = await readFilmFrame(await libraryFilmPath(requestedPath), seconds, 192);
+  if (!frame) return null;
+  const image = nativeImage.createFromBuffer(frame);
+  if (image.isEmpty()) return null;
+  return frameSignature(image.resize({ width: 24, height: 24, quality: 'best' }).toBitmap());
 });
 
 const playbackSessions = new Map();
