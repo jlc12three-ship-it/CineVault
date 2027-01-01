@@ -467,13 +467,13 @@ function visibleFilmArtwork(f){
   return showTitlesWithoutArtwork||Boolean(image(art(f))||image(filmArtwork(f,'backdrop_path')));
 }
 function art(f){return filmArtwork(f,'poster_path')}function image(path,size='w342'){return /^\/[A-Za-z0-9_.-]+$/.test(path||'')?imageBase+size+path:''}function saveMeta(){invalidateSearchIndex();try{localStorage.setItem('cv35meta',JSON.stringify(meta))}catch(e){throw Error('Metadata storage is full or unavailable')}scheduleMobileLibraryRefresh();scheduleIntel()}function setToken(){token=$('tmdbToken').value.trim();try{localStorage.setItem('cv35token',token)}catch{};status(token?'Credential saved locally.':'Credential cleared.')}function status(t){scanStatus=t;let el=$('metaStatus');if(el)el.textContent=window.desktop&&$('matchProgress')&&t?' · '+t:t}async function api(endpoint,params={}){if(!token)throw Error('Enter a TMDB API key or read access token in Settings first.');let url=new URL('https://api.themoviedb.org/3/'+endpoint);Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));let headers={Accept:'application/json'};if(/^[a-f0-9]{32}$/i.test(token))url.searchParams.set('api_key',token);else headers.Authorization='Bearer '+token;for(let attempt=0;attempt<3;attempt++){let r=await fetch(url,{headers,signal:AbortSignal.timeout(20000)});if(r.status===429){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue}if(!r.ok)throw Error('TMDB returned HTTP '+r.status);return r.json()}throw Error('TMDB rate limit reached. Try again later.')}async function testToken(){setToken();try{await api('configuration');status('Connected to TMDB successfully.')}catch(e){status(e.message)}}function saveQueue(){try{localStorage.setItem('cv35queue',JSON.stringify(queue))}catch{}}
-const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,manualLookup,tvEpisodeIdentity,findMatches}=window.CineVaultFilmMatching;
-async function lookup(film,retry=false){
+const {parseTitle,titleKey:norm,rankMatches,confident,bindingIssues,isMatchingExtra,manualLookup,tvEpisodeIdentity,findMatches}=window.CineVaultFilmMatching;
+async function lookup(film,retry=false,request=api){
   return findMatches(film,{
-    api,
+    api:request,
     readEvidence:f=>{
       const cached=f.localEvidence;
-      if(cached?.runtime||!retry&&(cached?.title||f.evidenceRetryAfter>Date.now()))return cached||{};
+      if(cached?.runtime||!retry&&f.evidenceRetryAfter>Date.now())return cached||{};
       return localEvidence(f);
     },
     readTitleCard:deepEvidence,
@@ -481,8 +481,8 @@ async function lookup(film,retry=false){
     onVisualError:error=>status('Title card scan unavailable: '+error.message)
   });
 }
-function fullMovieMatch(id){
-  return api('movie/'+id,{
+function fullMovieMatch(id,request=api){
+  return request('movie/'+id,{
     append_to_response:'release_dates,images,credits,keywords,alternative_titles',
     include_image_language:'en,null'
   }).then(movie=>{
@@ -490,31 +490,59 @@ function fullMovieMatch(id){
     return movie;
   });
 }
+function retryQueue(){return scanMeta(true);}
 async function scanMeta(retry=false,eligible=()=>true){
   if(running||window.desktop&&desktopScanActive)return;
   running=true;
   stop=false;
-  let matched=0,review=0,done=0;
+  let matched=0,review=0,done=0,extras=0,failed=0,consecutiveFailures=0;
+  const requests=new Map();
+  function request(route,params){
+    const key=JSON.stringify([route,params]);
+    if(requests.has(key))return requests.get(key);
+    if(requests.size>=256)requests.delete(requests.keys().next().value);
+    const result=api(route,params).catch(error=>{if(requests.get(key)===result)requests.delete(key);throw error;});
+    requests.set(key,result);
+    return result;
+  }
   matchProgress={done,total:films.length};
   refreshMatchProgress();
   try{
     await api('configuration');
     for(const film of films){
       if(stop)break;
-      if(!eligible(film)||film.libraryKind==='misc'||tvEpisode(film)||md(film).id||(!retry&&queue[film.path])){
+      if(!eligible(film)||md(film).id){
         matchProgress.done=++done;
         continue;
       }
-      const results=await lookup(film,retry);
-      if(stop)break;
-      if(md(film).id){
+      if(film.libraryKind==='misc'||tvEpisode(film)||isMatchingExtra(film)){
+        if(Object.hasOwn(queue,film.path)){delete queue[film.path];extras++;}
         matchProgress.done=++done;
         continue;
       }
-      const ranked=rankMatches(film,results),best=confident(film,ranked);
-      if(best){
-        const movie=await fullMovieMatch(best.id);
+      if(householdFilmDetails[film.path]?.reviewSkipped||!retry&&queue[film.path]){
+        matchProgress.done=++done;
+        continue;
+      }
+      let ranked,movie;
+      try{
+        const results=await lookup(film,retry,request);
         if(stop)break;
+        if(md(film).id){matchProgress.done=++done;continue;}
+        ranked=rankMatches(film,results);
+        const best=confident(film,ranked);
+        if(best)movie=await fullMovieMatch(best.id,request);
+        consecutiveFailures=0;
+      }catch(error){
+        if(stop)break;
+        failed++;
+        matchProgress.done=++done;
+        if(++consecutiveFailures>=3||/\b(?:401|403|429)\b|rate limit/i.test(error.message))throw error;
+        refreshMatchProgress();
+        continue;
+      }
+      if(stop)break;
+      if(movie){
         if(!md(film).id){storeFilmMatch(film,movie);matched++;}
       }else{
         queue[film.path]=ranked.slice(0,5).map(candidate=>reviewCandidate(film,candidate));
@@ -524,11 +552,11 @@ async function scanMeta(retry=false,eligible=()=>true){
       matchProgress.done=++done;
       refreshMatchProgress();
       status(`${done}/${films.length} checked · ${matched} new matches · ${review} queued`);
-      await new Promise(resolve=>setTimeout(resolve,40));
+      if(done%12===0)await new Promise(resolve=>setTimeout(resolve,0));
     }
-    status(`${stop?'Stopped':'Finished'} · ${matched} new matches · ${Object.keys(queue).length} awaiting review`);
+    status(`${stop?'Stopped':'Finished'} · ${matched} new matches · ${Object.keys(queue).length} awaiting review${failed?' · '+failed+' lookup failures':''}`);
   }catch(error){status(error.message);}
-  finally{running=false;render();}
+  finally{if(extras)saveQueue();running=false;render();}
 }
 async function approve(index,id){
   const film=films[index];
@@ -542,7 +570,7 @@ async function approve(index,id){
 
 function storeFilmMatch(film,movie){
   const previous=meta[film.path];
-  meta[film.path]=compact(movie);
+  meta[film.path]=compact({...movie});
   try{saveMeta();}
   catch(error){
     if(previous)meta[film.path]=previous;
@@ -561,17 +589,18 @@ function reviewRuntime(f){
     if(page==='Match review'&&!$('search').value)render();
   });
 }
-function reviewCandidate(f,{r,filename,tagged,weak,visual,identified,conflicts}){
+function reviewCandidate(f,{r,filename,tagged,weak,visual,identified,near,typoVerified,year,typoYear,conflicts}){
   const {id,title,release_date,poster_path,runtime}=r;
   const evidence=f.localEvidence||{};
   const reasons=[];
   if(identified)reasons.push('Movie ID matches the filename');
   if(filename)reasons.push('Title match');
   if(weak&&!filename)reasons.push('Possible filename title');
+  if(near)reasons.push(typoVerified?'Possible spelling error, year and runtime agree':'Similar title spelling');
   if(tagged)reasons.push('Embedded title matches');
   if(visual)reasons.push('Title card match');
-  const year=parseTitle(f.title).year||evidence.tagYear;
-  if(year&&release_date?.startsWith(year))reasons.push('Release year matches');
+  const expectedYear=year||typoYear;
+  if(expectedYear&&release_date?.startsWith(expectedYear))reasons.push('Release year matches');
   if(evidence.runtime&&runtime){
     const difference=Math.abs(Math.round(evidence.runtime)-Math.round(runtime));
     reasons.push(difference?difference+' min runtime difference':'Same runtime');

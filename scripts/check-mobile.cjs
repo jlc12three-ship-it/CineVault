@@ -174,6 +174,26 @@ async function check() {
         ...(codecs ? { 'X-CineVault-Codecs': codecs } : {}) }
     });
     assert.deepEqual(await (await prepare(direct)).json(), { mode: 'direct' });
+    const cache = path.join(directory, 'cinevault-transcodes');
+    const abandoned = path.join(cache, 'stream-abc123');
+    const live = path.join(cache, 'stream-def456');
+    await Promise.all([fs.mkdir(abandoned, { recursive: true }), fs.mkdir(live, { recursive: true })]);
+    for (const [folder, pid] of [[abandoned, 2147483647], [live, process.pid]]) {
+      const marker = path.join(folder, 'owner.json');
+      await fs.writeFile(marker, JSON.stringify({ pid }));
+      const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+      await fs.utimes(marker, old, old);
+    }
+    mock.method(os, 'tmpdir', () => directory);
+    const storage = mock.method(fs, 'statfs', async () => ({ bsize: 4096, bavail: 8000 }));
+    try {
+      assert.equal((await prepare(convert)).status, 507, 'Low disk space must block conversion');
+      assert.deepEqual(await (await prepare(direct)).json(), { mode: 'direct' });
+      await assert.rejects(fs.access(abandoned), { code: 'ENOENT' });
+      await fs.access(live);
+    } finally {
+      storage.mock.restore();
+    }
     const clip = await fetch(origin + '/stream/' + direct.id, { headers: { ...headers, Range: 'bytes=0-1' } });
     assert.equal(clip.status, 206);
     assert.equal((await clip.arrayBuffer()).byteLength, 2);

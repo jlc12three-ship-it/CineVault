@@ -2,6 +2,12 @@ plugins {
     id 'com.android.application' version '8.7.3'
 }
 
+def cineVaultPackage = new groovy.json.JsonSlurper().parse(rootProject.file('../../package.json'))
+def versionParts = cineVaultPackage.version.tokenize('.').collect { it.toInteger() }
+if (versionParts.size() != 3 || versionParts.any { it < 0 || it > 999 }) {
+    throw new GradleException('Expected a three-part CineVault version with each part below 1000')
+}
+
 android {
     namespace 'local.cinevault.companion'
     compileSdk 35
@@ -10,7 +16,7 @@ android {
         applicationId 'local.cinevault.companion'
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode versionParts[0] * 1000000 + versionParts[1] * 1000 + versionParts[2]
+        versionName cineVaultPackage.version
     }
 }

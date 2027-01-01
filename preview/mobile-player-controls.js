@@ -186,6 +186,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   function responseError(response) {
     if (response.status === 401) return 'Pair this device with CineVault again, then retry.';
     if (response.status === 503) return 'Your PC is preparing streams for two devices. Retry when one finishes.';
+    if (response.status === 507) return 'Your PC needs more free space to convert this video. Free up space and retry.';
     if (response.status === 404) return 'This video is unavailable. Check that its drive is connected, then retry.';
     return 'Your PC could not open this video. Retry or use compatibility mode.';
   }

@@ -18,6 +18,36 @@ const sidecarFormats = new Map([['.srt', 'srt'], ['.vtt', 'webvtt'], ['.ass', 'a
 const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
 const subtitleBytes = 4 * 1024 * 1024;
 const segmentSeconds = 2;
+const minimumStreamSpace = 512 * 1024 * 1024;
+const abandonedStreamAge = 24 * 60 * 60 * 1000;
+
+async function hasStreamSpace(directory) {
+  const stat = await fs.statfs(directory).catch(() => null);
+  return !stat || stat.bavail * stat.bsize >= minimumStreamSpace;
+}
+
+async function prepareStreamCache() {
+  const directory = path.join(os.tmpdir(), 'cinevault-transcodes');
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  if (!(await fs.lstat(directory)).isDirectory()) throw Error('Invalid CineVault stream cache.');
+  const entries = await fs.readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^stream-[a-z0-9]{6}$/i.test(entry.name)) continue;
+    const folder = path.join(directory, entry.name);
+    const marker = path.join(folder, 'owner.json');
+    try {
+      const info = await fs.lstat(marker);
+      if (!info.isFile() || info.size > 128 || Date.now() - info.mtimeMs < abandonedStreamAge) continue;
+      const { pid } = JSON.parse(await fs.readFile(marker, 'utf8'));
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff) continue;
+      try { process.kill(pid, 0); }
+      catch (error) {
+        if (error.code === 'ESRCH') await fs.rm(folder, { recursive: true, force: true });
+      }
+    } catch { /* Only remove old, explicitly marked CineVault sessions from stopped processes. */ }
+  }
+  return directory;
+}
 
 function trackLanguage(value = '') {
   if (!/^(?!und$|unk$)[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/i.test(value)) return '';
@@ -229,6 +259,7 @@ function createMobileTranscode(executable, resolveFile) {
   const subtitleCache = new Map();
   const sidecarDirectories = new Map();
   const controller = new AbortController();
+  let streamCache;
 
   async function inputInfo(file) {
     const stat = await fs.stat(file);
@@ -339,9 +370,11 @@ function createMobileTranscode(executable, resolveFile) {
 
   async function clear(job) {
     clearTimeout(job.idle);
-    job.child.kill();
+    clearInterval(job.storageTimer);
+    if (!job.finished) job.child.kill();
     await job.done;
-    await fs.rm(job.directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+    await (job.removing ??= fs.rm(job.directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })
+      .catch(error => { job.removing = undefined; throw error; }));
   }
 
   function touch(job, waiting = false) {
@@ -384,7 +417,13 @@ function createMobileTranscode(executable, resolveFile) {
       (selectedAudio ? selectedAudio.compatible : Boolean(info));
     return serialize(async () => {
       if (controller.signal.aborted || signal?.aborted) return null;
-      if (streams.size >= 2) return { busy: true };
+      if ([...streams.values()].filter(job => !job.storageFailure).length >= 2) return { busy: true };
+      const cache = await (streamCache ??= prepareStreamCache().catch(error => {
+        streamCache = undefined;
+        throw error;
+      }));
+      if (!await hasStreamSpace(cache)) return { storageFailure: true };
+      if (controller.signal.aborted || signal?.aborted) return null;
       let offset = startAt;
       let convertVideo = lowBandwidth || preference === 'compatibility' || !(info?.compatibleVideo || compatible4kAvc);
       if (startAt && !convertVideo) {
@@ -395,7 +434,17 @@ function createMobileTranscode(executable, resolveFile) {
         else offset = keyframe;
       }
       const mode = convertVideo ? 'transcode' : copyAudio ? 'remux' : 'audio';
-      const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cinevault-mobile-'));
+      const directory = await fs.mkdtemp(path.join(cache, 'stream-'));
+      try {
+        await fs.writeFile(path.join(directory, 'owner.json'), JSON.stringify({ pid: process.pid }), { mode: 0o600 });
+      } catch (error) {
+        await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
+      if (controller.signal.aborted || signal?.aborted) {
+        await fs.rm(directory, { recursive: true, force: true });
+        return null;
+      }
       const videoOptions = convertVideo ? videoConversion(info, lowBandwidth, television) : ['-c:v', 'copy'];
       // Trim audio and video together on an accurate seek. Stream-copied audio would retain the prior GOP's preroll.
       const audioOptions = copyAudio && !(startAt && convertVideo) ? ['-c:a', 'copy']
@@ -416,11 +465,26 @@ function createMobileTranscode(executable, resolveFile) {
             : 'The PC could not start the mobile stream.';
         });
         child.once('close', code => {
+          job.finished = true;
+          clearInterval(job.storageTimer);
           if (code !== 0) job.error ||= 'The PC could not convert this video for playback.';
           resolve();
         });
       });
       streams.set(job.token, job);
+      let checkingStorage = false;
+      job.storageTimer = setInterval(async () => {
+        if (checkingStorage) return;
+        checkingStorage = true;
+        try {
+          if (await hasStreamSpace(cache) || job.finished || streams.get(job.token) !== job) return;
+          job.storageFailure = true;
+          job.error = 'The PC ran low on free space while converting this video. Free up space and retry.';
+          await clear(job).catch(() => {});
+          if (streams.get(job.token) === job) touch(job, true);
+        } finally { checkingStorage = false; }
+      }, 3000);
+      job.storageTimer.unref();
       touch(job, true);
       return { token: job.token, mode, duration: info?.duration ?? null, offset: Math.round(offset * 1000) / 1000,
         ...(lowBandwidth ? { quality: 'low-bandwidth' } : {}) };
@@ -431,7 +495,7 @@ function createMobileTranscode(executable, resolveFile) {
     const job = streams.get(token);
     if (!job) return null;
     touch(job);
-    if (job.error) return { error: job.error };
+    if (job.error) return { error: job.error, status: job.storageFailure ? 507 : 422 };
     const file = path.join(job.directory, name);
     try {
       if (checkOnly) {

@@ -403,6 +403,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           return;
         }
         if (playback?.busy) return res.writeHead(503).end();
+        if (playback?.storageFailure) return res.writeHead(507).end();
         if (!playback) return res.writeHead(400).end();
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(playback));
         return;
@@ -462,7 +463,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         const [, token, name] = hls;
         const asset = await transcode.asset(token, name === 'status' ? 'index.m3u8' : name, name === 'status');
         if (!asset) return res.writeHead(404).end();
-        if (asset.error) return res.writeHead(422, { 'Content-Type': 'text/plain; charset=utf-8' }).end(asset.error);
+        if (asset.error) return res.writeHead(asset.status || 422, { 'Content-Type': 'text/plain; charset=utf-8' }).end(asset.error);
         if (name === 'status') return res.writeHead(asset.pending ? 202 : 204).end();
         if (asset.pending) return res.writeHead(404).end();
         res.writeHead(200, {

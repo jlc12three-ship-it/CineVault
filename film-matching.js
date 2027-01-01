@@ -12,6 +12,28 @@
   const unique = values => [...new Set(values.filter(Boolean))];
   const trim = text => text.replace(/^[\s–—-]+|[\s–—-]+$/g, '');
   const romans = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+  const numberedSeries = {
+    harrypotter: [
+      [2001, 'Harry Potter and the Philosopher\'s Stone', 'Harry Potter and the Sorcerer\'s Stone'],
+      [2002, 'Harry Potter and the Chamber of Secrets'],
+      [2004, 'Harry Potter and the Prisoner of Azkaban'],
+      [2005, 'Harry Potter and the Goblet of Fire'],
+      [2007, 'Harry Potter and the Order of the Phoenix'],
+      [2009, 'Harry Potter and the Half-Blood Prince'],
+      [2010, 'Harry Potter and the Deathly Hallows: Part 1'],
+      [2011, 'Harry Potter and the Deathly Hallows: Part 2']
+    ],
+    lordoftherings: [
+      [2001, 'The Lord of the Rings: The Fellowship of the Ring'],
+      [2002, 'The Lord of the Rings: The Two Towers'],
+      [2003, 'The Lord of the Rings: The Return of the King']
+    ],
+    hobbit: [
+      [2012, 'The Hobbit: An Unexpected Journey'],
+      [2013, 'The Hobbit: The Desolation of Smaug'],
+      [2014, 'The Hobbit: The Battle of the Five Armies']
+    ]
+  };
   const referenceKey = ({ provider, id }) => `${provider}:${id}`;
 
   function explicitReference(input) {
@@ -37,6 +59,41 @@
     const withoutArticle = value => titleKey(String(value || '').replace(/^(?:the|a|an)\s+/i, ''));
     const shortKey = withoutArticle(first);
     return shortKey.length >= 5 && shortKey === withoutArticle(second);
+  }
+
+  function installmentFor(title) {
+    const match = /^(.+?)\s+(?:(?:part|chapter)\s+)?(0?[1-9]|i|ii|iii|iv|v|vi|vii|viii)$/i.exec(title);
+    if (!match) return null;
+    const [, name, number] = match;
+    const key = titleKey(name.replace(/^the\s+/i, ''));
+    const index = Number(number) || (number.toLowerCase() === 'i' ? 1 : romans[number.toLowerCase()]);
+    const entry = Object.hasOwn(numberedSeries, key) && numberedSeries[key][index - 1];
+    return entry ? { year: String(entry[0]), titles: entry.slice(1) } : null;
+  }
+
+  function nearTitle(first, second) {
+    const left = titleKey(first), right = titleKey(second);
+    const length = Math.max(left.length, right.length);
+    const limit = Math.min(left.length, right.length) >= 11 ? 2 : 1;
+    if (Math.min(left.length, right.length) < 6 || length > 150 || left === right ||
+        Math.abs(left.length - right.length) > limit || !/^[a-z0-9]+$/.test(left) ||
+        !/^[a-z0-9]+$/.test(right) || left.replace(/[^0-9]/g, '') !== right.replace(/[^0-9]/g, '')) return false;
+    let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+    let beforePrevious;
+    for (let row = 1; row <= left.length; row++) {
+      const current = [row];
+      for (let col = 1; col <= right.length; col++) {
+        let distance = Math.min(previous[col] + 1, current[col - 1] + 1,
+          previous[col - 1] + Number(left[row - 1] !== right[col - 1]));
+        if (row > 1 && col > 1 && left[row - 1] === right[col - 2] && left[row - 2] === right[col - 1]) {
+          distance = Math.min(distance, beforePrevious[col - 2] + 1);
+        }
+        current.push(distance);
+      }
+      beforePrevious = previous;
+      previous = current;
+    }
+    return previous.at(-1) <= limit;
   }
 
   function parseTitle(value) {
@@ -88,14 +145,30 @@
       return ' ';
     })));
     const query = base || title || (references.size ? '' : raw);
+    const installment = installmentFor(query) || installmentFor(strippedYear);
     const knownAlias = year === '1971' && compatibleTitle(query, 'Charlie and the Chocolate Factory')
       ? 'Willy Wonka & the Chocolate Factory' : '';
-    const primary = unique([query, title, ...parts, knownAlias]);
+    const primary = unique([...(installment?.titles || []), query, title, ...parts, knownAlias]);
     const numbered = query.match(/^(.+?)\s+(?:part\s+)?(?:\d{1,2}|[ivx]{1,4})\s*[:–—-]\s*(\S.+)$/i);
     const first = query.match(/^(.{5,}?)\s+(?:part\s+)?1$/i);
     const numberedAliases = unique([numbered && numbered[1] + ': ' + numbered[2], first && first[1]]);
     const weak = unique([strippedYear, ...numberedAliases]).filter(alias => !primary.includes(alias));
-    return { query, year, possibleYear: yearGuess, edition: unique(editions).join(', '), aliases: [...primary, ...weak], primary, weak, numberedAliases, references: [...references.values()] };
+    return { query, year, possibleYear: yearGuess, datedTitle: strippedYear, installment,
+      edition: unique(editions).join(', '), aliases: [...primary, ...weak], primary, weak, numberedAliases, references: [...references.values()] };
+  }
+
+  function isMatchingExtra(film) {
+    const parsed = parseTitle(film.title);
+    if (parsed.references.length) return false;
+    const directory = String(film.path || '').replace(/\\/g, '/').split('/').slice(0, -1);
+    const root = String(film.libraryRoot || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const folders = root ? directory.slice(root.split('/').length) : directory.slice(-1);
+    const marker = /^(?:samples?|trailers?|teasers?|featurettes?|extras?|bonus(?: features)?|deleted scenes|behind the scenes)$/i;
+    if (folders.some(folder => marker.test(clean(folder)))) return true;
+    if (!parsed.year && /^(?:sample|preview|trailer|teaser)(?:\s*\d+)?$/i.test(parsed.query)) return true;
+    const raw = clean(String(film.title || '').replace(extension, ''));
+    return /\[(?:sample|trailer|teaser|featurette)\]/i.test(raw) ||
+      /\s+[–—-]\s+(?:sample|trailer|teaser|featurette|deleted scenes|behind the scenes)$/i.test(parsed.query);
   }
 
   function usefulTitle(value) {
@@ -138,37 +211,49 @@
     const movieIds = { tmdb: movie.id, imdb: String(movie.imdb_id || '').toLowerCase() };
     const identified = parsed.references.length > 0 && parsed.references.every(({ provider, id }) => movieIds[provider] === id);
     const actualYear = /^\d{4}/.exec(movie.release_date || '')?.[0] || '';
-    const year = parsed.year || tagYear;
+    const aliasYear = parsed.installment?.year || tag.installment?.year;
+    const year = parsed.year || tagYear || aliasYear;
     const yearOK = !year || year === actualYear;
     const delta = Number.isFinite(evidence.runtime) && evidence.runtime > 0 && Number.isFinite(movie.runtime) && movie.runtime > 0
       ? Math.abs(evidence.runtime - movie.runtime) : null;
+    const typoYear = year || parsed.possibleYear;
+    const near = !parsed.references.length && hasFilename && !filename && !weak &&
+      names.some(name => nearTitle(parsed.datedTitle || parsed.query, name));
+    const nearTag = !parsed.references.length && hasTag && !tagged &&
+      names.some(name => nearTitle(tag.datedTitle || tag.query, name));
+    const typoVerified = Boolean(typoYear && typoYear === actualYear && delta !== null && delta <= 2);
+    const supportedFilename = filename || weak || near && typoVerified;
+    const supportedTag = tagged || nearTag && typoVerified;
     const conflicts = [];
     if (conflictingReferences) conflicts.push('Filename contains conflicting movie IDs');
     else if (parsed.references.some(({ provider, id }) => movieIds[provider] && movieIds[provider] !== id)) conflicts.push('Movie ID disagrees with the filename');
     if (parsed.year && tagYear && parsed.year !== tagYear) conflicts.push('Filename and embedded release years disagree');
+    if (aliasYear && (parsed.year || tagYear || parsed.possibleYear) && aliasYear !== (parsed.year || tagYear || parsed.possibleYear)) {
+      conflicts.push('Series number and release year disagree');
+    }
     if (year && actualYear && year !== actualYear) conflicts.push('Release year disagrees');
     if (identified && weak && !filename && parsed.possibleYear && actualYear && parsed.possibleYear !== actualYear) {
       conflicts.push('Possible filename year disagrees');
     }
-    if (hasFilename && hasTag && !titlesAgree && !(tagged && (filename || weak))) {
+    if (hasFilename && hasTag && !titlesAgree && !(supportedTag && supportedFilename)) {
       conflicts.push('Filename and embedded titles disagree');
     }
-    if (hasFilename && !filename && !weak && (tagged || visual || identified)) conflicts.push('Filename title disagrees with this candidate');
-    if (hasTag && !tagged && (filename || weak || visual || identified) && !conflicts.includes('Filename and embedded titles disagree')) {
+    if (hasFilename && !supportedFilename && (tagged || visual || identified)) conflicts.push('Filename title disagrees with this candidate');
+    if (hasTag && !supportedTag && (filename || weak || visual || identified) && !conflicts.includes('Filename and embedded titles disagree')) {
       conflicts.push('Embedded title disagrees with this candidate');
     }
     if (delta !== null && delta > 18) conflicts.push('Runtime differs by more than 18 min');
-    return { filename, weak, tagged, visual, identified, year, actualYear, yearOK, delta, conflicts };
+    return { filename, weak, tagged, visual, identified, near, nearTag, typoYear, typoVerified, year, actualYear, yearOK, delta, conflicts };
   }
 
   function rankMatches(film, results, local = evidenceFor(film)) {
     const anime = /[\\/](?:anime|animation)[\\/]/i.test(film.path || '');
     return results.map(r => {
       const signals = matchingSignals(r, local);
-      const { filename, weak, tagged, visual, identified, year, actualYear, delta, conflicts } = signals;
+      const { filename, weak, tagged, visual, identified, near, typoYear, year, actualYear, delta, conflicts } = signals;
       const animation = (r.genre_ids || []).includes(16) || (r.genres || []).some(genre => genre.id === 16);
-      const score = (identified ? 140 : 0) + (filename ? 100 : weak ? 40 : 0) + (tagged ? 85 : 0) + (visual ? 65 : 0)
-        + (year && year === actualYear ? 35 : 0)
+      const score = (identified ? 140 : 0) + (filename ? 100 : weak ? 40 : near ? 45 : 0) + (tagged ? 85 : 0) + (visual ? 65 : 0)
+        + ((year || near && typoYear) === actualYear && actualYear ? 35 : 0)
         + (delta === null ? 0 : delta <= 3 ? 35 : delta <= 8 ? 15 : 0)
         + (anime && animation ? 10 : 0)
         + Math.min(15, Math.log10(1 + (r.vote_count || 0)) * 4) - conflicts.length * 55;
@@ -203,16 +288,21 @@
     if (close.length === 1 && contenders.every(other => other === close[0] || other.delta !== null && other.delta >= close[0].delta + 8)) return close[0].r;
     const primary = reliable.filter(candidate => candidate.filename);
     if (primary.length === 1 && contenders.every(other => other === primary[0] || other.weak && !other.tagged && !other.visual)) return primary[0].r;
+    const corrected = ranked.filter(candidate => candidate.near && candidate.typoVerified && !candidate.conflicts.length);
+    if (corrected.length === 1 && ranked.every(other => other === corrected[0] ||
+        !(other.filename || other.weak || other.tagged || other.visual || other.near) ||
+        other.actualYear && other.actualYear !== corrected[0].actualYear ||
+        other.delta !== null && other.delta >= corrected[0].delta + 8)) return corrected[0].r;
     return null;
   }
 
   function bindingIssues(film, movie) {
     if (!movie?.id) return [];
     const local = evidenceFor(film);
-    const { filename, weak, tagged, conflicts } = matchingSignals(movie, local);
+    const { filename, weak, tagged, near, nearTag, typoVerified, conflicts } = matchingSignals(movie, local);
     const issues = [...conflicts];
-    if (local.hasFilename && !filename && !weak && !issues.some(issue => issue.includes('Filename'))) issues.push('Saved title differs from the filename');
-    if (local.hasTag && !tagged && !issues.some(issue => /embedded title/i.test(issue))) issues.push('Saved title differs from the embedded title');
+    if (local.hasFilename && !(filename || weak || near && typoVerified) && !issues.some(issue => issue.includes('Filename'))) issues.push('Saved title differs from the filename');
+    if (local.hasTag && !(tagged || nearTag && typoVerified) && !issues.some(issue => /embedded title/i.test(issue))) issues.push('Saved title differs from the embedded title');
     return issues;
   }
 
@@ -345,6 +435,7 @@
     const collected = new Map(), searched = new Set(), enriched = new Set();
     const candidates = () => [...collected.values()];
     const ranked = () => rankMatches(film, candidates(), local);
+    const lookupYear = parsed.year || tagYear || parsed.installment?.year;
 
     async function details(r) {
       if (isStopped() || enriched.has(r.id)) return;
@@ -368,7 +459,8 @@
     }
     async function enrich() {
       const ranking = ranked();
-      const likely = ranking.filter(candidate => candidate.identified || candidate.filename || candidate.weak || candidate.tagged || candidate.visual);
+      const likely = ranking.filter(candidate => candidate.identified || candidate.filename || candidate.weak ||
+        candidate.tagged || candidate.visual || candidate.near && (!candidate.actualYear || candidate.typoYear === candidate.actualYear));
       // Search already provides the primary title and year. Fetch details for plausible matches,
       // or sample close results when alternate titles may provide the first useful signal.
       const shortlist = likely.length ? likely.slice(0, 6) : ranking.slice(0, 3);
@@ -403,8 +495,17 @@
       if (confident(film, ranked(), local)) return candidates();
     }
 
-    if (hasFilename) for (const query of parsed.primary.slice(0, 3)) await search(query, parsed.year);
-    if (hasTag) await search(tag.query, tagYear);
+    if (hasFilename) for (const query of parsed.primary.slice(0, 3)) {
+      await search(query, lookupYear);
+      if (parsed.installment && candidates().some(movie => {
+        const signals = matchingSignals(movie, local);
+        return signals.filename && signals.yearOK && !signals.conflicts.length;
+      })) break;
+    }
+    if (hasTag && !candidates().some(movie => {
+      const signals = matchingSignals(movie, local);
+      return signals.filename && signals.tagged && signals.yearOK && !signals.conflicts.length;
+    })) await search(tag.installment?.titles[0] || tag.query, tagYear || tag.installment?.year);
     if (hasFilename && parsed.year && !candidates().some(movie => {
       const { filename, yearOK } = matchingSignals(movie, local);
       return filename && yearOK;
@@ -415,6 +516,19 @@
       for (const query of parsed.weak.slice(0, 2)) await search(query, parsed.possibleYear);
     }
     await enrich();
+    if (!isStopped() && hasFilename && !parsed.references.length && !parsed.installment &&
+        (lookupYear || parsed.possibleYear) && local.evidence.runtime > 0 && !confident(film, ranked(), local)) {
+      // A metadata search can return nothing when a word is misspelled. These
+      // searches only discover candidates. They never relax the match rules.
+      const words = (parsed.datedTitle || parsed.query).split(/\s+/);
+      if (words.length >= 2 && words.length <= 8) {
+        const fragments = unique(words.map((_, index) => words.filter((_, part) => part !== index).join(' ')))
+          .filter(fragment => fragment.split(/\s+/).some(word => titleKey(word).length >= 4))
+          .slice(0, 3);
+        for (const fragment of fragments) await search(fragment, lookupYear || parsed.possibleYear);
+        if (fragments.length) await enrich();
+      }
+    }
     if (!isStopped() && !confident(film, ranked(), local)) {
       let texts = film.localEvidence.ocr;
       if (!Array.isArray(texts)) {
@@ -431,7 +545,8 @@
     return candidates();
   }
 
-  const matching = { parseTitle, titleKey, compatibleTitle, rankMatches, confident, bindingIssues, parseReference, manualLookup, tvEpisodeIdentity, findMatches };
+  const matching = { parseTitle, titleKey, compatibleTitle, rankMatches, confident, bindingIssues, isMatchingExtra,
+    parseReference, manualLookup, tvEpisodeIdentity, findMatches };
   if (typeof module === 'object' && module.exports) module.exports = matching;
   if (typeof window === 'object') window.CineVaultFilmMatching = matching;
 })();

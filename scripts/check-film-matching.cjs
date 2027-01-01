@@ -1,13 +1,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {
-  parseTitle, rankMatches, confident, bindingIssues, parseReference, manualLookup, findMatches, tvEpisodeIdentity
+  parseTitle, rankMatches, confident, bindingIssues, isMatchingExtra, parseReference, manualLookup, findMatches, tvEpisodeIdentity
 } = require('../film-matching.js');
 
 const alien = { id: 348, title: 'Alien', release_date: '1979-05-25', runtime: 117 };
 const aliens = { id: 679, title: 'Aliens', release_date: '1986-07-18', runtime: 137 };
 const otherAlien = { id: 9000, title: 'Alien', release_date: '2015-07-18', runtime: 111 };
+const potterFirst = { id: 671, title: "Harry Potter and the Philosopher's Stone", release_date: '2001-11-16', runtime: 152 };
+const potterSecond = { id: 672, title: 'Harry Potter and the Chamber of Secrets', release_date: '2002-11-13', runtime: 161 };
+const jurassic = { id: 329, title: 'Jurassic Park', release_date: '1993-06-11', runtime: 127 };
 const file = (title, localEvidence = {}) => ({ title, path: '/films/' + title, localEvidence });
 const match = (film, candidates) => confident(film, rankMatches(film, candidates));
 const page = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -62,6 +66,33 @@ async function run() {
   assert.ok(bindingIssues(file('Alien (1979)', { runtime: 117 }), aliens).includes('Release year disagrees'));
   assert.ok(bindingIssues(file('Alien (1979)', { runtime: 117 }), aliens).includes('Runtime differs by more than 18 min'));
   assert.ok(bindingIssues(file('Alien {tmdb-9000}'), alien).includes('Movie ID disagrees with the filename'));
+  assert.equal(match(file('Harry.Potter.1.1080p.mkv'), [potterSecond, potterFirst]).id, potterFirst.id);
+  assert.equal(match(file('Harry Potter Part II (2002)', { runtime: 161 }), [potterFirst, potterSecond]).id, potterSecond.id);
+  assert.equal(match(file('Harry Potter 1 2001', { title: 'Harry Potter 01', runtime: 151 }), [
+    { ...potterFirst, title: "Harry Potter and the Sorcerer's Stone" }
+  ]).id, potterFirst.id);
+  assert.equal(match(file('Harry Potter 1 (2002)'), [potterFirst, potterSecond]), null);
+  assert.equal(match(file('Harry Potter 1'), [potterSecond]), null);
+  assert.deepEqual(bindingIssues(file('Harry Potter 1', { runtime: 152 }), potterFirst), []);
+
+  const typo = file('Jurrasic Park (1993)', { runtime: 126.7 });
+  assert.equal(match(typo, [jurassic]).id, jurassic.id);
+  assert.equal(match(file('Jurrasic.Park.1993.1080p.mkv', { title: 'Jurassic Park', runtime: 127 }), [jurassic]).id, jurassic.id);
+  assert.deepEqual(bindingIssues(typo, jurassic), []);
+  assert.equal(match(file('Jurrasic Park', { runtime: 127 }), [jurassic]), null);
+  assert.equal(match(file('Jurrasic Park (1994)', { runtime: 127 }), [jurassic]), null);
+  assert.equal(match(file('Jurrasic Park (1993)', { runtime: 132 }), [jurassic]), null);
+  assert.equal(match(file('Jurrasic Park (1993)', { runtime: 127, title: 'The Lost World' }), [jurassic]), null);
+  assert.equal(match(file('Jurrasic Park 2 (1993)', { runtime: 127 }), [jurassic]), null);
+  assert.equal(match(typo, [jurassic, { ...jurassic, id: 11111, title: 'Jurrasik Park' }]), null);
+  assert.equal(match(typo, [jurassic, { ...jurassic, id: 11111, runtime: undefined }]), null);
+  assert.equal(match(typo, [jurassic, { ...jurassic, id: 11111, runtime: 145 }]).id, jurassic.id);
+  assert.equal(isMatchingExtra(file('Jurassic Park - Trailer [1080p].mkv')), true);
+  assert.equal(isMatchingExtra(file('Jurassic Park [Sample].mkv')), true);
+  assert.equal(isMatchingExtra({ ...file('Cast interview'), path: '/films/Jurassic Park/Extras/Cast interview.mkv', libraryRoot: '/films' }), true);
+  assert.equal(isMatchingExtra(file('Trailer (2021).mkv')), false);
+  assert.equal(isMatchingExtra(file('Sample [tmdb-329].mkv')), false);
+  assert.equal(isMatchingExtra(file('Short Film (1993)', { runtime: 5 })), false);
   assert.match(page, /if\(md\(f\)\.id\)|md\(film\)\.id/);
   assert.match(page, /Check saved matches/);
   assert.match(page, /Use match/);
@@ -108,6 +139,68 @@ async function run() {
   assert.deepEqual(metadataRequests.splice(0), ['find/tt0078748', 'movie/348']);
   assert.equal(match(resolved, await find(resolved)).id, alien.id);
   assert.deepEqual(metadataRequests, ['search/movie', 'movie/348']);
+  const aliasCalls = [];
+  const aliasFilm = file('Harry Potter 1', { runtime: 152 });
+  const aliasResults = await findMatches(aliasFilm, {
+    api: async (route, params) => {
+      aliasCalls.push([route, params]);
+      return route === 'search/movie' ? { results: [{ ...potterFirst, runtime: undefined }, potterSecond] } : potterFirst;
+    },
+    readEvidence: async film => film.localEvidence,
+    readTitleCard: () => assert.fail('Verified series alias should not launch frame recognition')
+  });
+  assert.equal(match(aliasFilm, aliasResults).id, potterFirst.id);
+  assert.equal(aliasCalls[0][1].query, potterFirst.title);
+  assert.equal(aliasCalls[0][1].year, '2001');
+  assert.equal(aliasCalls.length, 2);
+  const fallbackCalls = [];
+  const fallbackResults = await findMatches(typo, {
+    api: async (route, params) => {
+      fallbackCalls.push([route, params]);
+      if (route === 'movie/329') return jurassic;
+      return { results: params.query === 'Park' && params.year === '1993' ? [{ ...jurassic, runtime: undefined }] : [] };
+    },
+    readEvidence: async film => film.localEvidence,
+    readTitleCard: () => assert.fail('Verified spelling correction should not launch frame recognition')
+  });
+  assert.equal(match(typo, fallbackResults).id, jurassic.id);
+  assert.ok(fallbackCalls.some(([route, params]) => route === 'search/movie' && params.query === 'Park'));
+
+  const alreadyMatched = file('Already matched');
+  const skipped = file('Skipped by viewer');
+  const trailer = file('Jurassic Park - Trailer');
+  const unavailable = file('Unavailable lookup');
+  const queue = Object.fromEntries([typo, trailer, skipped, unavailable].map(item => [item.path, []]));
+  const lookedUp = [];
+  const matchedPaths = [];
+  const statusMessages = [];
+  const sandbox = {
+    films: [alreadyMatched, skipped, trailer, unavailable, typo],
+    running: false, stop: false, matchProgress: {}, queue, md: item => ({ id: item === alreadyMatched ? 1 : undefined }),
+    householdFilmDetails: { [skipped.path]: { reviewSkipped: true } },
+    window: {}, render() {}, refreshMatchProgress() {}, saveQueue() {},
+    tvEpisode: tvEpisodeIdentity, isMatchingExtra, rankMatches, confident,
+    lookup(item, retry) {
+      assert.equal(retry, true);
+      lookedUp.push(item.path);
+      if (item === unavailable) throw Error('TMDB returned HTTP 502');
+      return [jurassic];
+    },
+    api: async () => jurassic,
+    storeFilmMatch(item, movie) {
+      matchedPaths.push([item.path, movie.id]);
+      delete queue[item.path];
+    },
+    status: value => statusMessages.push(value)
+  };
+  const start = page.indexOf('function fullMovieMatch(');
+  const end = page.indexOf('async function approve(', start);
+  assert.ok(start >= 0 && end > start);
+  await vm.runInNewContext(page.slice(start, end) + '\nretryQueue()', sandbox);
+  assert.deepEqual(lookedUp, [unavailable.path, typo.path]);
+  assert.deepEqual(matchedPaths, [[typo.path, jurassic.id]]);
+  assert.deepEqual(Object.keys(queue).sort(), [skipped.path, unavailable.path].sort());
+  assert.match(statusMessages.at(-1), /1 new matches.*1 lookup failures/);
 
   assert.deepEqual(parseReference('tmdb:348'), { provider: 'tmdb', id: 348 });
   assert.deepEqual(parseReference('imdb:TT0078748'), { provider: 'imdb', id: 'tt0078748' });

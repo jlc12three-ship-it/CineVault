@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.100",
+  "version": "0.24.101",
   "main": "main.js",
   "scripts": {
     "build:tv": "node scripts/build-tv.cjs",
