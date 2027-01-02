@@ -81,7 +81,9 @@ function fixture(respond, startAt = 0, television = false) {
 function checkWebosDiscovery() {
   const source = fs.readFileSync(path.join(__dirname, '../companion/webos/launcher.js'), 'utf8');
   const pc = { address: '192.168.10.73', id: '1357d900-7df8-48cc-ba8c-9f409df63807', name: 'Lounge PC' };
-  const matchingUrl = 'http://' + pc.address + ':47831/tv?launcher=webos';
+  const matchingUrl = 'http://' + pc.address + ':47831/tv?launcher=webos&pc=' + pc.id;
+  const secret = '04'.repeat(32);
+  const ticket = 'a1'.repeat(32);
   const elements = {};
   const stored = new Map();
   const session = new Map();
@@ -103,17 +105,28 @@ function checkWebosDiscovery() {
   }
   document.getElementById = id => elements[id] ??= new Control();
   document.createElement = () => new Control();
-  const launch = (results, prefs = new Map(), sessionRecords = new Map()) => {
+  const launch = (results, prefs = new Map(), sessionRecords = new Map(), page = '', issuedTicket = ticket) => {
     const window = new EventTarget();
-    window.location = {};
+    window.location = { hash: page };
+    window.entries = [];
+    window.crypto = { getRandomValues: buffer => buffer.fill(4) };
     window.webOS = { service: { request(uri, request) {
       assert.equal(uri, 'luna://local.cinevault.tv.discovery');
-      assert.equal(request.method, 'find');
-      request.onSuccess({ servers: results });
+      if (request.method === 'find') request.onSuccess({ servers: results });
+      else {
+        assert.equal(request.method, 'reconnect');
+        assert.equal(request.parameters.id, pc.id);
+        assert.equal(request.parameters.secret, secret);
+        request.onSuccess({ ticket: issuedTicket });
+      }
     } } };
     document.getElementById('connect').hidden = true;
     vm.runInNewContext(source, {
-      window, document, URL, setTimeout, clearTimeout,
+      window, document, location: window.location, URL, setTimeout: () => 1, clearTimeout() {},
+      history: {
+        replaceState: (_state, _title, hash) => window.entries.push(hash),
+        pushState: (_state, _title, hash) => window.entries.push(hash)
+      },
       localStorage: storage(prefs), sessionStorage: storage(sessionRecords)
     });
     return window;
@@ -125,12 +138,19 @@ function checkWebosDiscovery() {
   assert.equal(document.activeElement, elements.pcs.firstElementChild);
   assert.equal(elements.pcs.firstElementChild.textContent, pc.name);
   elements.pcs.firstElementChild.click();
-  assert.equal(first.location.href, matchingUrl);
+  assert.equal(first.location.href, matchingUrl + '#tvPair=' + secret);
+  assert.deepEqual(first.entries, ['#cv-reconnect', '#cv-pcs']);
   assert.equal(stored.get('cinevault-pc-id'), pc.id);
-  assert.equal(launch([pc], stored).location.href, matchingUrl);
-  const moved = launch([{ ...pc, address: '192.168.10.55' }], stored);
-  assert.equal(moved.location.href, 'http://192.168.10.55:47831/tv?launcher=webos');
-  assert.equal(launch([pc], stored, session).location.href, undefined, 'Going back must allow PC selection');
+  assert.equal(launch([pc], stored).location.href, matchingUrl + '#tvTicket=' + ticket);
+  const nextPc = { ...pc, address: '192.168.10.55' };
+  const moved = launch([nextPc], stored, session, '#cv-reconnect');
+  assert.equal(moved.location.href, 'http://192.168.10.55:47831/tv?launcher=webos&pc=' + pc.id + '#tvTicket=' + ticket);
+  assert.equal(stored.get('cinevault-pc-address'), nextPc.address);
+  assert.equal(launch([nextPc], stored, session, '#cv-reconnect', null).location.href, undefined,
+    'An answer from a PC that fails the pairing proof must never trigger navigation');
+  assert.equal(launch([pc], stored, session, '#cv-pcs').location.href, undefined, 'Going back must allow PC selection');
+  const legacy = new Map([['cinevault-pc-id', pc.id], ['cinevault-pc-address', pc.address]]);
+  assert.equal(launch([pc], legacy).location.href, matchingUrl + '#tvPair=' + secret, 'Retain the existing pair at its original address');
   assert.equal(launch([]).location.href, undefined);
   assert.match(elements.status.textContent, /No PCs found/);
 }

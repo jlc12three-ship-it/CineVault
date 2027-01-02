@@ -420,7 +420,7 @@ function loadStreamingDiscoveryId() {
 }
 const mobileStreaming = createMobileStreaming(
   libraryFilmPath, __dirname, streamingFfmpeg,
-  { port: streamingPort, loadKey: loadStreamingKey, loadDiscoveryId: loadStreamingDiscoveryId,
+  { port: streamingPort, pairingDirectory: userData, loadKey: loadStreamingKey, loadDiscoveryId: loadStreamingDiscoveryId,
     get profiles() { return householdProfiles; }, search: searchCompanionLibrary }
 );
 

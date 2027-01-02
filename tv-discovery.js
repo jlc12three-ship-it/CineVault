@@ -113,4 +113,4 @@ function discoverPcs(options) {
   });
 }
 
-module.exports = { discoverPcs: discoverPcs, listenForTvDiscovery: listenForTvDiscovery, tvServerInfo: tvServerInfo };
+module.exports = { privateIPv4: privateIPv4, discoverPcs: discoverPcs, listenForTvDiscovery: listenForTvDiscovery, tvServerInfo: tvServerInfo };

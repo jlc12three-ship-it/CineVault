@@ -15,6 +15,11 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -28,6 +33,7 @@ import java.util.regex.Pattern;
 
 final class TvDiscovery {
     static final int PORT = 47831;
+    private static final SecureRandom RANDOM = new SecureRandom();
     private static final int WINDOW_MS = 1700;
     private static final Pattern REPLY = Pattern.compile(
         "CINEVAULT_SERVER/1 ([a-f0-9]{24}) ([a-f0-9-]{36}) ([A-Za-z0-9 ._-]{1,48})");
@@ -75,7 +81,7 @@ final class TvDiscovery {
                 Matcher reply = REPLY.matcher(new String(buffer, 0, message.getLength(), StandardCharsets.UTF_8));
                 if (reply.matches() && reply.group(1).equals(nonce)) {
                     String origin = "http://" + host + ":" + PORT;
-                    found.put(reply.group(2), new Pc(origin, reply.group(2), reply.group(3)));
+                    found.put(origin, new Pc(origin, reply.group(2), reply.group(3)));
                 }
             }
         }
@@ -126,34 +132,99 @@ final class TvDiscovery {
         return true;
     }
 
-    static Pc verify(String origin, String expectedId) {
-        HttpURLConnection connection = null;
+    static String secret() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return hex(bytes);
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder text = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            text.append(Character.forDigit((value & 255) >>> 4, 16));
+            text.append(Character.forDigit(value & 15, 16));
+        }
+        return text.toString();
+    }
+
+    private static byte[] unhex(String text) {
+        byte[] bytes = new byte[text.length() / 2];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) Integer.parseInt(text.substring(i * 2, i * 2 + 2), 16);
+        }
+        return bytes;
+    }
+
+    private static String proof(byte[] secret, String direction, String id, String nonce, String challenge)
+            throws GeneralSecurityException {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+        String payload = "cinevault-tv-reconnect-v1\n" + direction + "\n" + id + "\n" + nonce + "\n" + challenge;
+        return hex(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static String ticket(String origin, String id, String secret, boolean legacy) {
+        if (id == null || !ID.matcher(id).matches() || secret == null || !secret.matches("[a-f0-9]{64}")) return null;
         try {
-            connection = (HttpURLConnection) new URL(origin + "/discovery").openConnection(java.net.Proxy.NO_PROXY);
-            connection.setConnectTimeout(700);
-            connection.setReadTimeout(700);
-            connection.setInstanceFollowRedirects(false);
-            if (connection.getResponseCode() != 200) return null;
-            byte[] buffer = new byte[256];
+            byte[] key = unhex(secret);
+            String device = legacy ? "legacy" : hex(MessageDigest.getInstance("SHA-256").digest(key)).substring(0, 32);
+            String nonce = secret().substring(0, 32);
+            JSONObject info = request(origin, "/tv/reconnect", device, nonce);
+            String challenge = info.getString("challenge");
+            String signature = info.getString("proof");
+            if (id.equals(info.getString("id")) && challenge.matches("[a-f0-9]{32}") &&
+                signature.matches("[a-f0-9]{64}") &&
+                MessageDigest.isEqual(unhex(signature), unhex(proof(key, "server", id, nonce, challenge)))) {
+                return proof(key, "ticket", id, nonce, challenge);
+            }
+        } catch (IOException | org.json.JSONException | GeneralSecurityException unavailable) {
+            return null;
+        }
+        return null;
+    }
+
+    static Pc verify(String origin, String expectedId) {
+        try {
+            JSONObject info = request(origin, "/discovery", null, null);
+            String id = info.getString("id");
+            String name = info.getString("name");
+            if (ID.matcher(id).matches() && (expectedId == null || expectedId.equals(id)) &&
+                name.matches("[A-Za-z0-9 ._-]{1,48}")) return new Pc(origin, id, name);
+        } catch (IOException | org.json.JSONException unavailable) {
+            return null;
+        }
+        return null;
+    }
+
+    private static JSONObject request(String origin, String route, String device, String nonce)
+            throws IOException, org.json.JSONException {
+        URL target = new URL(origin + route);
+        if (!"http".equals(target.getProtocol()) || !privateAddress(target.getHost()) ||
+            target.getPort() != PORT || target.getUserInfo() != null) throw new IOException("Expected LAN server");
+        HttpURLConnection connection = (HttpURLConnection) target.openConnection(java.net.Proxy.NO_PROXY);
+        connection.setConnectTimeout(700);
+        connection.setReadTimeout(700);
+        connection.setInstanceFollowRedirects(false);
+        if (device != null) {
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("X-CineVault-Device", device);
+            connection.setRequestProperty("X-CineVault-Nonce", nonce);
+        }
+        try {
+            if (connection.getResponseCode() != 200) throw new IOException("PC unavailable");
+            byte[] buffer = new byte[512];
             try (InputStream stream = connection.getInputStream();
                  ByteArrayOutputStream body = new ByteArrayOutputStream()) {
                 int count;
                 while ((count = stream.read(buffer)) != -1) {
-                    if (body.size() + count > 256) return null;
+                    if (body.size() + count > 512) throw new IOException("Invalid PC response");
                     body.write(buffer, 0, count);
                 }
-                JSONObject info = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
-                String id = info.getString("id");
-                String name = info.getString("name");
-                if (ID.matcher(id).matches() && (expectedId == null || expectedId.equals(id)) &&
-                    name.matches("[A-Za-z0-9 ._-]{1,48}")) return new Pc(origin, id, name);
+                return new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
             }
-        } catch (IOException | org.json.JSONException unavailable) {
-            return null;
         } finally {
-            if (connection != null) connection.disconnect();
+            connection.disconnect();
         }
-        return null;
     }
 
     private TvDiscovery() {}

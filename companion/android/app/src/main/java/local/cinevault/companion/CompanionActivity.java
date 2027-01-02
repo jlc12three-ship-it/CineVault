@@ -30,13 +30,19 @@ import java.util.concurrent.Executors;
 public final class CompanionActivity extends Activity {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final Runnable reconnect = () -> findPcs(true);
+    private final Runnable checkConnection = this::checkConnectedPc;
+    private boolean television;
+    private boolean pageOpen;
+    private boolean pageFailed;
+    private int missedChecks;
+    private String pairingSecret;
     private int retryDelay = 4000;
     private boolean waitingForPc;
     private boolean foreground;
     private int connectionRequest;
     private String serverId;
     private WebView library;
-    private String server;
+    private volatile String server;
     private TextView status;
     private Button retry;
     private View fullscreen;
@@ -46,6 +52,8 @@ public final class CompanionActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        television = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+            || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
 
@@ -89,7 +97,8 @@ public final class CompanionActivity extends Activity {
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) {
+                if (request.isForMainFrame() && sameServer(request.getUrl())) {
+                    pageFailed = true;
                     waitForPc();
                 }
             }
@@ -117,9 +126,10 @@ public final class CompanionActivity extends Activity {
 
         server = getPreferences(MODE_PRIVATE).getString("server", null);
         serverId = getPreferences(MODE_PRIVATE).getString("server-id", null);
+        pairingSecret = getPreferences(MODE_PRIVATE).getString("tv-pairing", null);
         if (server != null && serverId == null) {
             // Preserve the address saved by older CineVault versions.
-            openServer();
+            openServer(null, null);
         } else {
             findPcs(true);
         }
@@ -130,39 +140,69 @@ public final class CompanionActivity extends Activity {
         return origin != null && origin.equals(url.getScheme() + "://" + url.getEncodedAuthority());
     }
 
-    private void findPcs(boolean reconnect) {
-        library.removeCallbacks(this.reconnect);
+    private void findPcs(boolean reconnecting) {
+        library.removeCallbacks(reconnect);
+        library.removeCallbacks(checkConnection);
         waitingForPc = false;
         int request = ++connectionRequest;
         String savedOrigin = server;
         String savedId = serverId;
+        String savedSecret = pairingSecret;
+        String browserSession = television && reconnecting && savedOrigin != null ? rememberedCookie(savedOrigin) : null;
         status.setText("Finding CineVault PCs…");
         retry.setVisibility(View.GONE);
         network.execute(() -> {
-            TvDiscovery.Pc direct = reconnect && savedOrigin != null && savedId != null
-                ? TvDiscovery.verify(savedOrigin, savedId) : null;
-            if (direct != null) {
-                runOnUiThread(() -> { if (isCurrent(request)) connect(direct); });
-                return;
+            if (reconnecting && savedOrigin != null && savedId != null) {
+                TvDiscovery.Pc direct = TvDiscovery.verify(savedOrigin, savedId);
+                if (direct != null) {
+                    String ticket = television ? reconnectTicket(direct, savedSecret, browserSession) : null;
+                    if (!television || ticket != null || (savedSecret == null && browserSession == null)) {
+                        runOnUiThread(() -> {
+                            if (isCurrent(request)) openRemembered(direct, ticket);
+                        });
+                        return;
+                    }
+                }
             }
             List<TvDiscovery.Pc> matches = new ArrayList<>();
             try { matches = TvDiscovery.find(); } catch (java.io.IOException unavailable) { /* Show retry. */ }
-            final List<TvDiscovery.Pc> results = matches;
-            runOnUiThread(() -> {
-                if (!isCurrent(request)) return;
-                if (reconnect && savedId != null) {
-                    for (TvDiscovery.Pc pc : results) {
-                        if (savedId.equals(pc.id)) {
-                            verifyAndConnect(pc);
+            if (reconnecting && savedId != null) {
+                for (TvDiscovery.Pc pc : matches) {
+                    if (!savedId.equals(pc.id)) continue;
+                    if (television) {
+                        String ticket = reconnectTicket(pc, savedSecret, browserSession);
+                        if (ticket != null) {
+                            runOnUiThread(() -> { if (isCurrent(request)) openRemembered(pc, ticket); });
+                            return;
+                        }
+                    } else {
+                        TvDiscovery.Pc verified = TvDiscovery.verify(pc.origin, savedId);
+                        if (verified != null) {
+                            runOnUiThread(() -> { if (isCurrent(request)) selectPc(verified); });
                             return;
                         }
                     }
-                    waitForPc();
-                    return;
                 }
-                choosePc(results);
-            });
+                runOnUiThread(() -> { if (isCurrent(request)) waitForPc(); });
+                return;
+            }
+            final List<TvDiscovery.Pc> results = matches;
+            runOnUiThread(() -> { if (isCurrent(request)) choosePc(results); });
         });
+    }
+
+    private static String rememberedCookie(String origin) {
+        String cookies = CookieManager.getInstance().getCookie(origin);
+        if (cookies == null) return null;
+        for (String cookie : cookies.split(";\\s*")) {
+            if (cookie.matches("cvMobile=[a-f0-9]{64}")) return cookie.substring("cvMobile=".length());
+        }
+        return null;
+    }
+
+    private static String reconnectTicket(TvDiscovery.Pc pc, String secret, String browserSession) {
+        String ticket = TvDiscovery.ticket(pc.origin, pc.id, secret, false);
+        return ticket != null ? ticket : TvDiscovery.ticket(pc.origin, pc.id, browserSession, true);
     }
 
     private boolean isCurrent(int request) {
@@ -194,7 +234,7 @@ public final class CompanionActivity extends Activity {
             TvDiscovery.Pc verified = TvDiscovery.verify(pc.origin, pc.id);
             runOnUiThread(() -> {
                 if (!isCurrent(request)) return;
-                if (verified != null) connect(verified);
+                if (verified != null) selectPc(verified);
                 else {
                     if (pc.id.equals(serverId)) waitForPc();
                     else {
@@ -206,15 +246,33 @@ public final class CompanionActivity extends Activity {
         });
     }
 
-    private void connect(TvDiscovery.Pc pc) {
+    private void selectPc(TvDiscovery.Pc pc) {
+        pairingSecret = television ? TvDiscovery.secret() : null;
         saveServer(pc.origin, pc.id);
-        openServer();
+        openServer(null, pairingSecret);
+    }
+
+    private void openRemembered(TvDiscovery.Pc pc, String ticket) {
+        boolean continuing = pc.origin.equals(server) && pageOpen && !pageFailed;
+        String enrollment = null;
+        if (television && pairingSecret == null) {
+            pairingSecret = TvDiscovery.secret();
+            enrollment = pairingSecret;
+        }
+        saveServer(pc.origin, pc.id);
+        if (continuing && enrollment == null) {
+            waitingForPc = false;
+            resetConnectionLabels();
+        } else {
+            openServer(ticket, enrollment);
+        }
     }
 
     private void saveServer(String origin, String id) {
         server = origin;
         serverId = id;
-        getPreferences(MODE_PRIVATE).edit().putString("server", origin).putString("server-id", id).apply();
+        getPreferences(MODE_PRIVATE).edit().putString("server", origin).putString("server-id", id)
+            .putString("tv-pairing", pairingSecret).apply();
     }
 
     private void chooseServer() {
@@ -238,8 +296,12 @@ public final class CompanionActivity extends Activity {
                     TvDiscovery.Pc verified = TvDiscovery.verify(origin, null);
                     runOnUiThread(() -> {
                         if (!isCurrent(request)) return;
-                        saveServer(origin, verified == null ? null : verified.id);
-                        openServer();
+                        if (verified != null) selectPc(verified);
+                        else {
+                            pairingSecret = null;
+                            saveServer(origin, null);
+                            openServer(null, null);
+                        }
                     });
                 });
             } catch (IllegalArgumentException error) {
@@ -262,16 +324,50 @@ public final class CompanionActivity extends Activity {
         return "http://" + host + ":" + port;
     }
 
-    private void openServer() {
+    private void openServer(String ticket, String enrollment) {
         waitingForPc = false;
+        pageFailed = false;
+        pageOpen = true;
+        resetConnectionLabels();
+        String fragment = ticket == null ? "" : "#tvTicket=" + ticket;
+        if (enrollment != null) fragment += (fragment.isEmpty() ? "#" : "&") + "tvPair=" + enrollment;
+        library.loadUrl(server + (television ? "/tv" : "/") + fragment);
+        library.requestFocus();
+    }
+
+    private void resetConnectionLabels() {
         library.removeCallbacks(reconnect);
         retryDelay = 4000;
+        missedChecks = 0;
         status.setText("CineVault");
         retry.setVisibility(View.GONE);
-        boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
-            || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
-        library.loadUrl(server + (tv ? "/tv" : "/"));
-        library.requestFocus();
+        scheduleConnectionCheck();
+    }
+
+    private void scheduleConnectionCheck() {
+        library.removeCallbacks(checkConnection);
+        if (foreground && television && pageOpen && serverId != null && !waitingForPc) {
+            library.postDelayed(checkConnection, 8000);
+        }
+    }
+
+    private void checkConnectedPc() {
+        if (!foreground || server == null || waitingForPc) return;
+        String origin = server;
+        String id = serverId;
+        int request = connectionRequest;
+        network.execute(() -> {
+            boolean connected = TvDiscovery.verify(origin, id) != null;
+            runOnUiThread(() -> {
+                if (!isCurrent(request) || !foreground || waitingForPc) return;
+                if (connected) missedChecks = 0;
+                else if (++missedChecks >= 2) {
+                    findPcs(true);
+                    return;
+                }
+                scheduleConnectionCheck();
+            });
+        });
     }
 
     @Override
@@ -288,6 +384,7 @@ public final class CompanionActivity extends Activity {
     protected void onDestroy() {
         connectionRequest++;
         library.removeCallbacks(reconnect);
+        library.removeCallbacks(checkConnection);
         network.shutdownNow();
         super.onDestroy();
     }
@@ -296,6 +393,7 @@ public final class CompanionActivity extends Activity {
     protected void onPause() {
         foreground = false;
         library.removeCallbacks(reconnect);
+        library.removeCallbacks(checkConnection);
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -305,6 +403,7 @@ public final class CompanionActivity extends Activity {
         super.onResume();
         foreground = true;
         if (waitingForPc) library.post(reconnect);
+        else scheduleConnectionCheck();
     }
 
     private void waitForPc() {
@@ -314,6 +413,7 @@ public final class CompanionActivity extends Activity {
             return;
         }
         waitingForPc = true;
+        library.removeCallbacks(checkConnection);
         status.setText("Waiting for your CineVault PC to return…");
         library.removeCallbacks(reconnect);
         if (foreground) {

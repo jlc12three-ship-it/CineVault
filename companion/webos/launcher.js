@@ -14,6 +14,7 @@ function tvAddress(value) {
 (function setupLauncher() {
   const storageKey = 'cinevault-pc-address';
   const idKey = 'cinevault-pc-id';
+  const secretKey = 'cinevault-pc-pairing';
   const returnKey = 'cinevault-back-to-pcs';
   const form = document.getElementById('connect');
   const address = document.getElementById('address');
@@ -23,42 +24,99 @@ function tvAddress(value) {
   const find = document.getElementById('find');
   const manual = document.getElementById('manual');
   let savedId = '';
+  let savedSecret = '';
   let returned = false;
   let searchId = 0;
   let nextSearch;
+  let lastResults = [];
   let reconnectDelay = 4000;
 
   try {
     const saved = localStorage.getItem(storageKey) || '';
     if (tvAddress(saved)) address.value = saved;
     savedId = localStorage.getItem(idKey) || '';
-    returned = sessionStorage.getItem(returnKey) === '1';
+    savedSecret = localStorage.getItem(secretKey) || '';
+    returned = location.hash === '#cv-pcs' || (!location.hash && sessionStorage.getItem(returnKey) === '1');
     sessionStorage.removeItem(returnKey);
   } catch (_error) {
     // Discovery also works without saved preferences.
   }
 
-  function connect(host, id) {
+  function connect(host, id, ticket, enroll) {
     const destination = tvAddress(host);
     if (!destination) return;
     clearTimeout(nextSearch);
+    let secret = '';
     try {
+      if (enroll && id && window.crypto) {
+        const bytes = window.crypto.getRandomValues(new Uint8Array(32));
+        secret = Array.from(bytes, byte => ('0' + byte.toString(16)).slice(-2)).join('');
+      }
       localStorage.setItem(storageKey, new URL(destination).hostname);
       if (id) localStorage.setItem(idKey, id);
       else localStorage.removeItem(idKey);
+      if (secret) localStorage.setItem(secretKey, secret);
+      else if (id !== savedId) localStorage.removeItem(secretKey);
       sessionStorage.setItem(returnKey, '1');
     } catch (_error) {}
+    address.value = new URL(destination).hostname;
+    savedSecret = secret || (id === savedId ? savedSecret : '');
+    savedId = id || '';
+    // Both entries are local. Back opens the chooser, while network recovery
+    // returns to the first entry so the launcher can rediscover the saved PC.
+    history.replaceState(null, '', '#cv-reconnect');
+    history.pushState(null, '', '#cv-pcs');
     status.textContent = 'Opening CineVault…';
-    window.location.href = destination;
+    const managed = id ? '&pc=' + id : '';
+    const credential = ticket ? '#tvTicket=' + ticket : secret ? '#tvPair=' + secret : '';
+    window.location.href = destination + managed + credential;
+  }
+
+  function waitForPc() {
+    status.textContent = 'Waiting for your CineVault PC to return…';
+    nextSearch = setTimeout(function () { search(true); }, reconnectDelay);
+    reconnectDelay = Math.min(15000, reconnectDelay * 2);
+  }
+
+  function reconnectPc(pc) {
+    const attempt = searchId;
+    status.textContent = 'Reconnecting to ' + pc.name + '…';
+    let finished = false;
+    const finish = function (ticket) {
+      if (finished || attempt !== searchId) return;
+      finished = true;
+      clearTimeout(deadline);
+      if (/^[a-f0-9]{64}$/.test(ticket || '')) connect(pc.address, pc.id, ticket);
+      else waitForPc();
+    };
+    const deadline = setTimeout(function () { finish(null); }, 1800);
+    try {
+      window.webOS.service.request('luna://local.cinevault.tv.discovery', {
+        method: 'reconnect',
+        parameters: { address: pc.address, id: pc.id, secret: savedSecret },
+        onSuccess: function (reply) { finish(reply.ticket); },
+        onFailure: function () { finish(null); }
+      });
+    } catch (_error) {
+      finish(null);
+    }
   }
 
   function showResults(results, reconnect) {
     const valid = results.filter(pc => pc && typeof pc.address === 'string' && tvAddress(pc.address) &&
       /^[a-f0-9-]{36}$/.test(pc.id) && /^[A-Za-z0-9 ._-]{1,48}$/.test(pc.name));
+    lastResults = valid;
     if (reconnect && savedId) {
       const remembered = valid.find(pc => pc.id === savedId);
-      if (remembered) {
-        connect(remembered.address, remembered.id);
+      if (/^[a-f0-9]{64}$/.test(savedSecret)) {
+        const candidate = remembered || (tvAddress(address.value) &&
+          { address: address.value, id: savedId, name: 'your CineVault PC' });
+        if (candidate) {
+          reconnectPc(candidate);
+          return;
+        }
+      } else if (remembered && remembered.address === address.value) {
+        connect(remembered.address, savedId, null, true);
         return;
       }
     }
@@ -67,20 +125,18 @@ function tvAddress(value) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = pc.name;
-      button.addEventListener('click', function () { connect(pc.address, pc.id); });
+      button.addEventListener('click', function () { connect(pc.address, pc.id, null, true); });
       pcs.appendChild(button);
     }
     if (!valid.length && address.value) {
       const saved = document.createElement('button');
       saved.type = 'button';
       saved.textContent = 'Open saved PC';
-      saved.addEventListener('click', function () { connect(address.value, savedId); });
+      saved.addEventListener('click', function () { connect(address.value, savedId, null, true); });
       pcs.appendChild(saved);
     }
     if (reconnect && savedId) {
-      status.textContent = 'Waiting for your CineVault PC to return…';
-      nextSearch = setTimeout(function () { search(true); }, reconnectDelay);
-      reconnectDelay = Math.min(15000, reconnectDelay * 2);
+      waitForPc();
     } else {
       status.textContent = valid.length ? 'Choose your CineVault PC.' : 'No PCs found. Check that CineVault is running on your PC.';
     }
@@ -126,7 +182,7 @@ function tvAddress(value) {
   window.addEventListener('pageshow', function (event) {
     if (event.persisted) {
       try { sessionStorage.removeItem(returnKey); } catch (_error) {}
-      search(false);
+      search(location.hash === '#cv-reconnect');
     }
   });
   address.addEventListener('input', function () {
@@ -135,7 +191,11 @@ function tvAddress(value) {
   });
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (tvAddress(address.value)) connect(address.value, '');
+    if (tvAddress(address.value)) {
+      const host = new URL(tvAddress(address.value)).hostname;
+      const pc = lastResults.find(result => result.address === host);
+      connect(host, pc && pc.id, null, true);
+    }
     else {
       status.textContent = 'Enter the PC address shown in CineVault Settings.';
       address.setAttribute('aria-invalid', 'true');

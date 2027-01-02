@@ -29,6 +29,7 @@ on:
       - 'companion/webos/**'
       - 'preview/**'
       - 'mobile-streaming.js'
+      - 'tv-*.js'
       - 'mobile-transcode.js'
       - 'mobile-library-state.js'
       - 'viewing-sync.js'
@@ -262,7 +263,7 @@ jobs:
           $env:CINEVAULT_UPDATE_HASH = $manifest.sha256
           $env:CINEVAULT_UPDATE_PID = '2147483647'
           $archive = Join-Path $resources 'app.asar'
-          $astropatchBaseline = gh release download v0.24.107 --pattern 'cinevault-app-update.json' --output -
+          $astropatchBaseline = gh release download v0.24.108 --pattern 'cinevault-app-update.json' --output -
           if ($LASTEXITCODE -or ($astropatchBaseline | ConvertFrom-Json).runtimeCompatibility -ne $manifest.runtimeCompatibility) {
             throw 'This release cannot be applied by Astropatch to the currently installed runtime.'
           }

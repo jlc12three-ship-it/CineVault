@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, randomInt, randomUUID, createHmac, timingSafeEqual } = require('node:crypto');
 const { listenForTvDiscovery, tvServerInfo } = require('./tv-discovery');
+const { createTvPairings } = require('./tv-pairings');
 const { createMobileTranscode, shiftSubtitle } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
 const { LibraryStateError } = require('./mobile-library-state');
@@ -254,6 +255,9 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     };
     const discoveryId = await Promise.resolve().then(options.loadDiscoveryId).catch(() => null);
     if (typeof discoveryId === 'string' && /^[a-f0-9-]{36}$/.test(discoveryId)) state.discovery = tvServerInfo(discoveryId);
+    const tvPairings = createTvPairings(options.pairingDirectory, state.discovery?.id, session);
+    const sessionCookie = `cvMobile=${session}`;
+    const hasSession = req => req.headers.cookie?.split(/;\s*/).includes(sessionCookie);
     let codeAttempts = 0;
     let resetAttemptsAt = 0;
 
@@ -292,8 +296,22 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
             .end(status === 500 ? 'The Windows startup host could not complete that operation.' : error.message);
         }
       }
+      if (req.method === 'POST' && route === '/tv/reconnect') {
+        const result = await tvPairings.challenge(req.headers['x-cinevault-device'],
+          req.headers['x-cinevault-nonce'], req.socket.remoteAddress);
+        if (!result) return res.writeHead(401).end();
+        return textAsset(JSON.stringify(result), 'application/json; charset=utf-8')(req, res);
+      }
+      if (req.method === 'POST' && route === '/tv/remember') {
+        if (!hasSession(req)) return res.writeHead(401).end();
+        if (!await tvPairings.remember(req.headers['x-cinevault-tv-pairing'])) return res.writeHead(400).end();
+        return res.writeHead(204).end();
+      }
       if (req.method === 'POST' && route === '/connect') {
-        if (req.headers['x-cinevault-key'] !== key) {
+        const ticket = req.headers['x-cinevault-ticket'];
+        if (ticket !== undefined) {
+          if (!tvPairings.claim(ticket, req.socket.remoteAddress)) return res.writeHead(401).end();
+        } else if (req.headers['x-cinevault-key'] !== key) {
           if (Date.now() >= resetAttemptsAt) {
             codeAttempts = 0;
             resetAttemptsAt = Date.now() + 60000;
@@ -301,7 +319,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           if (++codeAttempts > 12) return res.writeHead(429).end();
           if (req.headers['x-cinevault-code'] !== state.code) return res.writeHead(401).end();
         }
-        res.setHeader('Set-Cookie', `cvMobile=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=15552000`);
+        res.setHeader('Set-Cookie', `${sessionCookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=15552000`);
         res.writeHead(204).end();
         return;
       }
@@ -345,7 +363,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
         return;
       }
       if (read && route === '/viewing-sync.js' && serveViewingSync) return serveViewingSync(req, res);
-      if (!req.headers.cookie?.split(/;\s*/).includes(`cvMobile=${session}`)) {
+      if (!hasSession(req)) {
         res.writeHead(401).end();
         return;
       }

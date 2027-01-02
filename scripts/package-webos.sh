@@ -10,7 +10,7 @@ trap 'rm -rf -- "$staging"' EXIT
 
 mkdir -p "$staging/app" "$staging/service" "$staging/output"
 cp "$repo/companion/webos/"{appinfo.json,index.html,launcher.css,launcher.js,webOSTV.js,webOSTV.LICENSE.txt} "$staging/app/"
-cp "$repo/companion/webos/service/"{package.json,services.json,service.js} "$repo/tv-discovery.js" "$staging/service/"
+cp "$repo/companion/webos/service/"{package.json,services.json,service.js} "$repo/tv-discovery.js" "$repo/tv-reconnect.js" "$staging/service/"
 
 node - "$repo/package.json" "$staging/app/appinfo.json" <<'JS'
 const fs = require('node:fs');

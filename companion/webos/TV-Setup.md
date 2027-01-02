@@ -32,3 +32,12 @@ Use your remote’s arrows to move the focus, **OK** to select, and **Back** to 
 ## If the PC doesn’t appear
 
 Open CineVault on your PC and check that both devices use the same home network. Guest networks and access-point isolation can block discovery. Use **Find PCs** to try again. The app’s **Enter address** option and the TV browser address are available when discovery is blocked. A new IP address may require pairing again.
+
+
+## When the PC gets a different address
+
+Update CineVault on the PC and install the current TV app over your existing
+copy. Open CineVault on the TV once while it can still reach the PC at the old
+address. It saves the existing pairing for future network changes. If your
+router changes the address after that, the TV app finds the same PC and
+reconnects automatically. Browser bookmarks still use their original address.

@@ -120,7 +120,9 @@
   const featured = $('featured');
   const heroStage = $('hero-stage');
   const pair = $('pair');
-  const launchedFromWebos = location.pathname === '/tv' && new URLSearchParams(location.search).get('launcher') === 'webos';
+  const launcherParams = new URLSearchParams(location.search);
+  const launchedFromWebos = location.pathname === '/tv' && launcherParams.get('launcher') === 'webos';
+  const webosPcId = launchedFromWebos && launcherParams.get('pc');
   const changeWebosPc = $('change-webos-pc');
   if (launchedFromWebos) {
     changeWebosPc.hidden = false;
@@ -1675,6 +1677,52 @@
     if (!response.ok) throw Error('Check the pairing code on your PC and try again.');
   }
 
+  let televisionPairing;
+  try { televisionPairing = sessionStorage.getItem('cv-pending-tv-pair'); } catch {}
+
+  async function rememberTelevision() {
+    if (!/^[a-f0-9]{64}$/.test(televisionPairing || '')) return;
+    const request = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 2500);
+    try {
+      const response = await fetch('/tv/remember', {
+        method: 'POST', headers: { 'X-CineVault-TV-Pairing': televisionPairing }, signal: request.signal
+      });
+      if (response.ok) {
+        televisionPairing = null;
+        sessionStorage.removeItem('cv-pending-tv-pair');
+      }
+    } catch {}
+    finally { clearTimeout(deadline); }
+  }
+
+  if (/^[a-f0-9-]{36}$/.test(webosPcId || '')) {
+    let missed = 0;
+    let checking = false;
+    let returning = false;
+    const checkTelevisionConnection = async () => {
+      if (checking || returning || document.hidden) return;
+      checking = true;
+      const request = new AbortController();
+      const deadline = setTimeout(() => request.abort(), 2000);
+      try {
+        const response = await fetch('/discovery', { cache: 'no-store', signal: request.signal });
+        if (!response.ok || (await response.json()).id !== webosPcId) throw Error('PC unavailable');
+        missed = 0;
+      } catch {
+        if (++missed >= 3) {
+          returning = true;
+          history.go(-2);
+        }
+      } finally {
+        clearTimeout(deadline);
+        checking = false;
+      }
+    };
+    setInterval(checkTelevisionConnection, 8000);
+    document.addEventListener('visibilitychange', checkTelevisionConnection);
+  }
+
   async function fetchProfiles(signal) {
     const response = await fetch('/profiles', { signal });
     if (response.status === 401) return null;
@@ -1987,6 +2035,7 @@
   async function loadLibrary(handoff) {
     const household = await fetchProfiles();
     if (!household) return requirePairing();
+    await rememberTelevision();
     householdProfiles = household.profiles;
     canEditAvatar = household.available;
     const next = householdProfiles.find(profile => profile.id === handoff);
@@ -2103,9 +2152,19 @@
     const key = location.hash.slice(1);
     if (key) {
       history.replaceState(null, '', location.pathname + location.search);
-      try {
-        await connect({ 'X-CineVault-Key': key });
-      } catch (error) { $('pair-message').textContent = error.message; }
+      const launch = location.pathname === '/tv' ? new URLSearchParams(key) : null;
+      const enrollment = launch?.get('tvPair');
+      const ticket = launch?.get('tvTicket');
+      if (/^[a-f0-9]{64}$/.test(enrollment || '')) {
+        televisionPairing = enrollment;
+        try { sessionStorage.setItem('cv-pending-tv-pair', enrollment); } catch {}
+      }
+      const headers = ticket ? { 'X-CineVault-Ticket': ticket } :
+        /^[a-f0-9]{48}$/.test(key) ? { 'X-CineVault-Key': key } : null;
+      if (headers) {
+        try { await connect(headers); }
+        catch (error) { $('pair-message').textContent = error.message; }
+      }
     }
     await loadLibrary(handoff);
   } catch (error) {

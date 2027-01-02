@@ -91,6 +91,7 @@ async function startBootHost(directory, ffmpeg, options = {}) {
   const profiles = createHouseholdProfiles(directory);
   const streaming = createMobileStreaming(contentFile, __dirname, ffmpeg, {
     port: options.port ?? port,
+    pairingDirectory: directory,
     profiles,
     loadKey: () => identity('mobile-stream-key', /^[a-f0-9]{48}$/),
     loadDiscoveryId: () => identity('mobile-discovery-id', /^[a-f0-9-]{36}$/),

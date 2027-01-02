@@ -52,3 +52,11 @@ requires the full Windows installer to add the FFmpeg runtime.
 
 Windows runtime build: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
 FFmpeg upstream source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+
+
+The Android TV, Google TV and LG webOS apps remember the paired PC when its
+address changes. Open the current TV app once while connected to register the
+TV. For LG, install the current IPK over the existing app while the old PC
+address is still reachable. Older Android TV preview builds can have different
+signatures. If Android requires a clean install, pair that new install once.
+Plain TV browser bookmarks still point to a specific address.

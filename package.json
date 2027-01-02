@@ -1,6 +1,6 @@
 {
   "name": "cinevault",
-  "version": "0.24.108",
+  "version": "0.24.109",
   "main": "main.js",
   "scripts": {
     "build:tv": "node scripts/build-tv.cjs",
@@ -59,6 +59,8 @@
       "scripts/register-boot.ps1",
       "scripts/stream-at-boot.ps1",
       "tv-discovery.js",
+      "tv-pairings.js",
+      "tv-reconnect.js",
       "mobile-transcode.js",
       "mobile-library-state.js",
       "household-profiles.js",
