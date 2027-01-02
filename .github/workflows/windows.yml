@@ -223,7 +223,12 @@ jobs:
               throw 'The TV pairing or library identity changed after startup host restart.'
             }
             $oldWorker = (Get-NetTCPConnection -LocalPort 47831 -State Listen | Select-Object -First 1).OwningProcess
-            [IO.File]::SetLastWriteTimeUtc($archive, [DateTime]::UtcNow.AddSeconds(2))
+            $staged = Join-Path (Split-Path -Parent $archive) 'boot-update-test.asar'
+            $backup = Join-Path (Split-Path -Parent $archive) 'boot-update-backup.asar'
+            Copy-Item -LiteralPath $archive -Destination $staged
+            [IO.File]::SetLastWriteTimeUtc($staged, [DateTime]::UtcNow.AddSeconds(2))
+            [IO.File]::Replace($staged, $archive, $backup)
+            Remove-Item -LiteralPath $backup
             $deadline = (Get-Date).AddSeconds(30)
             do {
               Start-Sleep -Milliseconds 500
@@ -234,6 +239,7 @@ jobs:
           } catch {
             Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue | Out-Host
             Get-Content (Join-Path $fixture 'boot-streaming.log') -ErrorAction SilentlyContinue | Out-Host
+            Get-Content (Join-Path $fixture 'boot-streaming-worker.log') -ErrorAction SilentlyContinue | Out-Host
             throw
           } finally {
             & $ps -NoProfile -NonInteractive -File $script -Mode Remove

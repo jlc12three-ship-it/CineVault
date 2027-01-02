@@ -38,42 +38,58 @@ switch ($Mode) {
         $ffmpeg = Join-Path $resources 'runtime\ffmpeg\ffmpeg.exe'
         $config = Join-Path $DataDirectory 'boot-streaming.json'
         $log = Join-Path $DataDirectory 'boot-streaming.log'
+        $workerLog = Join-Path $DataDirectory 'boot-streaming-worker.log'
         $runtime = Join-Path $PSScriptRoot 'runtime'
         $hostExe = Join-Path $runtime 'CineVaultStreamingHost.exe'
         $payload = Join-Path $runtime 'app.asar'
         $runner = Join-Path $runtime 'boot-runner.cjs'
-        $null = New-Item -ItemType Directory -Path $runtime -Force
-        $env:ELECTRON_RUN_AS_NODE = '1'
-        $env:ELECTRON_NO_ATTACH_CONSOLE = '1'
-        Remove-Item Env:\ELECTRON_NO_ASAR,Env:\NODE_OPTIONS,Env:\NODE_PATH -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $log) {
+            if ((Get-Item -LiteralPath $log).Length -gt 1MB) {
+                Move-Item -LiteralPath $log -Destination ($log + '.previous') -Force
+            }
+        }
+        try {
+            if (!(Test-Path -LiteralPath $config -PathType Leaf)) { exit 0 }
+            if (!(Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).enabled) { exit 0 }
+            $null = New-Item -ItemType Directory -Path $runtime -Force
+            $env:ELECTRON_RUN_AS_NODE = '1'
+            $env:ELECTRON_NO_ATTACH_CONSOLE = '1'
+            Remove-Item Env:\ELECTRON_NO_ASAR,Env:\NODE_OPTIONS,Env:\NODE_PATH -ErrorAction SilentlyContinue
 
-        # The host lives outside the installation Astropatch updates. Keep the GUI
-        # archive's Windows file handles separate from the streaming process.
-        while ((Test-Path -LiteralPath $InstallExe -PathType Leaf) -and (Test-Path -LiteralPath $config -PathType Leaf)) {
-            $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
-            if (!$settings.enabled) { exit 0 }
-            $updated = Get-Item -LiteralPath $archive
-            $identity = "$($updated.Length):$($updated.LastWriteTimeUtc.Ticks)"
-            Copy-Item -LiteralPath $archive -Destination $payload -Force
+            # Runtime files stay in place while the installed app archive updates.
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'boot-runner.cjs') -Destination $runner -Force
             Copy-RuntimeFile $InstallExe $hostExe
             Get-ChildItem -LiteralPath $install -File | Where-Object {
                 $_.Extension -in '.dll', '.pak', '.dat', '.bin'
             } | ForEach-Object { Copy-RuntimeFile $_.FullName (Join-Path $runtime $_.Name) }
             $arguments = @((Quote-Argument $runner), (Quote-Argument $DataDirectory), (Quote-Argument $ffmpeg))
-            $worker = Start-Process -FilePath $hostExe -ArgumentList $arguments -WorkingDirectory $runtime `
-                -WindowStyle Hidden -RedirectStandardError $log -PassThru
-            try {
-                while (!$worker.WaitForExit(2500)) {
-                    if (!(Test-Path -LiteralPath $InstallExe -PathType Leaf)) { exit 0 }
-                    $next = Get-Item -LiteralPath $archive
-                    if ("$($next.Length):$($next.LastWriteTimeUtc.Ticks)" -ne $identity) { break }
+
+            while ((Test-Path -LiteralPath $InstallExe -PathType Leaf) -and (Test-Path -LiteralPath $config -PathType Leaf)) {
+                $updated = Get-Item -LiteralPath $archive
+                $identity = "$($updated.Length):$($updated.LastWriteTimeUtc.Ticks)"
+                Copy-Item -LiteralPath $archive -Destination $payload -Force
+                $worker = Start-Process -FilePath $hostExe -ArgumentList $arguments -WorkingDirectory $runtime `
+                    -WindowStyle Hidden -RedirectStandardError $workerLog -PassThru
+                try {
+                    while (!$worker.WaitForExit(2500)) {
+                        if (!(Test-Path -LiteralPath $InstallExe -PathType Leaf)) { exit 0 }
+                        $next = Get-Item -LiteralPath $archive -ErrorAction SilentlyContinue
+                        if ($next -and "$($next.Length):$($next.LastWriteTimeUtc.Ticks)" -ne $identity) { break }
+                    }
+                    if ($worker.HasExited) {
+                        $status = $worker.ExitCode
+                        if ($status) { Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) Streaming host exited with code $status." }
+                        exit $status
+                    }
+                } finally {
+                    if (!$worker.HasExited) { $worker.Kill() }
+                    $worker.WaitForExit()
+                    $worker.Dispose()
                 }
-                if ($worker.HasExited) { exit $worker.ExitCode }
-            } finally {
-                if (!$worker.HasExited) { $worker.Kill(); $worker.WaitForExit() }
-                $worker.Dispose()
             }
+        } catch {
+            Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) $($_.Exception.Message)"
+            throw
         }
     }
 }
