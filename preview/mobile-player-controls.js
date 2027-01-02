@@ -61,7 +61,7 @@ function mobileRestorePoint(video, position, duration, direct) {
   }
   for (let index = 0; index < ranges.length; index++) {
     const start = ranges.start(index);
-    if ((!useBuffered || position >= start - 0.05) && position < ranges.end(index)) return Math.max(position, start);
+    if (position >= start - 0.05 && position < ranges.end(index)) return Math.max(position, start);
   }
   return null;
 }
@@ -84,11 +84,15 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   const codecs = [originalCodecCapabilities(video), television ? 'tv' : ''].filter(Boolean).join(',');
   const offset = () => backend?.offset || 0;
   const absoluteTime = () => offset() + (video.currentTime || 0);
-  const position = () => session.waitForSeek ? session.resume : absoluteTime();
+  function position() {
+    if (session.waitForSeek) return session.resume;
+    return attempt?.attached && video.readyState >= 1 && !video.error ? absoluteTime() : session.lastPlaybackPosition || 0;
+  }
   const duration = () => session.sourceDuration || (Number.isFinite(video.duration) ? offset() + video.duration : 0);
 
   function recordPosition() {
-    if (current() && attempt?.attached && !session.waitForSeek && !video.error && Number.isFinite(video.currentTime)) {
+    if (current() && attempt?.attached && !session.waitForSeek && video.readyState >= 1 &&
+        !video.error && Number.isFinite(video.currentTime)) {
       session.lastPlaybackPosition = absoluteTime();
       if (Number.isFinite(video.duration)) session.playbackDuration = offset() + video.duration;
       if (recoveredAt !== undefined && Math.abs(session.lastPlaybackPosition - recoveredAt) >= 2 && !video.seeking) {
@@ -100,7 +104,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
 
   function rememberPosition() {
     if (!session.waitForSeek && !session.resume && attempt?.attached) {
-      session.resume = Number.isFinite(video.currentTime) && (video.currentTime > 0 || !video.error)
+      session.resume = Number.isFinite(video.currentTime) && (video.currentTime > 0 || video.readyState >= 1 && !video.error)
         ? absoluteTime() : session.lastPlaybackPosition || 0;
       if (session.resume) session.lastPlaybackPosition = session.resume;
     }
@@ -139,8 +143,10 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       queuedSeek = null;
       if (!current()) return;
       if (availableForSeek(target) && setPosition(target)) {
+        session.userSought = true;
         if (video.paused) playWhenReady();
       } else if (session.sourceDuration > 0 || backend?.mode === 'direct') {
+        session.userSought = true;
         session.resume = target;
         session.waitForSeek = true;
         if (!(attempt?.attached && backend?.mode === 'direct')) void prepare(preference);
@@ -190,6 +196,10 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     rememberPosition();
     clear(true);
     connectionLost = true;
+    if (navigator.onLine === false) {
+      status('Waiting for Wi-Fi…');
+      return;
+    }
     if (reconnects >= delays.length) {
       status('The connection to your PC was lost. Check the Wi-Fi and that CineVault is open, then retry.', true);
       return;
@@ -217,6 +227,11 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     rememberPosition();
     const released = clear(reuse);
     preference = nextPreference;
+    if (navigator.onLine === false) {
+      connectionLost = true;
+      status('Waiting for Wi-Fi…');
+      return;
+    }
     const active = attempt = { abort: new AbortController() };
     function attach() {
       active.attached = true;
@@ -333,7 +348,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
 
   function paused() {
     if (current() && attempt?.attached && !session.waitForSeek && video.paused && video.readyState >= 1 &&
-        !video.ended && !video.error) session.wantsPlayback = false;
+        !video.ended && !video.error && navigator.onLine !== false) session.wantsPlayback = false;
     clearTimeout(waitingTimer);
     waitingTimer = null;
   }
@@ -360,6 +375,10 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     }
   }
 
+  function offline() {
+    if (current() && attempt && (!attempt.attached || session.waitForSeek || !video.paused && video.readyState < 3)) reconnect();
+  }
+
   video.addEventListener('playing', playing);
   video.addEventListener('loadeddata', loadedData);
   video.addEventListener('pause', paused);
@@ -367,6 +386,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   video.addEventListener('waiting', waiting);
   video.addEventListener('stalled', waiting);
   window.addEventListener('online', online);
+  window.addEventListener('offline', offline);
   return {
     start() { return prepare(preference); },
     retry(nextPreference = preference) {
@@ -404,6 +424,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       video.removeEventListener('waiting', waiting);
       video.removeEventListener('stalled', waiting);
       window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
     }
   };
 }
@@ -645,6 +666,7 @@ function createMobilePlayerControls(video, player) {
   }
 
   player.addEventListener('close', () => {
+    if (player.open) return;
     closeTracks(false);
     track?.remove();
     track = null;
@@ -654,7 +676,9 @@ function createMobilePlayerControls(video, player) {
 
   function seek(seconds) {
     const source = active?.session.source;
-    if (source?.canSeek()) source.seekTo(source.seekPosition() + seconds);
+    if (!source?.canSeek()) return false;
+    source.seekTo(source.seekPosition() + seconds, true);
+    return true;
   }
 
   return {

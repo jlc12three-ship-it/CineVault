@@ -1,6 +1,6 @@
 # CineVault on your TV
 
-Update CineVault on the PC that stores your films. Keep CineVault open and connect both devices to the same home network. The first time a TV connects, enter the code from **Settings → Phone & TV streaming**.
+Update CineVault on the PC that stores your films and connect both devices to the same home network. Keep the PC awake and signed in to Windows. The CineVault window can stay closed while streaming runs in the system tray. The first time a TV connects, enter the code from **Settings → Phone & TV streaming**. That setting also controls whether streaming starts when you sign in.
 
 ## Android TV or Google TV preview
 

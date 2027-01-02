@@ -39,7 +39,9 @@ or a compatible smart-TV browser. Enter the code once on each device. Add the
 page to your phone's home screen or bookmark it on your TV for future use.
 The QR code is also available in Settings. If Windows asks about firewall access,
 allow Private networks. Stop streaming disables startup until you start it again.
-Keep CineVault open and the PC awake while watching.
+Keep the PC awake and signed in to Windows. Closing the CineVault window keeps
+streaming in the system tray. In Settings > Phone & TV streaming, choose
+whether streaming starts when you sign in. Quit from the tray to stop CineVault.
 
 CineVault plays compatible files directly and prepares an H.264/AAC stream for
 other videos. Conversion runs on the PC for one title at a time. Your phone can

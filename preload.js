@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('desktop', {
   saveProfile: draft => ipcRenderer.invoke('save-household-profile', draft),
   viewingState: (changes, profileId) => ipcRenderer.invoke('viewing-state', changes, profileId),
   startMobileStreaming: entries => ipcRenderer.invoke('mobile-stream-start', entries),
+  setMobileStreamingOnLogin: enabled => ipcRenderer.invoke('mobile-stream-login', enabled),
   refreshMobileStreaming: entries => ipcRenderer.invoke('mobile-stream-refresh', entries),
   stopMobileStreaming: () => ipcRenderer.invoke('mobile-stream-stop'),
   copyMobileLink: (index, mode) => ipcRenderer.invoke('mobile-stream-copy', index, mode),

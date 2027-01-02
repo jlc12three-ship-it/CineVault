@@ -8,6 +8,8 @@ const compatibility = crypto.createHash('sha256')
   .update(pkg.devDependencies.electron)
   .update(fs.readFileSync(path.join(root, 'scripts/fetch-runtime.ps1')))
   .update(fs.readFileSync(path.join(root, 'scripts/install-update.ps1')))
+  // Existing installs need the uninstaller that removes the background startup entry.
+  .update('\0cinevault-startup-uninstall-v1')
   .digest('hex');
 if (process.argv.includes('--prepare')) {
   fs.writeFileSync(path.join(root, 'update-runtime.json'), JSON.stringify({ compatibility }));

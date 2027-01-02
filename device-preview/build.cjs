@@ -16,6 +16,7 @@ execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x151
 const media = fs.readFileSync(clip).toString('base64');
 fs.unlinkSync(clip);
 const logo = fs.readFileSync(path.join(source, 'preview/app-icon.png')).toString('base64');
+const mark = fs.readFileSync(path.join(source, 'build/logo.svg')).toString('base64');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixture.js'), 'utf8');
 const styles = ['cinevault-theme.css', 'profile-avatars.css', 'preview/television.css'].map(read).join('\n');
 let companion = read('preview/mobile-library.js');
@@ -32,6 +33,7 @@ for (const [from, to] of [
 const script = text => '<script>\n' + text.replace(/<\/script/gi, '<\\/script') + '\n</script>';
 const content = read('preview/CineVault-Mobile.html')
   .replaceAll('/app-icon.png', 'data:image/png;base64,' + logo)
+  .replaceAll('/cinevault-mark.svg', 'data:image/svg+xml;base64,' + mark)
   .replace('</head>', () =>
     '<meta name="cinevault-version" content="' + version + '">\n<meta name="cinevault-viewing-sync" content="off">\n' +
     '<style>' + styles + '</style>\n</head>')

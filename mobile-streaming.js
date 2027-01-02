@@ -194,12 +194,13 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   async function open() {
     const hasViewingState = options.profiles || options.libraryState;
     const preview = path.join(__dirname, 'preview');
-    const [html, client, controls, icon, viewingSync, titleSearch, avatarScript, avatarStyle,
+    const [html, client, controls, icon, mark, viewingSync, titleSearch, avatarScript, avatarStyle,
       creatureImage, movieSpoofImage, studioAvatars, cinemaUI, themeStyle, tvStyle, tvClient] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-player-controls.js'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
+      fs.readFile(path.join(__dirname, 'build', 'logo.svg')),
       hasViewingState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null,
       fs.readFile(path.join(__dirname, 'title-search.js'), 'utf8'),
       fs.readFile(path.join(__dirname, 'profile-avatars.js')),
@@ -229,6 +230,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const serveClient = textAsset(client, JAVASCRIPT);
     const serveControls = textAsset(controls, JAVASCRIPT);
     const serveCinemaUI = textAsset(cinemaUI, JAVASCRIPT);
+    const serveMark = textAsset(mark, 'image/svg+xml; charset=utf-8');
     const serveTvClient = tvClient && textAsset(tvClient, JAVASCRIPT);
     const serveThemeStyle = textAsset(themeStyle, 'text/css; charset=utf-8');
     const serveTvStyle = textAsset(tvStyle, 'text/css; charset=utf-8');
@@ -294,6 +296,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
           .end(req.method === 'HEAD' ? undefined : icon);
         return;
       }
+      if (read && route === '/cinevault-mark.svg') return serveMark(req, res);
       if (read && route === '/hls-player.js') {
         hlsScript ??= fs.readFile(path.join(preview, 'hls-player.js'))
           .catch(error => {

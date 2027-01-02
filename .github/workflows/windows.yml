@@ -109,6 +109,43 @@ jobs:
           } finally {
             Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
           }
+      - name: Test background streaming and reopening the desktop
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs/CineVault/CineVault.exe'
+          $hostProcess = Start-Process $exe -ArgumentList '--background-streaming' -PassThru
+          function Test-Streaming {
+            try {
+              (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:47831/tv' -TimeoutSec 2 -ErrorAction Stop).StatusCode -eq 200
+            } catch { $false }
+          }
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            while (!(Test-Streaming) -and !$hostProcess.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+            $hostProcess.Refresh()
+            if ($hostProcess.HasExited -or $hostProcess.MainWindowHandle -ne [IntPtr]::Zero -or !(Test-Streaming)) {
+              throw 'CineVault did not begin streaming with the desktop hidden'
+            }
+            Start-Process $exe
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 500
+              $hostProcess.Refresh()
+            } until ($hostProcess.HasExited -or $hostProcess.MainWindowTitle -like '*CineVault*' -or (Get-Date) -ge $deadline)
+            if ($hostProcess.HasExited -or $hostProcess.MainWindowTitle -notlike '*CineVault*' -or !$hostProcess.CloseMainWindow()) {
+              throw 'The running tray instance could not reopen and close its desktop'
+            }
+            $deadline = (Get-Date).AddSeconds(15)
+            do {
+              Start-Sleep -Milliseconds 250
+              $hostProcess.Refresh()
+            } until ($hostProcess.HasExited -or $hostProcess.MainWindowHandle -eq [IntPtr]::Zero -or (Get-Date) -ge $deadline)
+            if ($hostProcess.HasExited -or $hostProcess.MainWindowHandle -ne [IntPtr]::Zero -or !(Test-Streaming)) {
+              throw 'Closing the desktop interrupted the stream host'
+            }
+          } finally {
+            Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
+          }
       - name: Test small update and relaunch
         shell: pwsh
         env:

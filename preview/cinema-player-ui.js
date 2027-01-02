@@ -1,9 +1,60 @@
+function bindPhonePlaybackGestures(video, { enabled, dismiss, seek, feedback }) {
+  let contact;
+  let tap;
+  let feedbackTimer;
+
+  function reset() {
+    contact = tap = undefined;
+  }
+
+  video.addEventListener('pointerdown', event => {
+    if (!enabled() || event.pointerType !== 'touch') return;
+    if (!event.isPrimary) return reset();
+    contact = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    video.setPointerCapture(event.pointerId);
+  });
+  video.addEventListener('pointercancel', reset);
+  video.addEventListener('pointerup', event => {
+    if (!contact || contact.id !== event.pointerId || !enabled()) return;
+    const dx = event.clientX - contact.x;
+    const dy = event.clientY - contact.y;
+    const held = event.timeStamp - contact.time;
+    contact = undefined;
+    if (held < 700 && dy >= 80 && dy > Math.abs(dx) * 1.5) {
+      reset();
+      dismiss();
+      return;
+    }
+    if (held > 250 || Math.hypot(dx, dy) > 20) return reset();
+    const bounds = video.getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left) / bounds.width;
+    const side = fraction < .42 ? -1 : fraction > .58 ? 1 : 0;
+    const previous = tap;
+    tap = side ? { side, time: event.timeStamp, x: event.clientX, y: event.clientY } : undefined;
+    if (!side || previous?.side !== side || event.timeStamp - previous.time > 320 ||
+        Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > 56) return;
+    tap = undefined;
+    if (!seek(side * 10)) return;
+    feedback.dataset.side = side < 0 ? 'left' : 'right';
+    feedback.textContent = side < 0 ? '−10 sec' : '+10 sec';
+    feedback.hidden = false;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 700);
+  });
+  const player = video.closest('dialog');
+  player.addEventListener('close', () => {
+    if (player.open) return;
+    reset();
+    clearTimeout(feedbackTimer);
+    feedback.hidden = true;
+  });
+}
+
 (function () {
   const player = document.getElementById('player');
   const surface = document.getElementById('player-surface');
   const video = player.querySelector('video');
   const play = document.getElementById('toggle-play');
-  const fullscreen = document.getElementById('fullscreen');
   const mute = document.getElementById('cinema-mute');
   const info = document.getElementById('cinema-info');
   const tracks = document.getElementById('player-tracks');
@@ -57,14 +108,6 @@
     setLabel(mute, video.muted ? 'Unmute' : 'Mute');
   }
 
-  function updateFullscreen() {
-    const active = (document.fullscreenElement || document.webkitFullscreenElement) === surface;
-    if (active) fullscreen.setAttribute('data-fullscreen', '');
-    else fullscreen.removeAttribute('data-fullscreen');
-    setLabel(fullscreen, active ? 'Exit full screen' : 'Full screen');
-    reveal();
-  }
-
   mute.onclick = () => { video.muted = !video.muted; };
   info.onclick = () => {
     if (closeInfo()) return;
@@ -74,8 +117,8 @@
   };
   for (const event of ['play', 'pause', 'ended', 'emptied']) video.addEventListener(event, updatePlaying);
   video.addEventListener('volumechange', updateMute);
-  document.addEventListener('fullscreenchange', updateFullscreen);
-  document.addEventListener('webkitfullscreenchange', updateFullscreen);
+  document.addEventListener('fullscreenchange', reveal);
+  document.addEventListener('webkitfullscreenchange', reveal);
   document.addEventListener('keydown', event => {
     if (!player.open) return;
     if (surface.hasAttribute('data-hud-hidden')) hiddenHudKeys.add(event);
@@ -94,6 +137,7 @@
   video.addEventListener('click', reveal);
   player.addEventListener('focusin', reveal);
   player.addEventListener('close', () => {
+    if (player.open) return;
     scrubbing = undefined;
     closeInfo(false);
     reveal();

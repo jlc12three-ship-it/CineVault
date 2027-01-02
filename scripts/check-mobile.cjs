@@ -126,6 +126,7 @@ async function check() {
     assert.equal(await compressed.text(), await uncompressed.text());
     assert.equal((await fetch(origin + '/catalogue')).status, 401);
     assert.equal((await fetch(origin + '/app-icon.png')).headers.get('content-type'), 'image/png');
+    assert.match((await fetch(origin + '/cinevault-mark.svg')).headers.get('content-type'), /^image\/svg\+xml/);
     const wrongCode = await fetch(origin + '/connect', {
       method: 'POST', headers: { 'X-CineVault-Code': 'invalid' }
     });

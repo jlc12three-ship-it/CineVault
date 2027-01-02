@@ -23,8 +23,9 @@ class Video extends EventTarget {
   fail(code) { this.error = { code }; this.onerror(); }
 }
 
-function fixture(respond, startAt = 0) {
+function fixture(respond, startAt = 0, television = false) {
   const window = new EventTarget();
+  const navigator = { onLine: true };
   const video = new Video();
   const session = { item: { id: 'film' }, wantsPlayback: true, resume: startAt, waitForSeek: startAt > 0 };
   const requests = [];
@@ -35,7 +36,7 @@ function fixture(respond, startAt = 0) {
   let timer = 0;
   let closed = false;
   const create = vm.runInNewContext(client + '\ncreateMobilePlaybackSource', {
-    AbortController, window, navigator: { onLine: true },
+    AbortController, window, navigator,
     fetch(url, options) {
       requests.push([url, options.headers]);
       return respond(url, options);
@@ -48,6 +49,7 @@ function fixture(respond, startAt = 0) {
   });
   const source = create(video, session, {
     current: () => !closed,
+    television,
     status: (message, retry = false) => states.push({ message, retry }),
     mode: mode => modes.push(mode),
     loadHls: () => { throw Error('Native HLS should be used'); },
@@ -55,6 +57,11 @@ function fixture(respond, startAt = 0) {
   });
   return {
     source, video, session, requests, states, modes, stopped,
+    async network(connected) {
+      navigator.onLine = connected;
+      window.dispatchEvent(new Event(connected ? 'online' : 'offline'));
+      await flush();
+    },
     async retryAfter(delay) {
       const task = [...timers].find(([, entry]) => entry.delay === delay);
       assert.ok(task, 'Expected reconnect after ' + delay + ' ms');
@@ -255,6 +262,33 @@ function checkWebosDiscovery() {
   await stalling.retryAfter(1600);
   assert.equal(stalling.source.seekPosition(), 28, 'A brief recovery does not reset the retry budget');
   stalling.close();
+
+  for (const television of [false, true]) {
+    const reconnecting = fixture(() => direct(), 42, television);
+    await reconnecting.source.start();
+    reconnecting.source.setPosition(42);
+    reconnecting.source.playWhenReady();
+    reconnecting.video.currentTime = 53.5;
+    reconnecting.video.dispatchEvent(new Event('timeupdate'));
+    reconnecting.video.readyState = 0;
+    reconnecting.video.currentTime = 0;
+    await reconnecting.network(false);
+    assert.match(reconnecting.states.at(-1).message, /Waiting for Wi-Fi/);
+    assert.equal(reconnecting.requests.length, 1, 'Keep the retry budget while Wi-Fi is down');
+    assert.equal(reconnecting.session.resume, 53.5, 'Preserve the last real frame when the media clock resets');
+    reconnecting.source.seekTo(31, true);
+    await reconnecting.retryAfter(70);
+    assert.equal(reconnecting.requests.length, 1, 'A seek while offline must not open a connection');
+    await reconnecting.network(true);
+    assert.match(reconnecting.requests.at(-1)[0], /start=31\.000$/);
+    assert.equal(reconnecting.video.played, 1, 'Wait for the target before restarting playback');
+    reconnecting.video.readyState = 4;
+    assert.equal(reconnecting.source.restorePoint(), 31);
+    reconnecting.source.setPosition(31);
+    reconnecting.source.playWhenReady();
+    assert.equal(reconnecting.video.played, 2);
+    reconnecting.close();
+  }
 
   const busy = fixture(() => new Response(null, { status: 503 }));
   await busy.source.start();

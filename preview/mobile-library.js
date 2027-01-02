@@ -99,22 +99,13 @@
     scheduleFeature();
   }
   const video = player.querySelector('video');
-  const fullscreen = $('fullscreen');
   const requestPlayerFullscreen = playerSurface.requestFullscreen || playerSurface.webkitRequestFullscreen;
-  const requestVideoFullscreen = video.webkitEnterFullscreen || video.requestFullscreen || video.webkitRequestFullscreen;
-  const requestFullscreen = requestPlayerFullscreen || requestVideoFullscreen;
   const playerControls = createMobilePlayerControls(video, player);
   const buttons = [...document.querySelectorAll('[data-view]')];
-  const sidebarToggle = $('sidebar-toggle');
-  function expandSidebar(expanded) {
-    document.body.classList.toggle('sidebar-expanded', expanded);
-    sidebarToggle.setAttribute('aria-expanded', String(expanded));
-    sidebarToggle.setAttribute('aria-label', (expanded ? 'Collapse' : 'Expand') + ' CineVault sidebar');
-  }
-  sidebarToggle.onclick = () => expandSidebar(sidebarToggle.getAttribute('aria-expanded') === 'false');
-  document.addEventListener('click', event => {
-    if (!sidebarToggle.parentElement.contains(event.target)) expandSidebar(false);
-  });
+  let playbackHistory = false;
+  let returningFromPlayback = false;
+  let closingPlayer = false;
+  let fullscreenSession;
   const search = $('search');
   const { normalizeTitle, titleKeys, titleMatchScore, splitTitleYear } = CineVaultTitleSearch;
   const grid = $('catalogue-grid');
@@ -223,9 +214,7 @@
     const wasTv = isTelevision();
     const tv = tvRoute || (wide.matches && !mobilePreferred && !touchFirst.matches && !handheldDevice);
     document.body.classList.toggle('tv-layout', tv);
-    video.controls = nativeVideoFullscreen();
     $('cinema-info').querySelector('.cinema-label').textContent = tv ? 'Playback info' : 'Playback options';
-    fullscreen.hidden = !(tv ? requestPlayerFullscreen : requestFullscreen);
     showLayoutControls();
     catalogueLayoutWidth = undefined;
     if (wasTv !== tv && libraryHasLoaded && view === 'home') renderFeature();
@@ -413,7 +402,9 @@
   function setProgress(session, finished = false, replace = false) {
     const { id } = session.item;
     const position = Math.floor(session.waitForSeek ? session.lastPlaybackPosition : session.source?.position() ?? 0);
-    if (!finished && (!Number.isFinite(position) || position < 15)) return;
+    const previous = progressRecords[id];
+    const deliberateRewind = previous && (session.userSought || previous.position < 15);
+    if (!finished && (!Number.isFinite(position) || position < 15 && !deliberateRewind)) return;
     const duration = Math.max(position, session.source?.duration() || 0, session.playbackDuration || 0);
     const value = finished ? null : { position, duration };
     if (finished) delete progressRecords[id];
@@ -436,7 +427,7 @@
       session.source.playWhenReady();
     }
   }
-  for (const name of ['loadedmetadata', 'progress', 'durationchange', 'timeupdate']) {
+  for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'progress', 'durationchange', 'timeupdate']) {
     video.addEventListener(name, restoreProgress);
   }
   video.addEventListener('pause', () => { if (playback && !video.ended) setProgress(playback); });
@@ -477,12 +468,17 @@
     session.abort.abort();
     session.source?.stop();
   }
-  player.addEventListener('close', () => {
-    if (player.open) return;
+  function finishPlayer() {
+    if (!playback) return;
+    exitPlayerFullscreen();
+    releasePlaybackHistory();
     cancelEpisodeCountdown();
     stopPlaybackSession();
     renderContinueShelf();
     renderRecommendedShelf();
+  }
+  player.addEventListener('close', () => {
+    if (!player.open) finishPlayer();
   });
 
   function play(item, resume = true, { advance = false, origin } = {}) {
@@ -519,7 +515,7 @@
 
     const heading = $('player-title');
     const title = [item.title, item.subtitle].filter(Boolean).join(' · ');
-    displayTitleArtwork(heading, item, title, 'cinema-title-logo');
+    displayTitleArtwork(heading, item, title, 'cinema-title-logo', false);
     retryPlayback.hidden = true;
     showPlaybackMode();
     showPlayerStatus('Opening video…');
@@ -527,7 +523,8 @@
     if (player.open) $('toggle-play').focus();
     else {
       openDialog(player, $('toggle-play'), origin);
-      if (!isTelevision()) enterFullscreen(true);
+      holdPlaybackHistory();
+      if (!isTelevision()) enterFullscreen();
     }
     void playerControls.begin(session, () => {
       if (!current()) return;
@@ -542,10 +539,43 @@
     if (playback) void playback.source.retry(bandwidthPlayback.getAttribute('aria-pressed') === 'true' ? 'direct' : 'low-bandwidth');
   };
 
-  $('close-player').onclick = () => {
-    exitPlayerFullscreen();
-    closeDialog(player);
-  };
+  async function dismissPlayer() {
+    if (!player.open || closingPlayer) return;
+    closingPlayer = true;
+    try {
+      const leavingFullscreen = exitPlayerFullscreen();
+      if (leavingFullscreen) await leavingFullscreen;
+      if (player.open) {
+        finishPlayer();
+        closeDialog(player);
+      }
+    } finally {
+      closingPlayer = false;
+    }
+  }
+  function holdPlaybackHistory() {
+    if (!player.open || returningFromPlayback || isTelevision() && !launchedFromWebos) return;
+    history.pushState({ ...history.state, cineVaultPlayback: true }, '', location.href);
+    playbackHistory = true;
+  }
+  function releasePlaybackHistory() {
+    if (!playbackHistory) return;
+    playbackHistory = false;
+    if (history.state?.cineVaultPlayback) {
+      returningFromPlayback = true;
+      history.back();
+    }
+  }
+  window.addEventListener('popstate', event => {
+    if (returningFromPlayback) {
+      returningFromPlayback = false;
+      holdPlaybackHistory();
+      return;
+    }
+    if (!playbackHistory || event.state?.cineVaultPlayback) return;
+    playbackHistory = false;
+    dismissPlayer();
+  });
   detailScrim.onclick = () => closeDialog(details);
   const outsideDetails = event => {
     const bounds = details.getBoundingClientRect();
@@ -574,43 +604,41 @@
   $('toggle-play').onclick = () => requestPlayback(video.paused);
   $('seek-back').onclick = () => playerControls.seek(-10);
   $('seek-forward').onclick = () => playerControls.seek(10);
+  bindPhonePlaybackGestures(video, {
+    enabled: () => player.open && !isTelevision(),
+    dismiss: dismissPlayer,
+    seek: playerControls.seek,
+    feedback: $('touch-seek-feedback')
+  });
   function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement;
   }
-  function nativeVideoFullscreen() {
-    return fullscreenElement() === video || video.webkitDisplayingFullscreen === true;
-  }
   function exitPlayerFullscreen() {
+    fullscreenSession = undefined;
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
-    if (fullscreenElement() !== playerSurface || !exit) return false;
-    void Promise.resolve(exit.call(document)).catch(() => {});
-    return true;
+    if (fullscreenElement() !== playerSurface || !exit) return;
+    try { return Promise.resolve(exit.call(document)).catch(() => {}); }
+    catch {}
   }
   function fullscreenChanged() {
-    applyLayout();
-  }
-  function enterFullscreen(automatic = false) {
-    const request = requestPlayerFullscreen || (!automatic && requestVideoFullscreen);
-    if (!request || fullscreenElement() || nativeVideoFullscreen()) return;
-    if (!requestPlayerFullscreen) video.controls = true;
-    function reportUnavailable() {
-      applyLayout();
-      if (!automatic && !isTelevision() && requestPlayerFullscreen && video.webkitEnterFullscreen && video.readyState) {
-        try { video.webkitEnterFullscreen(); return; } catch {}
-      }
-      if (!automatic) showPlayerStatus('Full screen is unavailable on this device.');
+    if (fullscreenElement() === playerSurface) {
+      if (player.open) fullscreenSession = playback;
+      else exitPlayerFullscreen();
+    } else {
+      const leavingCurrentPlayer = fullscreenSession && fullscreenSession === playback;
+      fullscreenSession = undefined;
+      if (leavingCurrentPlayer) dismissPlayer();
     }
+  }
+  function enterFullscreen() {
+    if (!requestPlayerFullscreen || fullscreenElement()) return;
+    // Safari and embedded previews may use the existing viewport-sized player.
     try {
-      void Promise.resolve(request.call(requestPlayerFullscreen ? playerSurface : video)).catch(reportUnavailable);
-    } catch {
-      reportUnavailable();
-    }
+      void Promise.resolve(requestPlayerFullscreen.call(playerSurface)).catch(() => {});
+    } catch {}
   }
-  fullscreen.onclick = () => { if (!exitPlayerFullscreen()) enterFullscreen(); };
   document.addEventListener('fullscreenchange', fullscreenChanged);
   document.addEventListener('webkitfullscreenchange', fullscreenChanged);
-  video.addEventListener('webkitbeginfullscreen', fullscreenChanged);
-  video.addEventListener('webkitendfullscreen', fullscreenChanged);
 
   function artwork(path, className, size) {
     const image = document.createElement('img');
@@ -626,22 +654,24 @@
     return isTelevision() && window.innerWidth * (window.devicePixelRatio || 1) >= 2560;
   }
 
-  function displayTitleArtwork(heading, item, label, className) {
+  function displayTitleArtwork(heading, item, label, className, allowPoster = true) {
     const sources = [
       [highResolutionTelevision() && item.logo, 'original', false],
       [item.logo, 'w500', false],
-      [item.poster || item.backdrop, 'w185', true]
+      [allowPoster && (item.poster || item.backdrop), 'w185', true]
     ].filter(([path]) => path);
     function showNext() {
       const source = sources.shift();
-      const image = source ? artwork(source[0], className, source[1]) : document.createElement('img');
+      if (!source) {
+        heading.textContent = label;
+        return;
+      }
+      const image = artwork(source[0], className, source[1]);
       image.alt = label;
       image.className = className;
-      if (!source || source[2]) image.classList.add('tv-title-icon');
-      if (source) image.onerror = () => { if (heading.contains(image)) showNext(); };
-      else image.src = '/app-icon.png';
+      if (source[2]) image.classList.add('tv-title-icon');
+      image.onerror = () => { if (heading.contains(image)) showNext(); };
       heading.replaceChildren(image);
-      return image;
     }
     showNext();
   }
@@ -816,12 +846,23 @@
     placeholder.textContent = 'CV';
     placeholder.setAttribute('aria-hidden', 'true');
     const path = landscape ? item.backdrop || item.poster : item.poster;
+    const cover = document.createElement('span');
+    cover.className = 'card-art';
     if (path) {
       const image = artwork(path, 'poster', landscape ? 'w780' : 'w342');
       image.onerror = () => image.replaceWith(placeholder);
-      node.append(image);
-    } else node.append(placeholder);
-    node.append(title);
+      cover.append(image);
+    } else cover.append(placeholder);
+    if (item.logo) {
+      const logo = artwork(item.logo, 'card-title-logo', 'w300');
+      logo.loading = 'lazy';
+      const showLogo = () => cover.classList.add('has-logo');
+      logo.onload = showLogo;
+      logo.onerror = () => logo.remove();
+      cover.append(logo);
+      if (logo.complete && logo.naturalWidth) showLogo();
+    }
+    node.append(cover, title);
     if (item.subtitle) {
       const subtitle = document.createElement('small');
       subtitle.textContent = item.subtitle;
@@ -1270,10 +1311,7 @@
     if (moveFocus) (grid.querySelector('button') || buttons.find(button => button.dataset.view === view))?.focus();
     else if (view === 'search' && !document.body.classList.contains('tv-layout')) search.focus();
   }
-  for (const button of buttons) button.onclick = () => {
-    expandSidebar(false);
-    changeView(button.dataset.view);
-  };
+  for (const button of buttons) button.onclick = () => changeView(button.dataset.view);
   search.oninput = event => {
     if (event.isComposing) return;
     scheduleCompanionSearch(search.value.trim());
@@ -1404,12 +1442,8 @@
     if (inNav >= 0) {
       if (x > 0) {
         if (active.dataset.view !== view) changeView(active.dataset.view);
-        expandSidebar(false);
         target = entryToTelevisionView();
-      } else if (y) target = buttons[inNav + y] || (y < 0 ? sidebarToggle : undefined);
-    } else if (active === sidebarToggle) {
-      if (y > 0) target = buttons[0];
-      else if (x > 0) target = topAction || entryToTelevisionView();
+      } else if (y) target = buttons[inNav + y] || (y < 0 ? topAction : undefined);
     } else if (active === profileSwitch) {
       if (y > 0) target = entryToTelevisionView() || navigation;
       else if (x < 0) target = navigation;
@@ -1471,9 +1505,8 @@
   }
 
   function goBack(modal, browserBack) {
-    if (nativeVideoFullscreen()) return false;
     if (modal === player) {
-      if (!playerControls.closeTracks() && !window.CineVaultCinemaUI?.closeInfo?.() && !exitPlayerFullscreen()) closeDialog(player);
+      if (!playerControls.closeTracks() && !window.CineVaultCinemaUI?.closeInfo?.()) dismissPlayer();
     } else if (modal === profilePicker) $('profile-close').click();
     else if (modal) closeDialog(modal);
     else if (browserBack && view !== 'home') {
@@ -1531,11 +1564,11 @@
       if (goBack(modal, browserBack)) event.preventDefault();
       return;
     }
-    if (nativeVideoFullscreen() || !active) return;
+    if (!active) return;
     if (modal === player) {
       const playKeys = {
         MediaPause: () => requestPlayback(false), MediaPlay: () => requestPlayback(true),
-        MediaPlayPause: () => requestPlayback(video.paused), MediaStop: () => $('close-player').click(),
+        MediaPlayPause: () => requestPlayback(video.paused), MediaStop: dismissPlayer,
         MediaRewind: () => playerControls.seek(-10), MediaFastForward: () => playerControls.seek(10)
       };
       if (playKeys[key]) {

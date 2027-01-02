@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net: electronNet, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net: electronNet, shell, Tray } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
@@ -13,7 +13,14 @@ const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
 const model = 'qwen2.5:7b';
 const execFileAsync = promisify(execFile);
 const runtime = app.isPackaged ? path.join(process.resourcesPath, 'runtime') : path.join(__dirname, 'runtime');
+const backgroundArgument = '--background-streaming';
+const loginItem = { name: 'CineVaultStreaming', args: [backgroundArgument] };
 let window;
+let tray;
+let desktopReady = false;
+let showAtStartup = !process.argv.includes(backgroundArgument);
+let quitting = false;
+let streamingShutdown;
 let libraryRoots = [];
 const rootLimits = { movie: 4, tv: 4, misc: 1 };
 const verifiedLibraryScans = new Map();
@@ -469,8 +476,21 @@ async function mobileStatusWithQr(status) {
   const qrCode = require('qrcode');
   const qrCodes = await Promise.all(status.urls.map(url =>
     qrCode.toDataURL(url, { width: 240, margin: 4 })));
-  return { ...status, qrCodes };
+  return { ...status, qrCodes, startAtLogin: mobileLoginStatus() };
 }
+
+function mobileLoginStatus() {
+  if (process.platform !== 'win32' || !app.isPackaged) return null;
+  const { openAtLogin, executableWillLaunchAtLogin } = app.getLoginItemSettings({ args: loginItem.args });
+  return openAtLogin && executableWillLaunchAtLogin;
+}
+
+ipcMain.handle('mobile-stream-login', (event, enabled) => {
+  verifyMobileSender(event);
+  if (typeof enabled !== 'boolean' || mobileLoginStatus() === null) return null;
+  app.setLoginItemSettings({ ...loginItem, openAtLogin: enabled });
+  return mobileLoginStatus();
+});
 
 ipcMain.handle('mobile-stream-status', event => {
   verifyMobileSender(event);
@@ -489,9 +509,9 @@ ipcMain.handle('mobile-stream-refresh', (event, entries) => {
   verifyMobileSender(event);
   mobileStreaming.update(allowedMobileEntries(entries));
 });
-ipcMain.handle('mobile-stream-stop', event => {
+ipcMain.handle('mobile-stream-stop', async event => {
   verifyMobileSender(event);
-  return mobileStreaming.stop();
+  return mobileStatusWithQr(await mobileStreaming.stop());
 });
 ipcMain.handle('mobile-stream-copy', (event, index, mode) => {
   verifyMobileSender(event);
@@ -963,11 +983,38 @@ ipcMain.handle('ai-complete', async (_event, args) => {
   return { choices: [{ message: { content: result.message.content } }] };
 });
 
+function openDesktopWindow() {
+  showAtStartup = true;
+  if (!desktopReady || !window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+function keepStreamingInTray() {
+  if (tray) return true;
+  if (process.platform !== 'win32') return false;
+  try {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'preview', 'app-icon.png'));
+    tray = new Tray(icon.resize({ width: 24, height: 24 }));
+    tray.setToolTip('CineVault');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open CineVault', click: openDesktopWindow },
+      { label: 'Quit CineVault', click: () => app.quit() }
+    ]));
+    tray.on('double-click', openDesktopWindow);
+    return true;
+  } catch {
+    tray?.destroy();
+    tray = undefined;
+    return false;
+  }
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
+  app.on('second-instance', (_event, commandLine) => {
+    if (!commandLine.includes(backgroundArgument)) openDesktopWindow();
   });
   app.whenReady().then(async () => {
     const storedRoots = await fs.readFile(path.join(app.getPath('userData'), 'film-folder.json'), 'utf8')
@@ -978,6 +1025,11 @@ else {
       width: 1450, height: 950, show: false, frame: false, autoHideMenuBar: true, title: 'CineVault', backgroundColor: '#101113',
       icon: path.join(__dirname, 'build', 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    window.on('close', event => {
+      if (quitting || !mobileStreaming.isRunning() || !keepStreamingInTray()) return;
+      event.preventDefault();
+      window.hide();
     });
     window.webContents.session.webRequest.onBeforeSendHeaders({
       urls: ['https://www.youtube-nocookie.com/embed/*']
@@ -1003,17 +1055,21 @@ else {
     require('./updates').registerUpdates(window);
     window.setMenuBarVisibility(false);
     await window.loadFile('index.html');
-    window.maximize();
-    window.show();
+    desktopReady = true;
+    if (showAtStartup || !keepStreamingInTray()) {
+      window.maximize();
+      window.show();
+    }
   }).catch(error => {
     dialog.showErrorBox('CineVault could not start', error.message);
     app.quit();
   });
   app.on('before-quit', event => {
+    quitting = true;
     ollama?.kill();
     if (!mobileStreaming.isRunning()) return;
     event.preventDefault();
-    void mobileStreaming.stop().catch(() => {}).finally(() => app.quit());
+    streamingShutdown ??= mobileStreaming.stop().catch(() => {}).finally(() => app.quit());
   });
   app.on('window-all-closed', () => app.quit());
 }
