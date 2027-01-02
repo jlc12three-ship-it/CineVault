@@ -353,7 +353,40 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
   .profile-choice:focus,.profile-choice:hover{transform:none}
 }
 #player-track-status{margin:4px 0}
-#player-track-status:empty{display:none}
+#player-track-status:empty,#catalogue-message:empty{display:none}
+.tv-save-help,.tv-layout .phone-save-help{display:none}
+.tv-layout .tv-save-help{display:block}
+.tv-layout summary .tv-save-help{display:inline}
+body:not(.tv-layout) #connection.library-connected{display:none}
+body:not(.tv-layout) #player{padding:0;width:min(680px,100vw);max-width:100%;border-radius:16px;background:#131316}
+body:not(.tv-layout) #player .cinema-head{margin:0;padding:7px 9px 7px 15px;min-width:0}
+body:not(.tv-layout) #player-title{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body:not(.tv-layout) #player video{max-height:65vh;background:#000}
+body:not(.tv-layout) #player .cinema-controls{display:flex;flex-direction:column;padding:0 12px max(8px,env(safe-area-inset-bottom))}
+body:not(.tv-layout) #player .player-timeline{order:-3;gap:7px;margin-top:3px}
+body:not(.tv-layout) #player .player-time{font-size:12px}
+body:not(.tv-layout) #player .player-actions{order:-2;justify-content:flex-start;align-items:center;flex-wrap:nowrap;gap:2px;padding:0}
+body:not(.tv-layout) #player .cinema-actions-right{margin-inline-start:auto;gap:2px;flex-wrap:nowrap}
+body:not(.tv-layout) #player .cinema-icon:not([hidden]){display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;flex:none;padding:0;border:0;border-radius:50%;background:transparent;color:#f5efe5}
+body:not(.tv-layout) #player .cinema-icon>svg{display:block;width:22px;height:22px}
+body:not(.tv-layout) #player .cinema-icon .cinema-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+body:not(.tv-layout) #player #toggle-play{background:var(--gold);color:#211b16}
+body:not(.tv-layout) #player #toggle-play[data-playing] .cinema-play,
+body:not(.tv-layout) #player #toggle-play:not([data-playing]) .cinema-pause,
+body:not(.tv-layout) #player #fullscreen[data-fullscreen] .cinema-expand,
+body:not(.tv-layout) #player #fullscreen:not([data-fullscreen]) .cinema-shrink{display:none}
+body:not(.tv-layout) #player #cinema-info .cinema-tv-info,.tv-layout #player #cinema-info .cinema-phone-info{display:none}
+body:not(.tv-layout) #player #cinema-info[aria-expanded="true"]{background:#302923;color:var(--gold)}
+body:not(.tv-layout) #player .player-stream-info{margin:0}
+body:not(.tv-layout) #player-surface:not([data-info-open]) :is(#player-stream-mode,#compatible-playback,#playback-bandwidth,#player-seek-available,#episode-autoplay),
+body:not(.tv-layout) #player-surface:not([data-info-open]) #player-track-toggle:not([hidden]){display:none}
+body:not(.tv-layout) #player #player-status:not([hidden]){margin:8px 0;font-size:13px}
+body:not(.tv-layout) #player-surface[data-info-open] .player-stream-info{margin:8px 0 4px}
+body:not(.tv-layout) #player #player-tracks{margin-top:8px}
+@media(max-width:700px){
+  body:not(.tv-layout) #player{max-height:95dvh}
+  body:not(.tv-layout) #hero-position{display:none}
+}
 @media(max-width:580px){
   .player-timeline{gap:7px}
   #player video{max-height:55vh}
@@ -364,7 +397,7 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 </style>
 </head>
 <body>
-<header><div class="brand"><img src="/app-icon.png" alt=""><strong>CineVault</strong></div><div class="header-controls"><small id="connection" role="status">Connecting to your PC…</small><button id="profile-switch" type="button" class="secondary" aria-haspopup="dialog" hidden>Profiles</button><button id="layout-switch" class="secondary" hidden>TV mode</button></div></header>
+<header><div class="brand"><img src="/app-icon.png" alt=""><strong>CineVault</strong></div><div class="header-controls"><small id="connection" role="status">Connecting to your PC…</small><button id="profile-switch" type="button" class="secondary" aria-haspopup="dialog" hidden>Profiles</button></div></header>
 <main>
 <section id="pair" class="pair" hidden>
 <h1>Connect to CineVault</h1>
@@ -406,7 +439,7 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 <p id="catalogue-message" role="status"></p>
 <div id="catalogue-grid" class="grid virtualCatalogue"></div>
 <button id="more" type="button" class="secondary" hidden>Load more</button>
-<details><summary id="install-help">Save CineVault on this device</summary><p>On a TV, bookmark this page or choose Add shortcut to Home in the browser menu if available. On iPhone, use Safari’s Share menu. On Android, use Chrome’s menu and choose Add to home screen.</p></details>
+<details><summary id="install-help"><span class="phone-save-help">Device options</span><span class="tv-save-help">Save CineVault on this device</span></summary><button id="layout-switch" class="secondary" hidden>Open TV view</button><p class="phone-save-help">Save CineVault to your home screen from your browser menu.</p><p class="tv-save-help">Bookmark CineVault or add a Home shortcut from the TV browser menu.</p></details>
 </div>
 </section>
 <p id="failure" role="status" hidden></p>
@@ -473,7 +506,7 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
     <button id="fullscreen" type="button" class="cinema-icon secondary" hidden><svg class="cinema-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><svg class="cinema-shrink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9h5V4m11 5h-5V4m-6 16v-5H4m11 5v-5h5"/></svg><span class="cinema-label">Full screen</span></button>
     <button id="cinema-mute" type="button" class="cinema-icon tv-player-only secondary"><svg class="cinema-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><svg class="cinema-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="m16 9 5 6m0-6-5 6"/></svg><span class="cinema-label">Mute</span></button>
     <button id="player-track-toggle" type="button" class="cinema-icon secondary" aria-expanded="false" aria-controls="player-tracks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4m2 0h4M7 14h10"/></svg><span class="cinema-label">Audio &amp; subtitles</span></button>
-    <button id="cinema-info" type="button" class="cinema-icon tv-player-only secondary" aria-expanded="false" aria-controls="cinema-stream-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10v8m0-12h.01"/></svg><span class="cinema-label">Playback info</span></button>
+    <button id="cinema-info" type="button" class="cinema-icon secondary" aria-expanded="false" aria-controls="cinema-stream-info"><svg class="cinema-tv-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10v8m0-12h.01"/></svg><svg class="cinema-phone-info" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg><span class="cinema-label">Playback info</span></button>
   </div>
 </div>
 <section id="player-tracks" aria-labelledby="player-track-heading" hidden>

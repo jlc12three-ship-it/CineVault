@@ -196,18 +196,21 @@
   const layoutSwitch = $('layout-switch');
   const tvDevice = /web0s|webos|netcast|smart-tv|smarttv|hbbtv|aft|android tv/i.test(navigator.userAgent);
   const tvRoute = location.pathname === '/tv' || tvDevice;
+  const touchFirst = window.matchMedia('(pointer: coarse)');
   const isTelevision = () => document.body.classList.contains('tv-layout');
   function showLayoutControls() {
     const tv = isTelevision();
     layoutSwitch.hidden = tv || !libraryHasLoaded;
     $('connection').classList.toggle('tv-connected', tv && libraryHasLoaded);
+    $('connection').classList.toggle('library-connected', libraryHasLoaded);
   }
   function applyLayout() {
     let mobilePreferred = false;
     try { mobilePreferred = localStorage.getItem('cv-stream-layout') === 'mobile'; } catch {}
-    const tv = tvRoute || (wide.matches && !mobilePreferred);
+    const tv = tvRoute || (wide.matches && !mobilePreferred && !touchFirst.matches);
     document.body.classList.toggle('tv-layout', tv);
-    video.controls = !tv || nativeVideoFullscreen();
+    video.controls = nativeVideoFullscreen();
+    $('cinema-info').querySelector('.cinema-label').textContent = tv ? 'Playback info' : 'Playback options';
     fullscreen.hidden = !(tv ? requestPlayerFullscreen : requestFullscreen);
     showLayoutControls();
     heroControls.hidden = tv || features.length < 2;
@@ -218,6 +221,8 @@
   layoutSwitch.onclick = () => location.assign('/tv');
   if (wide.addEventListener) wide.addEventListener('change', applyLayout);
   else wide.addListener?.(applyLayout);
+  if (touchFirst.addEventListener) touchFirst.addEventListener('change', applyLayout);
+  else touchFirst.addListener?.(applyLayout);
   applyLayout();
 
   function showPlayerStatus(text) {
@@ -551,6 +556,7 @@
   };
   document.addEventListener('fullscreenchange', fullscreenChanged);
   document.addEventListener('webkitfullscreenchange', fullscreenChanged);
+  video.addEventListener('webkitbeginfullscreen', fullscreenChanged);
   video.addEventListener('webkitendfullscreen', fullscreenChanged);
 
   function artwork(path, className, size) {
