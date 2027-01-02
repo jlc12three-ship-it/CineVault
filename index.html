@@ -887,7 +887,7 @@ function showMobileStreaming(status){
         <button type="button" onclick="copyMobileStreaming(${index})">Copy phone pairing link</button>
       </details></div>`).join('');
     settings.innerHTML=`<ol class="streamingGuide">
-      <li>Keep this PC awake and signed in, and connect the TV to the same home network. You can close the CineVault window.</li>
+      <li>Keep this PC awake and connect the TV to the same home network. You can close the CineVault window.</li>
       <li>${status.tvDiscovery?`Open the CineVault TV app and choose <strong>${esc(status.serverName)}</strong>.`:'Open the CineVault TV app. The TV browser address below is available if the PC doesn’t appear.'}</li>
       <li>Enter the pairing code <strong>${esc(status.code)}</strong> on the TV.</li>
     </ol>${install}<details><summary>TV browser address and phone pairing</summary><div class="streamingAddresses">${addresses}</div></details>
@@ -899,6 +899,10 @@ function showMobileStreaming(status){
   $('stopMobileStreaming').hidden=!status.running;
   $('mobileLoginLabel').hidden=typeof status.startAtLogin!=='boolean';
   $('mobileStartAtLogin').checked=status.startAtLogin===true;
+  $('mobileStartAtLogin').disabled=status.bootEnabled===true;
+  $('mobileBootLabel').hidden=!status.bootSupported;
+  $('mobileStartAtBoot').checked=status.bootEnabled===true;
+  $('mobileBootHelp').hidden=!status.bootSupported;
 }
 let mobileRefreshTimer;
 function scheduleMobileLibraryRefresh(){
@@ -920,7 +924,7 @@ async function changeMobileStreaming(action){
     if(action==='stop')localStorage.setItem('cvMobileAutoStart','off');
     const started=action==='start'||action==='auto';
     if(window.desktop.setMobileStreamingOnLogin){
-      const firstLibrary=started&&status.count>0&&!localStorage.getItem('cvMobileLoginConfigured');
+      const firstLibrary=started&&!status.bootEnabled&&status.count>0&&!localStorage.getItem('cvMobileLoginConfigured');
       if(firstLibrary||action==='stop'){
         localStorage.setItem('cvMobileLoginConfigured','yes');
         if(typeof status.startAtLogin==='boolean'){
@@ -944,6 +948,19 @@ async function changeMobileLogin(enabled){
     }
     control.checked=(await window.desktop.setMobileStreamingOnLogin(enabled))===true;
     if(enabled&&!control.checked)notify('Enable CineVault under Windows Settings → Apps → Startup.');
+  }catch(error){
+    control.checked=!enabled;
+    notify(error.message);
+  }finally{control.disabled=false;}
+}
+async function changeMobileBoot(enabled){
+  const control=$('mobileStartAtBoot');
+  control.disabled=true;
+  try{
+    const status=await window.desktop.setMobileStreamingAtBoot(enabled,mobileCatalogEntries());
+    localStorage.removeItem('cvMobileAutoStart');
+    if(enabled)localStorage.setItem('cvMobileLoginConfigured','yes');
+    showMobileStreaming(status);
   }catch(error){
     control.checked=!enabled;
     notify(error.message);
@@ -978,7 +995,7 @@ function desktopSettings(){
     <section class="panel settingsCard"><h3>Film and TV matching</h3><progress id="matchProgress" aria-label="Film matching progress" max="1" value="0"></progress><p class="muted"><span id="matchReviewCount"></span> · <span id="tvMatchReviewCount"></span><span id="metaStatus" role="status">${scanStatus?' · '+esc(scanStatus):''}</span></p><div class="settingsActions"><button onclick="go('Match review')">Review matches</button><button onclick="retryQueue()">Retry film matches</button><button onclick="retryTVMatches()">Retry TV matches</button><button onclick="stop=true">Stop matching</button></div></section>
     <section class="panel settingsCard"><h3>Appearance &amp; updates</h3>${artworkPreference()}<label>Theme <select onchange="applyDesktopTheme(this.value)">${desktopThemeOptions()}</select></label><div class="settingsActions"><button onclick="showDesktopUpdate({phase:'open'})">Check for updates</button></div></section>
     <section class="panel settingsCard"><h3>Windows player</h3><label>Playback quality <select onchange="localStorage.setItem('cvDesktopPlaybackQuality',this.value)">${Object.entries({balanced:'Balanced',high:'High quality',software:'Software decoding'}).map(([value,label])=>`<option value="${value}" ${value===playbackQuality?'selected':''}>${label}</option>`).join('')}</select></label><p class="muted">Try software decoding if a video stutters or shows a black screen.</p></section>
-    <section class="panel settingsCard"><h3>Phone &amp; TV streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><label id="mobileLoginLabel" hidden><input id="mobileStartAtLogin" type="checkbox" onchange="changeMobileLogin(this.checked)"> Start streaming when I sign in to Windows</label><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
+    <section class="panel settingsCard"><h3>Phone &amp; TV streaming</h3><div id="mobileStreamingStatus"></div><div class="settingsActions"><button id="startMobileStreaming" onclick="changeMobileStreaming('start')">Start streaming</button><button id="stopMobileStreaming" onclick="changeMobileStreaming('stop')" hidden>Stop streaming</button></div><label id="mobileLoginLabel" hidden><input id="mobileStartAtLogin" type="checkbox" onchange="changeMobileLogin(this.checked)"> Start streaming when I sign in to Windows</label><label id="mobileBootLabel" hidden><input id="mobileStartAtBoot" type="checkbox" onchange="changeMobileBoot(this.checked)"> Stream before Windows sign-in</label><p id="mobileBootHelp" class="muted" hidden>Requires Windows approval once. Movies must be on a local drive available when the PC starts.</p><p id="mobileStreamingFeedback" class="muted" role="status"></p></section>
     ${intelPanel()}
   `:`
     <section class="panel settingsCard"><h3>Metadata connection</h3><label>TMDB API key or read token <input id="tmdbToken" type="password" autocomplete="off"></label><div class="settingsActions"><button onclick="setToken()">Save connection</button><button onclick="testToken()">Test connection</button><button onclick="hydrate()">Refresh metadata</button></div><p id="metaStatus" class="muted" role="status">${esc(scanStatus)}</p></section>

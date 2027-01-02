@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { randomBytes, randomInt, randomUUID, createHmac } = require('node:crypto');
+const { randomBytes, randomInt, randomUUID, createHmac, timingSafeEqual } = require('node:crypto');
 const { listenForTvDiscovery, tvServerInfo } = require('./tv-discovery');
 const { createMobileTranscode, shiftSubtitle } = require('./mobile-transcode');
 const { createSceneSearch } = require('./scene-search');
@@ -273,6 +273,24 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       const params = new URLSearchParams(question < 0 ? '' : req.url.slice(question + 1));
       if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
         return res.writeHead(403).end();
+      }
+      if (route === '/desktop-host') {
+        const credential = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '');
+        if (!options.control || req.method !== 'POST' || req.socket.remoteAddress !== '127.0.0.1' ||
+            host[1] !== '127.0.0.1' || !credential ||
+            !timingSafeEqual(Buffer.from(credential[1]), Buffer.from(options.controlToken))) {
+          return res.writeHead(404).end();
+        }
+        try {
+          const command = await readJsonBody(req, 256 * 1024, 'desktop operation');
+          const result = await options.control(command);
+          return textAsset(JSON.stringify(result), 'application/json; charset=utf-8')(req, res);
+        } catch (error) {
+          req.resume();
+          const status = error instanceof LibraryStateError ? error.status : 500;
+          return res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
+            .end(status === 500 ? 'The Windows startup host could not complete that operation.' : error.message);
+        }
       }
       if (req.method === 'POST' && route === '/connect') {
         if (req.headers['x-cinevault-key'] !== key) {

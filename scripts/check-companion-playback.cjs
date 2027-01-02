@@ -169,6 +169,19 @@ function checkWebosDiscovery() {
   assert.equal(directTest.video.currentTime, 65, 'Direct playback seeks on its existing byte-range source');
   directTest.close();
 
+  let restarted = false;
+  const reboot = fixture(() => {
+    if (!restarted) throw new TypeError('The PC is restarting');
+    return direct();
+  }, 42, true);
+  await reboot.source.start();
+  for (const delay of [700, 1600, 3200]) await reboot.retryAfter(delay);
+  assert.match(reboot.states.at(-1).message, /waiting.*return/i);
+  restarted = true;
+  await reboot.retryAfter(15000);
+  assert.equal(reboot.source.restorePoint(), 42, 'A TV reconnects after the quick retries expire');
+  reboot.close();
+
   let expired = false;
   const streamTest = fixture((url, options) => {
     if (url.startsWith('/convert/')) {

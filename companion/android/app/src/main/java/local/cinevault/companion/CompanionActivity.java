@@ -29,6 +29,10 @@ import java.util.concurrent.Executors;
 
 public final class CompanionActivity extends Activity {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final Runnable reconnect = () -> findPcs(true);
+    private int retryDelay = 4000;
+    private boolean waitingForPc;
+    private boolean foreground;
     private int connectionRequest;
     private String serverId;
     private WebView library;
@@ -86,8 +90,7 @@ public final class CompanionActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
-                    status.setText("PC unavailable. Check Wi-Fi and open CineVault on your PC.");
-                    retry.setVisibility(View.VISIBLE);
+                    waitForPc();
                 }
             }
         });
@@ -128,6 +131,8 @@ public final class CompanionActivity extends Activity {
     }
 
     private void findPcs(boolean reconnect) {
+        library.removeCallbacks(this.reconnect);
+        waitingForPc = false;
         int request = ++connectionRequest;
         String savedOrigin = server;
         String savedId = serverId;
@@ -152,6 +157,8 @@ public final class CompanionActivity extends Activity {
                             return;
                         }
                     }
+                    waitForPc();
+                    return;
                 }
                 choosePc(results);
             });
@@ -170,7 +177,7 @@ public final class CompanionActivity extends Activity {
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Enter address", (dialog, button) -> chooseServer());
         if (results.isEmpty()) {
-            prompt.setMessage("Open CineVault on your PC and connect both devices to the same home network.")
+            prompt.setMessage("Check that CineVault is running and both devices are on the same home network.")
                 .setPositiveButton("Try again", (dialog, button) -> findPcs(true));
         } else {
             String[] names = new String[results.size()];
@@ -189,8 +196,11 @@ public final class CompanionActivity extends Activity {
                 if (!isCurrent(request)) return;
                 if (verified != null) connect(verified);
                 else {
-                    status.setText("PC unavailable. Check the connection and try again.");
-                    retry.setVisibility(View.VISIBLE);
+                    if (pc.id.equals(serverId)) waitForPc();
+                    else {
+                        status.setText("PC unavailable. Check the connection and try again.");
+                        retry.setVisibility(View.VISIBLE);
+                    }
                 }
             });
         });
@@ -253,6 +263,9 @@ public final class CompanionActivity extends Activity {
     }
 
     private void openServer() {
+        waitingForPc = false;
+        library.removeCallbacks(reconnect);
+        retryDelay = 4000;
         status.setText("CineVault");
         retry.setVisibility(View.GONE);
         boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
@@ -274,13 +287,38 @@ public final class CompanionActivity extends Activity {
     @Override
     protected void onDestroy() {
         connectionRequest++;
+        library.removeCallbacks(reconnect);
         network.shutdownNow();
         super.onDestroy();
     }
 
     @Override
     protected void onPause() {
+        foreground = false;
+        library.removeCallbacks(reconnect);
         CookieManager.getInstance().flush();
         super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (waitingForPc) library.post(reconnect);
+    }
+
+    private void waitForPc() {
+        retry.setVisibility(View.VISIBLE);
+        if (serverId == null) {
+            status.setText("CineVault PC unavailable. Retry or change PC.");
+            return;
+        }
+        waitingForPc = true;
+        status.setText("Waiting for your CineVault PC to return…");
+        library.removeCallbacks(reconnect);
+        if (foreground) {
+            library.postDelayed(reconnect, retryDelay);
+            retryDelay = Math.min(15000, retryDelay * 2);
+        }
     }
 }

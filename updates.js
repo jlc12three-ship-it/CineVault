@@ -70,7 +70,7 @@ async function verifiedDownload(file, manifest) {
   }
 }
 
-function registerUpdates(window) {
+function registerUpdates(window, pauseBootHost = async () => {}) {
   const supported = app.isPackaged && process.platform === 'win32';
   const current = app.getVersion();
   const directory = path.join(app.getPath('userData'), 'updates');
@@ -218,9 +218,11 @@ function registerUpdates(window) {
     if (status.phase !== 'ready') return;
     const { version, manifest, fullInstall } = releasePatch;
     show('installing', { version });
+    let resumeBootHost;
     try {
       if (fullInstall) {
         const installer = path.join(directory, manifest.name);
+        resumeBootHost = await pauseBootHost();
         const launchError = await shell.openPath(installer);
         if (launchError) throw Error(launchError);
         app.quit();
@@ -291,6 +293,7 @@ function registerUpdates(window) {
       }
       if (ready) app.quit();
     } catch (error) {
+      if (resumeBootHost) await resumeBootHost().catch(() => {});
       show('error', { detail: error.message });
     }
   });

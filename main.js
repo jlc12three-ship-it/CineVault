@@ -8,11 +8,15 @@ const path = require('node:path');
 const { framePositions, frameSignature } = require('./film-matching');
 const { hasReachedMovieCredits } = require('./playback-progress');
 const { fingerprintPattern, fingerprintStamp, mediaFingerprint } = require('./media-fingerprint');
+const { port: streamingPort, readBootSettings, saveBootSettings, bootRequest } = require('./boot-streaming');
 
 const filmExtension = /\.(mp4|mkv|avi|mov|wmv|m4v|webm|mpg|mpeg|ts|m2ts|flv)$/i;
 const model = 'qwen2.5:7b';
 const execFileAsync = promisify(execFile);
 const runtime = app.isPackaged ? path.join(process.resourcesPath, 'runtime') : path.join(__dirname, 'runtime');
+const userData = app.getPath('userData');
+const bootFolder = path.join(userData, 'boot-runtime');
+const bootScript = app.isPackaged && process.platform === 'win32' ? path.join(bootFolder, 'stream-at-boot.ps1') : null;
 const backgroundArgument = '--background-streaming';
 const loginItem = { name: 'CineVaultStreaming', args: [backgroundArgument] };
 let window;
@@ -378,7 +382,10 @@ const { createSceneSearch } = require('./scene-search');
 const streamingFfmpeg = path.join(runtime, 'ffmpeg', 'ffmpeg.exe');
 const searchDesktopScenes = createSceneSearch(createMobileTranscode(streamingFfmpeg, libraryFilmPath));
 const companionSearches = new Map();
-const householdProfiles = require('./household-profiles').createHouseholdProfiles(app.getPath('userData'));
+const { createHouseholdProfiles } = require('./household-profiles');
+let householdProfiles = createHouseholdProfiles(userData);
+let bootSettings;
+let streamingOperations = Promise.resolve();
 let streamingKey;
 function loadStreamingKey() {
   streamingKey ??= (async () => {
@@ -413,9 +420,111 @@ function loadStreamingDiscoveryId() {
 }
 const mobileStreaming = createMobileStreaming(
   libraryFilmPath, __dirname, streamingFfmpeg,
-  { port: 47831, loadKey: loadStreamingKey, loadDiscoveryId: loadStreamingDiscoveryId,
-    profiles: householdProfiles, search: searchCompanionLibrary }
+  { port: streamingPort, loadKey: loadStreamingKey, loadDiscoveryId: loadStreamingDiscoveryId,
+    get profiles() { return householdProfiles; }, search: searchCompanionLibrary }
 );
+
+function streamOperation(work) {
+  const result = streamingOperations.then(work);
+  streamingOperations = result.catch(() => {});
+  return result;
+}
+
+async function windowsBootTask(mode) {
+  if (!bootScript) throw Error('Windows startup streaming is available in the installed app.');
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  if (mode === 'Request') {
+    await fs.mkdir(path.join(bootFolder, 'runtime'), { recursive: true });
+    for (const name of ['stream-at-boot.ps1', 'boot-runner.cjs']) {
+      await fs.copyFile(path.join(__dirname, 'scripts', name), path.join(bootFolder, name));
+    }
+    const program = await fs.readFile(path.join(__dirname, 'scripts', 'register-boot.ps1'), 'utf8');
+    const literal = value => "'" + value.replaceAll("'", "''") + "'";
+    const registration = '& {\n' + program + '\n} -InstallExe ' + literal(process.execPath) +
+      ' -DataDirectory ' + literal(userData) + ' -RunnerScript ' + literal(bootScript) + ' -OwnerSid ';
+    // Pass the reviewed registrar by value. The elevated process never executes
+    // one of the writable scripts in the owner's boot-runtime folder.
+    const elevate = "$command = " + literal(registration) + " + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value\n" +
+      "$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))\n" +
+      "$child = Start-Process -FilePath " + literal(powershell) +
+      " -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand',$encoded -Verb RunAs -Wait -PassThru\n" +
+      "exit $child.ExitCode";
+    await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+      Buffer.from(elevate, 'utf16le').toString('base64')], { windowsHide: true, timeout: 120_000 });
+    return;
+  }
+  await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', bootScript,
+    '-Mode', mode, '-DataDirectory', userData], { windowsHide: true, timeout: 120_000 });
+}
+
+async function waitForBootHost(settings, ready = true) {
+  const deadline = Date.now() + 20_000;
+  do {
+    const status = await bootRequest(settings, 'status').catch(() => null);
+    if (ready ? status : !status) return status;
+    await new Promise(resolve => setTimeout(resolve, 350));
+  } while (Date.now() < deadline);
+  throw Error(ready ? 'Windows could not start CineVault streaming. Check the Windows startup task.' :
+    'The Windows startup host is still stopping. Try again shortly.');
+}
+
+async function syncBootCatalogue(entries, start = false) {
+  bootSettings = { ...bootSettings, entries };
+  await saveBootSettings(userData, bootSettings);
+  try {
+    return await bootRequest(bootSettings, 'refresh');
+  } catch (error) {
+    if (!start) throw error;
+    await windowsBootTask('Start').catch(() => {});
+    await waitForBootHost(bootSettings);
+    return bootRequest(bootSettings, 'refresh');
+  }
+}
+
+async function stopBootHost() {
+  if (!bootSettings?.enabled) return;
+  const stopped = { ...bootSettings, enabled: false };
+  await saveBootSettings(userData, stopped);
+  await waitForBootHost(bootSettings, false);
+  await windowsBootTask('WaitStopped');
+  bootSettings = stopped;
+  householdProfiles = createHouseholdProfiles(userData);
+}
+
+async function getHouseholdProfile(profileId) {
+  return bootSettings?.enabled ? bootRequest(bootSettings, 'profile', { profileId }) : householdProfiles.get(profileId);
+}
+
+ipcMain.handle('mobile-stream-boot', (event, enabled, entries) => {
+  verifyMobileSender(event);
+  if (!bootScript || typeof enabled !== 'boolean') throw Error('Windows startup streaming is unavailable.');
+  return streamOperation(async () => {
+    const catalogue = allowedMobileEntries(entries);
+    if (!enabled) {
+      await stopBootHost();
+      return mobileStatusWithQr(await mobileStreaming.start(catalogue));
+    }
+    if (bootSettings?.enabled) return mobileStatusWithQr(await syncBootCatalogue(catalogue, true));
+    if (!catalogue.length) throw Error('Add a local film or TV folder before enabling Windows startup streaming.');
+    await Promise.all([loadStreamingKey(), loadStreamingDiscoveryId()]);
+    const previous = bootSettings;
+    const next = { version: 1, enabled: true, entries: catalogue, token: require('node:crypto').randomBytes(32).toString('hex') };
+    await mobileStreaming.stop();
+    try {
+      await saveBootSettings(userData, next);
+      bootSettings = next;
+      await windowsBootTask('Request');
+      const status = await waitForBootHost(next);
+      app.setLoginItemSettings({ ...loginItem, openAtLogin: false });
+      return mobileStatusWithQr(status);
+    } catch {
+      if (bootSettings?.enabled) await stopBootHost();
+      if (previous) await saveBootSettings(userData, previous);
+      await mobileStreaming.start(catalogue);
+      throw Error('Windows startup streaming was not enabled. CineVault will stream after sign-in.');
+    }
+  });
+});
 
 function verifyMobileSender(event) {
   if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) {
@@ -460,14 +569,17 @@ ipcMain.handle('viewing-keys', async (event, entries) => {
 });
 ipcMain.handle('household-profiles', event => {
   verifyMobileSender(event);
+  if (bootSettings?.enabled) return bootRequest(bootSettings, 'profiles');
   return householdProfiles.list();
 });
 ipcMain.handle('save-household-profile', (event, draft) => {
   verifyMobileSender(event);
+  if (bootSettings?.enabled) return bootRequest(bootSettings, 'saveProfile', { draft });
   return householdProfiles.save(draft);
 });
 ipcMain.handle('viewing-state', async (event, changes, profileId) => {
   verifyMobileSender(event);
+  if (bootSettings?.enabled) return bootRequest(bootSettings, 'viewing', { changes, profileId });
   const store = await householdProfiles.state(profileId);
   return changes === undefined ? store.snapshot() : store.apply(changes);
 });
@@ -476,7 +588,8 @@ async function mobileStatusWithQr(status) {
   const qrCode = require('qrcode');
   const qrCodes = await Promise.all(status.urls.map(url =>
     qrCode.toDataURL(url, { width: 240, margin: 4 })));
-  return { ...status, qrCodes, startAtLogin: mobileLoginStatus() };
+  return { ...status, qrCodes, startAtLogin: mobileLoginStatus(), bootSupported: Boolean(bootScript),
+    bootEnabled: Boolean(bootSettings?.enabled) };
 }
 
 function mobileLoginStatus() {
@@ -492,13 +605,20 @@ ipcMain.handle('mobile-stream-login', (event, enabled) => {
   return mobileLoginStatus();
 });
 
-ipcMain.handle('mobile-stream-status', event => {
+ipcMain.handle('mobile-stream-status', async event => {
   verifyMobileSender(event);
-  return mobileStatusWithQr(mobileStreaming.status());
+  const status = bootSettings?.enabled
+    ? await bootRequest(bootSettings, 'status').catch(() => ({ running: false, urls: [], count: 0 }))
+    : mobileStreaming.status();
+  return mobileStatusWithQr(status);
 });
-ipcMain.handle('mobile-stream-start', async (event, entries) => {
+ipcMain.handle('mobile-stream-start', (event, entries) => {
   verifyMobileSender(event);
-  return mobileStatusWithQr(await mobileStreaming.start(allowedMobileEntries(entries)));
+  return streamOperation(async () => {
+    const catalogue = allowedMobileEntries(entries);
+    return mobileStatusWithQr(bootSettings?.enabled
+      ? await syncBootCatalogue(catalogue, true) : await mobileStreaming.start(catalogue));
+  });
 });
 function allowedMobileEntries(entries) {
   if (!Array.isArray(entries)) throw Error('Could not read the CineVault library.');
@@ -507,15 +627,20 @@ function allowedMobileEntries(entries) {
 }
 ipcMain.handle('mobile-stream-refresh', (event, entries) => {
   verifyMobileSender(event);
-  mobileStreaming.update(allowedMobileEntries(entries));
+  return streamOperation(() => bootSettings?.enabled
+    ? syncBootCatalogue(allowedMobileEntries(entries)) : mobileStreaming.update(allowedMobileEntries(entries)));
 });
-ipcMain.handle('mobile-stream-stop', async event => {
+ipcMain.handle('mobile-stream-stop', event => {
   verifyMobileSender(event);
-  return mobileStatusWithQr(await mobileStreaming.stop());
+  return streamOperation(async () => {
+    await stopBootHost();
+    return mobileStatusWithQr(await mobileStreaming.stop());
+  });
 });
-ipcMain.handle('mobile-stream-copy', (event, index, mode) => {
+ipcMain.handle('mobile-stream-copy', async (event, index, mode) => {
   verifyMobileSender(event);
-  const url = mobileStreaming.status().urls[index];
+  const status = bootSettings?.enabled ? await bootRequest(bootSettings, 'status') : mobileStreaming.status();
+  const url = status.urls[index];
   if (url) clipboard.writeText(mode === 'tv' ? new URL('/tv', url).href : url);
 });
 
@@ -895,7 +1020,7 @@ async function stagePlayerLogo(logoPath, output) {
 
 ipcMain.handle('play', async (event, requestedPath, resumeAt, presentation) => {
   verifyMobileSender(event);
-  const profile = await householdProfiles.get(presentation?.profileId);
+  const profile = await getHouseholdProfile(presentation?.profileId);
   const root = typeof requestedPath === 'string' && rootForFile(requestedPath);
   if (!root) return { status: 'folder' };
   let file;
@@ -1017,6 +1142,7 @@ else {
     if (!commandLine.includes(backgroundArgument)) openDesktopWindow();
   });
   app.whenReady().then(async () => {
+    if (bootScript) bootSettings = await readBootSettings(userData).catch(() => null);
     const storedRoots = await fs.readFile(path.join(app.getPath('userData'), 'film-folder.json'), 'utf8')
       .then(JSON.parse).catch(() => null);
     libraryRoots = typeof storedRoots === 'string' ? [{ path: storedRoots, kind: 'movie' }]
@@ -1052,7 +1178,12 @@ else {
       return { action: 'deny' };
     });
     window.webContents.on('will-navigate', event => event.preventDefault());
-    require('./updates').registerUpdates(window);
+    require('./updates').registerUpdates(window, async () => {
+      if (!bootSettings?.enabled) return;
+      await windowsBootTask('Stop');
+      await windowsBootTask('WaitStopped');
+      return () => windowsBootTask('Start');
+    });
     window.setMenuBarVisibility(false);
     await window.loadFile('index.html');
     desktopReady = true;

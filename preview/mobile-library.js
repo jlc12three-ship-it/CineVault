@@ -2112,5 +2112,17 @@
     $('connection').textContent = 'Offline';
     $('failure').hidden = false;
     $('failure').textContent = error instanceof TypeError ? 'Could not reach CineVault. Check that the PC is on, then reload this page.' : error.message;
+    if (isTelevision() && error instanceof TypeError) {
+      $('failure').textContent = 'Waiting for your CineVault PC to return…';
+      const reconnectLibrary = async () => {
+        try {
+          await loadLibrary(rememberedProfile());
+          $('failure').hidden = true;
+        } catch {
+          setTimeout(reconnectLibrary, 15000);
+        }
+      };
+      setTimeout(reconnectLibrary, 5000);
+    }
   }
 })();

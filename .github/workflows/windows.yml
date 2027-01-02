@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/windows.yml'
       - 'main.js'
+      - 'boot-streaming*.js'
       - 'media-fingerprint.js'
       - 'preload.js'
       - 'index.html'
@@ -64,6 +65,7 @@ jobs:
       - run: node scripts/check-household-profiles.cjs
       - run: node scripts/check-desktop-profiles.cjs
       - run: node scripts/check-companion-playback.cjs
+      - run: node scripts/check-boot-streaming.cjs
       - run: node scripts/check-relocation.cjs
       - run: node node_modules/electron/install.js
       - name: Measure large-library navigation
@@ -146,6 +148,98 @@ jobs:
           } finally {
             Get-Process CineVault -ErrorAction SilentlyContinue | Stop-Process
           }
+      - name: Test boot streaming outside the Windows desktop session
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs/CineVault/CineVault.exe'
+          $archive = Join-Path (Split-Path -Parent $exe) 'resources\app.asar'
+          $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          $fixture = Join-Path $env:RUNNER_TEMP 'cinevault-boot-streaming'
+          $boot = Join-Path $fixture 'boot-runtime'
+          $script = Join-Path $boot 'stream-at-boot.ps1'
+          $register = Join-Path $boot 'register-boot.ps1'
+          $films = Join-Path $fixture 'films'
+          $null = New-Item -ItemType Directory -Force $films,(Join-Path $boot 'runtime')
+          node -e 'const [archive, dir] = process.argv.slice(1); for (const name of ["stream-at-boot.ps1", "register-boot.ps1", "boot-runner.cjs"]) require("node:fs").writeFileSync(require("node:path").join(dir, name), require("@electron/asar").extractFile(archive, "scripts/" + name));' $archive $boot
+          if ($LASTEXITCODE) { throw 'Could not extract the installed startup support files.' }
+          $film = Join-Path $films 'Local film.mp4'
+          $key = '7' * 48
+          $id = '5ee314c6-ae07-4b2c-a0af-e354cf313ed7'
+          [IO.File]::WriteAllText($film, 'movie fixture')
+          [IO.File]::WriteAllText((Join-Path $fixture 'mobile-stream-key'), $key)
+          [IO.File]::WriteAllText((Join-Path $fixture 'mobile-discovery-id'), $id)
+          [IO.File]::WriteAllText((Join-Path $fixture 'film-folder.json'), (ConvertTo-Json -InputObject @(@{ kind='movie'; path=$films })))
+          [IO.File]::WriteAllText((Join-Path $fixture 'boot-streaming.json'), (@{
+            version=1; enabled=$true; token=('4' * 64)
+            entries=@(@{ title='Local film'; path=$film; kidsAllowed=$true })
+          } | ConvertTo-Json -Depth 4))
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $taskName = 'CineVaultStreaming-' + $sid
+          $archiveTime = [IO.File]::GetLastWriteTimeUtc($archive)
+          $hostUrl = 'http://127.0.0.1:47831'
+          function Wait-For-Streaming {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              try {
+                $server = Invoke-RestMethod "$hostUrl/discovery" -TimeoutSec 2
+                if ($server.id -eq $id) { return }
+              } catch { }
+              Start-Sleep -Seconds 1
+            } while ((Get-Date) -lt $deadline)
+            throw 'CineVault did not start under the non-interactive account.'
+          }
+          try {
+            & $ps -NoProfile -NonInteractive -File $register -OwnerSid $sid -InstallExe $exe -DataDirectory $fixture -RunnerScript $script
+            if ($LASTEXITCODE) { throw "Task registration failed ($LASTEXITCODE)." }
+            $task = Get-ScheduledTask -TaskName $taskName
+            if ($task.Principal.LogonType -ne 'S4U' -or $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskBootTrigger') {
+              throw 'The task must use a startup trigger and a non-interactive passwordless logon.'
+            }
+            Wait-For-Streaming
+            $listener = Get-NetTCPConnection -LocalPort 47831 -State Listen | Select-Object -First 1
+            if (!$listener) { throw 'The startup host has no listening TCP port.' }
+            $worker = Get-Process -Id $listener.OwningProcess
+            if ($worker.SessionId -ne 0 -or $worker.ProcessName -ne 'CineVaultStreamingHost' -or
+                !$worker.Path.StartsWith($boot, [StringComparison]::OrdinalIgnoreCase)) {
+              throw 'The startup listener is not running in Windows session 0.'
+            }
+            $lan = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
+              $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)'
+            } | Select-Object -First 1
+            if ($lan -and (Invoke-RestMethod "http://$($lan.IPAddress):47831/discovery" -TimeoutSec 5).id -ne $id) {
+              throw 'The Windows startup host could not be reached on its LAN address.'
+            }
+            Invoke-WebRequest "$hostUrl/connect" -Method POST -Headers @{ 'X-CineVault-Key'=$key } -SessionVariable television | Out-Null
+            $catalogue = @(Invoke-RestMethod "$hostUrl/catalogue" -WebSession $television)
+            if ($catalogue.Count -ne 1 -or $catalogue[0].title -ne 'Local film') { throw 'The startup catalogue omitted the local film.' }
+            $media = Invoke-WebRequest "$hostUrl/stream/$($catalogue[0].id)" -WebSession $television -Headers @{ Range='bytes=0-4' }
+            if ($media.StatusCode -ne 206) { throw 'The startup host could not read the shared film.' }
+            Stop-ScheduledTask -TaskName $taskName
+            & $ps -NoProfile -NonInteractive -File $script -Mode WaitStopped
+            if ($LASTEXITCODE) { throw 'Could not stop the startup host for the restart test.' }
+            Start-ScheduledTask -TaskName $taskName
+            Wait-For-Streaming
+            if (@(Invoke-RestMethod "$hostUrl/catalogue" -WebSession $television)[0].id -ne $catalogue[0].id) {
+              throw 'The TV pairing or library identity changed after startup host restart.'
+            }
+            $oldWorker = (Get-NetTCPConnection -LocalPort 47831 -State Listen | Select-Object -First 1).OwningProcess
+            [IO.File]::SetLastWriteTimeUtc($archive, [DateTime]::UtcNow.AddSeconds(2))
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 500
+              $newWorker = (Get-NetTCPConnection -LocalPort 47831 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
+            } until (($newWorker -and $newWorker -ne $oldWorker) -or (Get-Date) -ge $deadline)
+            if (!$newWorker -or $newWorker -eq $oldWorker) { throw 'The boot host did not reload the updated installed archive.' }
+            Wait-For-Streaming
+          } catch {
+            Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue | Out-Host
+            Get-Content (Join-Path $fixture 'boot-streaming.log') -ErrorAction SilentlyContinue | Out-Host
+            throw
+          } finally {
+            & $ps -NoProfile -NonInteractive -File $script -Mode Remove
+            [IO.File]::SetLastWriteTimeUtc($archive, $archiveTime)
+            Get-NetFirewallRule -Name "$taskName-TCP","$taskName-UDP" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          }
       - name: Test small update and relaunch
         shell: pwsh
         env:
@@ -160,6 +254,10 @@ jobs:
           $env:CINEVAULT_UPDATE_HASH = $manifest.sha256
           $env:CINEVAULT_UPDATE_PID = '2147483647'
           $archive = Join-Path $resources 'app.asar'
+          $astropatchBaseline = gh release download v0.24.107 --pattern 'cinevault-app-update.json' --output -
+          if ($LASTEXITCODE -or ($astropatchBaseline | ConvertFrom-Json).runtimeCompatibility -ne $manifest.runtimeCompatibility) {
+            throw 'This release cannot be applied by Astropatch to the currently installed runtime.'
+          }
           gh release download v0.24.37 --pattern 'CineVault-App-*.asar' --pattern 'cinevault-app-update.json' --dir $testDir.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release for upgrade testing' }
           $previous = Get-Content (Join-Path $testDir.FullName 'cinevault-app-update.json') | ConvertFrom-Json

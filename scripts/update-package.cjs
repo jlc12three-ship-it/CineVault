@@ -4,10 +4,12 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const pkg = require('../package.json');
+// Keep the compatibility ID from published Windows builds on any checkout.
+const windowsScript = name => fs.readFileSync(path.join(root, 'scripts', name), 'utf8').replace(/\r?\n/g, '\r\n');
 const compatibility = crypto.createHash('sha256')
   .update(pkg.devDependencies.electron)
-  .update(fs.readFileSync(path.join(root, 'scripts/fetch-runtime.ps1')))
-  .update(fs.readFileSync(path.join(root, 'scripts/install-update.ps1')))
+  .update(windowsScript('fetch-runtime.ps1'))
+  .update(windowsScript('install-update.ps1'))
   // Existing installs need the uninstaller that removes the background startup entry.
   .update('\0cinevault-startup-uninstall-v1')
   .digest('hex');

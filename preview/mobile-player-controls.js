@@ -201,7 +201,12 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       return;
     }
     if (reconnects >= delays.length) {
-      status('The connection to your PC was lost. Check the Wi-Fi and that CineVault is open, then retry.', true);
+      if (television) {
+        status('Waiting for your CineVault PC to return…', true);
+        reconnectTimer = setTimeout(() => void prepare(preference, true), 15000);
+      } else {
+        status('The connection to your PC was lost. Check the Wi-Fi and that CineVault is running, then retry.', true);
+      }
       return;
     }
     status('Reconnecting to your PC…');

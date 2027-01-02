@@ -1,6 +1,6 @@
 # CineVault on your TV
 
-Update CineVault on the PC that stores your films and connect both devices to the same home network. Keep the PC awake and signed in to Windows. The CineVault window can stay closed while streaming runs in the system tray. The first time a TV connects, enter the code from **Settings → Phone & TV streaming**. That setting also controls whether streaming starts when you sign in.
+Update CineVault on the PC that stores your films and connect both devices to the same home network. Keep the PC awake. Enable **Stream before Windows sign-in** in **Settings → Phone & TV streaming** and approve the Windows prompt to share local drives before signing in. Use the same settings page to find your TV's pairing code. A paired TV keeps trying while the PC restarts.
 
 ## Android TV or Google TV preview
 

@@ -8,5 +8,6 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "CineVaultStreaming"
+    ExecWait `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$task = 'CineVaultStreaming-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; Unregister-ScheduledTask -TaskName $$task -Confirm:$$false -ErrorAction SilentlyContinue; Get-NetFirewallRule -Name ($$task + '-TCP'),($$task + '-UDP') -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue"`
   ${endIf}
 !macroend

@@ -25,6 +25,8 @@ function tvAddress(value) {
   let savedId = '';
   let returned = false;
   let searchId = 0;
+  let nextSearch;
+  let reconnectDelay = 4000;
 
   try {
     const saved = localStorage.getItem(storageKey) || '';
@@ -39,6 +41,7 @@ function tvAddress(value) {
   function connect(host, id) {
     const destination = tvAddress(host);
     if (!destination) return;
+    clearTimeout(nextSearch);
     try {
       localStorage.setItem(storageKey, new URL(destination).hostname);
       if (id) localStorage.setItem(idKey, id);
@@ -74,11 +77,18 @@ function tvAddress(value) {
       saved.addEventListener('click', function () { connect(address.value, savedId); });
       pcs.appendChild(saved);
     }
-    status.textContent = valid.length ? 'Choose your CineVault PC.' : 'No PCs found. Open CineVault on your PC and try again.';
+    if (reconnect && savedId) {
+      status.textContent = 'Waiting for your CineVault PC to return…';
+      nextSearch = setTimeout(function () { search(true); }, reconnectDelay);
+      reconnectDelay = Math.min(15000, reconnectDelay * 2);
+    } else {
+      status.textContent = valid.length ? 'Choose your CineVault PC.' : 'No PCs found. Check that CineVault is running on your PC.';
+    }
     if (form.hidden) (pcs.firstElementChild || find).focus();
   }
 
   function search(reconnect) {
+    clearTimeout(nextSearch);
     const attempt = ++searchId;
     status.textContent = 'Finding CineVault PCs…';
     pcs.textContent = '';
@@ -107,6 +117,8 @@ function tvAddress(value) {
 
   find.addEventListener('click', function () { search(false); });
   manual.addEventListener('click', function () {
+    clearTimeout(nextSearch);
+    ++searchId;
     form.hidden = !form.hidden;
     manual.textContent = form.hidden ? 'Enter address' : 'Hide address';
     (form.hidden ? manual : address).focus();
