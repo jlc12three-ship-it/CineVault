@@ -33,7 +33,9 @@ async function check() {
   mock.method(os, 'networkInterfaces', () => ({}));
   try {
     assert.equal(await startBootHost(directory, 'ffmpeg', { port }), null);
-    await fs.mkdir(media);
+    const actualMedia = path.join(directory, 'Assigned media');
+    await fs.mkdir(actualMedia);
+    await fs.symlink(actualMedia, media, process.platform === 'win32' ? 'junction' : 'dir');
     await fs.writeFile(allowed, 'shared film bytes');
     await fs.writeFile(outside, 'private file');
     let createdLink = true;

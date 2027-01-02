@@ -70,9 +70,12 @@ async function startBootHost(directory, ffmpeg, options = {}) {
   const roots = () => localBootRoots(directory);
   async function contentFile(requested) {
     const allowed = await roots();
-    if (withinRoots(allowed, requested)) {
-      const canonical = await fs.realpath(requested);
-      if (withinRoots(allowed, canonical)) return canonical;
+    const matchingRoots = allowed.filter(root => withinRoots([root], requested));
+    if (matchingRoots.length) {
+      const [canonical, ...canonicalRoots] = await Promise.all([
+        fs.realpath(requested), ...matchingRoots.map(root => fs.realpath(root))
+      ]);
+      if (withinRoots(canonicalRoots, canonical)) return canonical;
     }
     throw Error('Film is outside the local CineVault library.');
   }
