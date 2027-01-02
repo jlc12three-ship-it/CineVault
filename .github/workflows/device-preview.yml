@@ -1,0 +1,52 @@
+name: CineVault Device Preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['device-preview/**', '.github/workflows/device-preview.yml']
+  workflow_run:
+    workflows: ['CineVault Windows']
+    branches: [main]
+    types: [completed]
+concurrency: cinevault-device-preview
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assemble and publish the current stable device preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch origin "refs/tags/$tag:refs/tags/$tag"
+          git worktree add --detach "$RUNNER_TEMP/cinevault" "$tag"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          node device-preview/build.cjs "$RUNNER_TEMP/cinevault" "$RUNNER_TEMP/preview"
+          node --check device-preview/fixture.js
+          git worktree add --detach "$RUNNER_TEMP/feed" HEAD
+          cd "$RUNNER_TEMP/feed"
+          if git ls-remote --exit-code --heads origin device-preview >/dev/null; then
+            git fetch origin device-preview
+            git switch -C device-preview FETCH_HEAD
+          else
+            git switch --orphan device-preview
+          fi
+          cp "$RUNNER_TEMP/preview/"{index.html,preview.json} .
+          git add index.html preview.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Device preview for CineVault $tag"
+          git push origin HEAD:refs/heads/device-preview
