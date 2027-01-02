@@ -500,7 +500,7 @@ body:not(.tv-layout) #player-timeline::-moz-range-track{height:4px;border-radius
 body:not(.tv-layout) #player-timeline::-moz-range-progress{height:4px;border-radius:3px;background:var(--gold)}
 body:not(.tv-layout) #player-timeline::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--gold)}
 </style>
-<meta name="cinevault-version" content="0.24.107">
+<meta name="cinevault-version" content="0.24.108">
 <meta name="cinevault-viewing-sync" content="off">
 <style>/* Shared by the desktop renderer and the LAN companion. */
 :root {
@@ -1599,7 +1599,12 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       return;
     }
     if (reconnects >= delays.length) {
-      status('The connection to your PC was lost. Check the Wi-Fi and that CineVault is open, then retry.', true);
+      if (television) {
+        status('Waiting for your CineVault PC to return…', true);
+        reconnectTimer = setTimeout(() => void prepare(preference, true), 15000);
+      } else {
+        status('The connection to your PC was lost. Check the Wi-Fi and that CineVault is running, then retry.', true);
+      }
       return;
     }
     status('Reconnecting to your PC…');
@@ -4446,6 +4451,18 @@ sessionStorage.setItem('cv-stream-profile-handoff', 'default');
     $('connection').textContent = 'Offline';
     $('failure').hidden = false;
     $('failure').textContent = error instanceof TypeError ? 'Could not reach CineVault. Check that the PC is on, then reload this page.' : error.message;
+    if (isTelevision() && error instanceof TypeError) {
+      $('failure').textContent = 'Waiting for your CineVault PC to return…';
+      const reconnectLibrary = async () => {
+        try {
+          await loadLibrary(rememberedProfile());
+          $('failure').hidden = true;
+        } catch {
+          setTimeout(reconnectLibrary, 15000);
+        }
+      };
+      setTimeout(reconnectLibrary, 5000);
+    }
   }
 })();
 
