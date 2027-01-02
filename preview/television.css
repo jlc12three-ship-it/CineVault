@@ -38,9 +38,7 @@ body.tv-layout {
 .tv-layout .header-controls { margin-left: auto; }
 .tv-layout #connection.tv-connected,
 .tv-layout #layout-switch,
-.tv-layout .hero-actions [data-hero-action="details"],
-.tv-layout #hero-controls,
-.tv-layout .shelf .rail-controls { display: none; }
+.tv-layout .hero-actions [data-hero-action="details"] { display: none; }
 .tv-layout #profile-switch {
   min-height: calc(36 * var(--tv-unit));
   padding: calc(6 * var(--tv-unit)) calc(10 * var(--tv-unit));

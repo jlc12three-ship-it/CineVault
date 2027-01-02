@@ -116,7 +116,6 @@
   const mountedCatalogue = new Map();
   const featured = $('featured');
   const heroStage = $('hero-stage');
-  const heroControls = $('hero-controls');
   const pair = $('pair');
   const launchedFromWebos = location.pathname === '/tv' && new URLSearchParams(location.search).get('launcher') === 'webos';
   const changeWebosPc = $('change-webos-pc');
@@ -142,13 +141,10 @@
   let limit = 36;
   let featureIndex = 0;
   let features = [];
-  let heroPaused = false;
   let lastFeatureChange = 0;
   let featureTimer;
   let featureInView = false;
   let nextFeatureArtwork;
-  let carouselFrame;
-  const carouselBySection = new WeakMap();
   let shows = new Map();
   let progressRecords = {};
   let savedTitles = {};
@@ -197,25 +193,28 @@
   const tvDevice = /web0s|webos|netcast|smart-tv|smarttv|hbbtv|aft|android tv/i.test(navigator.userAgent);
   const tvRoute = location.pathname === '/tv' || tvDevice;
   const touchFirst = window.matchMedia('(pointer: coarse)');
+  const handheldDevice = /android|iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isTelevision = () => document.body.classList.contains('tv-layout');
   function showLayoutControls() {
     const tv = isTelevision();
     layoutSwitch.hidden = tv || !libraryHasLoaded;
     $('connection').classList.toggle('tv-connected', tv && libraryHasLoaded);
     $('connection').classList.toggle('library-connected', libraryHasLoaded);
+    document.body.classList.toggle('companion-browsing', libraryHasLoaded);
   }
   function applyLayout() {
     let mobilePreferred = false;
     try { mobilePreferred = localStorage.getItem('cv-stream-layout') === 'mobile'; } catch {}
-    const tv = tvRoute || (wide.matches && !mobilePreferred && !touchFirst.matches);
+    const wasTv = isTelevision();
+    const tv = tvRoute || (wide.matches && !mobilePreferred && !touchFirst.matches && !handheldDevice);
     document.body.classList.toggle('tv-layout', tv);
     video.controls = nativeVideoFullscreen();
     $('cinema-info').querySelector('.cinema-label').textContent = tv ? 'Playback info' : 'Playback options';
     fullscreen.hidden = !(tv ? requestPlayerFullscreen : requestFullscreen);
     showLayoutControls();
-    heroControls.hidden = tv || features.length < 2;
     catalogueLayoutWidth = undefined;
-    scheduleCarouselMeasurement();
+    if (wasTv !== tv && libraryHasLoaded && view === 'home') renderFeature();
     scheduleCatalogueWindow();
   }
   layoutSwitch.onclick = () => location.assign('/tv');
@@ -497,7 +496,10 @@
     showPlayerStatus('Opening video…');
     updateEpisodeControls(session.nextEpisode);
     if (player.open) $('toggle-play').focus();
-    else openDialog(player, $('toggle-play'), origin);
+    else {
+      openDialog(player, $('toggle-play'), origin);
+      if (!isTelevision()) enterFullscreen(true);
+    }
     void playerControls.begin(session, () => {
       if (!current()) return;
       if (video.currentSrc && !session.waitForSeek) session.wantsPlayback = !video.paused;
@@ -540,20 +542,24 @@
   function fullscreenChanged() {
     applyLayout();
   }
-  fullscreen.onclick = () => {
-    if (exitPlayerFullscreen()) return;
-    if (!requestPlayerFullscreen && document.body.classList.contains('tv-layout')) return;
+  function enterFullscreen(automatic = false) {
+    const request = requestPlayerFullscreen || (!automatic && requestVideoFullscreen);
+    if (!request || fullscreenElement() || nativeVideoFullscreen()) return;
     if (!requestPlayerFullscreen) video.controls = true;
     function reportUnavailable() {
       applyLayout();
-      showPlayerStatus('Full screen is unavailable on this device.');
+      if (!automatic && !isTelevision() && requestPlayerFullscreen && video.webkitEnterFullscreen && video.readyState) {
+        try { video.webkitEnterFullscreen(); return; } catch {}
+      }
+      if (!automatic) showPlayerStatus('Full screen is unavailable on this device.');
     }
     try {
-      void Promise.resolve(requestFullscreen.call(requestPlayerFullscreen ? playerSurface : video)).catch(reportUnavailable);
+      void Promise.resolve(request.call(requestPlayerFullscreen ? playerSurface : video)).catch(reportUnavailable);
     } catch {
       reportUnavailable();
     }
-  };
+  }
+  fullscreen.onclick = () => { if (!exitPlayerFullscreen()) enterFullscreen(); };
   document.addEventListener('fullscreenchange', fullscreenChanged);
   document.addEventListener('webkitfullscreenchange', fullscreenChanged);
   video.addEventListener('webkitbeginfullscreen', fullscreenChanged);
@@ -806,7 +812,7 @@
     if (browse) {
       const all = document.createElement('button');
       all.className = 'shelf-more';
-      all.textContent = isTelevision() ? 'View all' : 'View all ›';
+      all.textContent = 'View all';
       all.setAttribute('aria-label', 'View all ' + title);
       all.onclick = browse;
       actions.append(all);
@@ -814,61 +820,9 @@
     const row = document.createElement('div');
     row.className = 'grid';
     row.append(...items.slice(0, 16).map(item => card(item, landscape, resume)));
-    const controls = document.createElement('div');
-    controls.className = 'rail-controls';
-    controls.hidden = true;
-    const previous = document.createElement('button');
-    const next = document.createElement('button');
-    previous.textContent = '‹';
-    next.textContent = '›';
-    previous.setAttribute('aria-label', 'Previous titles in ' + title);
-    next.setAttribute('aria-label', 'More titles in ' + title);
-    controls.append(previous, next);
-    actions.append(controls);
-    const carousel = { row, controls, previous, next, end: 0, page: 0 };
-    carouselBySection.set(section, carousel);
-    const scroll = direction => {
-      const distance = direction * carousel.page;
-      if (row.scrollBy) row.scrollBy({ left: distance, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-      else row.scrollLeft += distance;
-    };
-    previous.onclick = () => scroll(-1);
-    next.onclick = () => scroll(1);
-    row.addEventListener('scroll', () => {
-      if (!isTelevision()) updateCarouselEdges(carousel, row.scrollLeft);
-    }, { passive: true });
     section.append(header, row);
     target.append(section);
-    scheduleCarouselMeasurement();
   }
-  function updateCarouselEdges(carousel, position) {
-    const previous = String(position <= 3);
-    const next = String(position >= carousel.end - 3);
-    if (carousel.previous.getAttribute('aria-disabled') !== previous) carousel.previous.setAttribute('aria-disabled', previous);
-    if (carousel.next.getAttribute('aria-disabled') !== next) carousel.next.setAttribute('aria-disabled', next);
-  }
-  function scheduleCarouselMeasurement() {
-    if (isTelevision() || carouselFrame !== undefined) return;
-    carouselFrame = requestAnimationFrame(() => {
-      carouselFrame = undefined;
-      if (view !== 'home') return;
-      const measurements = [];
-      for (const section of document.querySelectorAll('.shelf')) {
-        const carousel = carouselBySection.get(section);
-        if (!carousel) continue;
-        const { row } = carousel;
-        const width = row.clientWidth;
-        measurements.push({ carousel, width, end: row.scrollWidth - width, position: row.scrollLeft });
-      }
-      for (const { carousel, width, end, position } of measurements) {
-        carousel.end = end;
-        carousel.page = width * .8;
-        carousel.controls.hidden = end <= 3;
-        updateCarouselEdges(carousel, position);
-      }
-    });
-  }
-  window.addEventListener('resize', scheduleCarouselMeasurement);
 
   let renderedProgress;
   let renderedSaved;
@@ -940,14 +894,25 @@
     if (!item) return;
     const content = document.createElement('div');
     content.className = 'hero-copy';
+    const television = isTelevision();
     const title = document.createElement('h1');
-    if (isTelevision()) televisionTitle(title, item, item.title, 'title-logo');
-    else title.textContent = item.title;
-    if (!isTelevision() && item.logo) {
-      const image = artwork(item.logo, 'title-logo', 'w500');
-      image.alt = item.title;
-      image.onerror = () => { title.textContent = item.title; };
-      title.replaceChildren(image);
+    const info = document.createElement('button');
+    info.dataset.heroAction = 'details';
+    info.onclick = () => showTitle(item, item.episodes, info);
+    if (television) {
+      televisionTitle(title, item, item.title, 'title-logo');
+      info.className = 'secondary';
+      info.textContent = 'Details';
+    } else {
+      info.className = 'hero-title-link';
+      info.setAttribute('aria-label', 'Details for ' + item.title);
+      if (item.logo) {
+        const image = artwork(item.logo, 'title-logo', 'w500');
+        image.alt = item.title;
+        image.onerror = () => { info.textContent = item.title; };
+        info.append(image);
+      } else info.textContent = item.title;
+      title.append(info);
     }
     const label = document.createElement('p');
     label.className = 'hero-facts';
@@ -967,15 +932,10 @@
     playMark.setAttribute('aria-hidden', 'true');
     watch.append(playMark, progressRecords[playable.id] ? 'Resume' : 'Watch film');
     watch.onclick = () => play(playable, true, { origin: watch });
-    const info = document.createElement('button');
-    info.className = 'secondary';
-    info.dataset.heroAction = 'details';
-    info.textContent = 'Details';
-    info.onclick = () => showTitle(item, item.episodes, info);
-    actions.append(watch, info);
+    actions.append(watch);
+    if (television) actions.append(info);
     content.append(title, label, overview, actions);
     const frame = document.createElement('div');
-    const television = isTelevision();
     const imageSize = highResolutionTelevision() ? 'original' : 'w1280';
     frame.className = 'hero-frame current';
     if (direction < 0) frame.dataset.direction = 'previous';
@@ -1000,8 +960,6 @@
       setTimeout(() => outgoing.remove(), television ? 510 : 1050);
     }
     heroStage.append(frame);
-    heroControls.hidden = isTelevision() || features.length < 2;
-    $('hero-position').textContent = (featureIndex + 1) + ' / ' + features.length;
     lastFeatureChange = Date.now();
     scheduleFeature();
     nextFeatureArtwork = undefined;
@@ -1022,15 +980,12 @@
     renderFeature(direction);
     if (heroAction) heroStage.querySelector('.current [data-hero-action="' + heroAction + '"]')?.focus({ preventScroll: true });
   }
-  $('hero-previous').onclick = () => moveFeature(-1);
-  $('hero-next').onclick = () => moveFeature(1);
-  $('hero-pause').onclick = () => {
-    heroPaused = !heroPaused;
-    featured.classList.toggle('is-paused', heroPaused);
-    $('hero-pause').setAttribute('aria-label', heroPaused ? 'Play featured films' : 'Pause featured films');
-    lastFeatureChange = Date.now();
-    scheduleFeature();
-  };
+  heroStage.addEventListener('keydown', event => {
+    if (isTelevision() || features.length < 2 || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    moveFeature(event.key === 'ArrowLeft' ? -1 : 1);
+  });
   let swipeStart;
   heroStage.addEventListener('touchstart', event => {
     const touch = event.touches[0];
@@ -1159,7 +1114,6 @@
       renderContinueShelf();
       renderSavedShelf();
       renderRecommendedShelf();
-      scheduleCarouselMeasurement();
       scheduleFeature();
       return;
     }
@@ -1297,7 +1251,7 @@
   };
 
   function canAdvanceFeature() {
-    if (view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches || heroPaused ||
+    if (!isTelevision() || view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches ||
         featured.contains(document.activeElement) || details.open || player.open || profilePicker.open) return false;
     return window.IntersectionObserver ? featureInView : featured.getBoundingClientRect().bottom >= 150;
   }

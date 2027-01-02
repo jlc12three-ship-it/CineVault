@@ -164,13 +164,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 .hero-frame.outgoing{pointer-events:none;z-index:0;animation:feature-out .78s ease both}
 .hero .hero-frame .hero-art{width:100%;animation:feature-pan 12s linear both}
 .hero:hover .hero-art,.hero:focus-within .hero-art,.hero.is-paused .hero-art{animation-play-state:paused}
-.hero-controls{z-index:2;position:absolute;right:14px;bottom:12px;display:flex;align-items:center;gap:6px;background:#141317dc;border:1px solid #ffffff34;border-radius:99px;padding:4px}
-.hero-controls button,.rail-controls button{display:grid;place-items:center;width:44px;height:44px;padding:0;color:#f4dfbd;border:1px solid #7c6d5955;border-radius:50%;background:#27242a;font-size:24px;line-height:1}
-.hero-controls span{min-width:42px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:#e9d8bc}
-.hero-controls button:hover,.rail-controls button:hover,.hero-controls button:focus,.rail-controls button:focus{background:#403425;border-color:#d1b581}
 .shelf-heading>div{display:flex;align-items:center;gap:8px}
-.rail-controls{display:flex;gap:6px}
-.rail-controls button[aria-disabled=true]{opacity:.45}
 .card{transition:background .2s,border-color .2s,transform .22s ease,box-shadow .22s ease}
 @keyframes feature-next{from{opacity:0;transform:translateX(23px)}to{opacity:1;transform:translateX(0)}}
 @keyframes feature-previous{from{opacity:0;transform:translateX(-23px)}to{opacity:1;transform:translateX(0)}}
@@ -179,9 +173,6 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 @media(max-width:580px){
   .hero-frame{padding:18px 17px 65px}
   body:not(.tv-layout) .hero-frame::before{background:linear-gradient(0deg,#101113 4%,#101113b0 51%,#10111322 100%)}
-  .hero-controls{left:50%;right:auto;transform:translateX(-50%);bottom:8px}
-  .hero-controls button,.rail-controls button{width:44px;height:44px}
-  .rail-controls{gap:4px}
 }
 .virtualCatalogue{position:relative;align-content:start;overflow-anchor:none}
 .virtualCatalogue>.card{height:var(--catalogue-card-height);scroll-margin-bottom:85px}
@@ -201,9 +192,7 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 .hero .hero-frame.hero-with-poster .hero-art{width:68%;object-position:center 28%}
 .hero-actions .primary,.hero-actions .secondary{padding-inline:20px}
 .hero-actions .primary{display:inline-flex;align-items:center;gap:9px}
-.play-mark,.hero-controls #hero-pause[aria-label="Play featured films"]::before{content:"";display:inline-block;width:0;height:0;border-top:.48em solid transparent;border-bottom:.48em solid transparent;border-left:.7em solid currentColor}
-.hero-controls #hero-pause[aria-label="Play featured films"]::before{font-size:16px}
-.hero-controls #hero-pause[aria-label="Pause featured films"]::before{content:"";display:block;width:5px;height:16px;background:currentColor;box-shadow:8px 0 currentColor;transform:translateX(-4px)}
+.play-mark{content:"";display:inline-block;width:0;height:0;border-top:.48em solid transparent;border-bottom:.48em solid transparent;border-left:.7em solid currentColor}
 .shelf-heading h2{color:#f6eee1;font-family:Georgia,serif;font-weight:700;letter-spacing:-.025em}
 .shelf .grid{overscroll-behavior-inline:contain}
 .using-remote .card:focus{outline:2px solid #f0d7a7;outline-offset:3px;transform:scale(1.025);background:#252220}
@@ -225,12 +214,10 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
 .tv-layout .hero-copy{max-width:min(61%,710px)}
 .tv-layout .hero-copy h1{font-size:clamp(39px,5.1vw,89px)}
 .tv-layout .hero-copy p{font-size:clamp(14px,1.4vw,22px)}
-.tv-layout .hero-controls{right:3vw;bottom:24px}
 .tv-layout .shelf{margin-bottom:29px}
 .tv-layout .shelf .grid{gap:clamp(13px,1.65vw,27px);padding-block:9px 12px}
 .tv-layout .shelf .card{flex-basis:clamp(120px,12.4vw,216px)}
 .tv-layout .shelf.wide .card{flex-basis:clamp(205px,24vw,380px)}
-.tv-layout .shelf .rail-controls{display:none}
 .tv-layout .grid .card{scroll-margin-top:77px}
 .tv-layout #search,.tv-layout .genre-filters button{min-height:52px}
 
@@ -274,9 +261,6 @@ body.tv-layout{font:clamp(16px,1.35vw,24px) "Segoe UI",Arial,sans-serif}
   body:not(.tv-layout) .hero-copy{max-width:100%}
   body:not(.tv-layout) .hero-copy h1{margin-bottom:6px;font-size:clamp(27px,8vw,49px)}
   body:not(.tv-layout) .hero-copy p{margin-bottom:10px}
-  body:not(.tv-layout) .hero-controls{left:auto;right:10px;transform:none;bottom:8px}
-  body:not(.tv-layout) .hero-controls button{width:44px;height:44px}
-  body:not(.tv-layout) .shelf .rail-controls{display:none}
   body:not(.tv-layout) #search{width:100%;margin-bottom:14px}
   body:not(.tv-layout) #title-details{width:100%;max-height:91vh;max-height:91dvh;margin:auto 0 0;border-radius:20px 20px 0 0;padding:0}
   body:not(.tv-layout) .detail-marquee::after{background:linear-gradient(0deg,#19191c 0%,#19191c 48%,#19191c89 74%,#19191c0d 100%)}
@@ -358,11 +342,83 @@ body.choosing-profile{min-height:100vh;background:radial-gradient(ellipse at 50%
 .tv-layout .tv-save-help{display:block}
 .tv-layout summary .tv-save-help{display:inline}
 body:not(.tv-layout) #connection.library-connected{display:none}
-body:not(.tv-layout) #player{padding:0;width:min(680px,100vw);max-width:100%;border-radius:16px;background:#131316}
-body:not(.tv-layout) #player .cinema-head{margin:0;padding:7px 9px 7px 15px;min-width:0}
-body:not(.tv-layout) #player-title{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body:not(.tv-layout) #player video{max-height:65vh;background:#000}
-body:not(.tv-layout) #player .cinema-controls{display:flex;flex-direction:column;padding:0 12px max(8px,env(safe-area-inset-bottom))}
+/* Phone and tablet share the CineVault desktop type and navigation. */
+body:not(.tv-layout){font-family:var(--cv-font)}
+body:not(.tv-layout) :is(button,input,select){font-family:inherit}
+body:not(.tv-layout) :is(.brand strong,.hero-copy h1,.shelf-heading h2,#detail-heading){font-family:Georgia,"Times New Roman",serif}
+body:not(.tv-layout).companion-browsing{
+  --companion-sidebar:calc(54px + env(safe-area-inset-left));
+  --companion-gutter:clamp(10px,2.8vw,34px);
+}
+body:not(.tv-layout).companion-browsing:not(.choosing-profile) header{
+  max-width:none;margin-left:var(--companion-sidebar);padding: max(12px,env(safe-area-inset-top)) var(--companion-gutter) 12px;
+}
+body:not(.tv-layout).companion-browsing:not(.choosing-profile) main{
+  max-width:none;margin-left:var(--companion-sidebar);padding:0 var(--companion-gutter) max(22px,env(safe-area-inset-bottom));
+}
+body:not(.tv-layout).companion-browsing .shell nav{
+  position:fixed;z-index:3;inset:0 auto 0 0;width:var(--companion-sidebar);margin:0;
+  padding:max(12px,env(safe-area-inset-top)) 4px max(12px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));
+  display:flex;flex-direction:column;justify-content:flex-start;gap:4px;overflow:auto;
+  background:var(--cv-sidebar);border:0;border-right:1px solid var(--cv-border);box-shadow:none;
+}
+body:not(.tv-layout).companion-browsing .shell nav button{
+  display:flex;align-items:center;justify-content:center;flex:none;gap:10px;max-width:none;min-height:46px;
+  padding:8px 4px;border:1px solid transparent;border-radius:8px;color:var(--cv-muted);background:transparent;
+}
+body:not(.tv-layout).companion-browsing .shell nav button[aria-pressed="true"]{
+  color:var(--cv-highlight);background:var(--cv-nav-active);border-color:#d2b88c38;
+}
+body:not(.tv-layout).companion-browsing .nav-symbol{display:grid;place-items:center;margin:0}
+body:not(.tv-layout).companion-browsing .nav-symbol + span{
+  position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;
+}
+@media(min-width:900px){
+  body:not(.tv-layout).companion-browsing{--companion-sidebar:calc(156px + env(safe-area-inset-left))}
+  body:not(.tv-layout).companion-browsing .shell nav{padding-right:8px;padding-left:max(8px,env(safe-area-inset-left))}
+  body:not(.tv-layout).companion-browsing .shell nav button{justify-content:flex-start;padding:8px 10px;font-size:14px}
+  body:not(.tv-layout).companion-browsing .nav-symbol + span{position:static;width:auto;height:auto;overflow:visible;clip:auto}
+}
+body:not(.tv-layout) .hero{
+  height:auto;min-height:clamp(240px,38vw,460px);margin:0 0 22px;padding:0;border-radius:13px;
+}
+body:not(.tv-layout) .hero-stage{position:relative;min-height:inherit;overflow:hidden}
+body:not(.tv-layout) .hero-frame{min-height:inherit;padding:clamp(12px,2.7vw,36px)}
+body:not(.tv-layout) .hero-frame.current{position:relative}
+body:not(.tv-layout) .hero-frame::before{
+  background:linear-gradient(0deg,#101113 3%,#101113a0 43%,transparent 85%),linear-gradient(90deg,#101113a0,transparent 82%);
+}
+body:not(.tv-layout) .hero .hero-frame .hero-art{width:100%;animation:none;object-position:center}
+body:not(.tv-layout) .hero-frame .hero-copy{max-width:min(100%,570px);min-width:0}
+body:not(.tv-layout) .hero-frame .hero-overview{display:none}
+body:not(.tv-layout) .hero-frame .hero-copy h1{margin:0 0 7px;font-size:clamp(24px,5.2vw,58px);overflow-wrap:anywhere}
+body:not(.tv-layout) .hero-frame .hero-facts{margin:0 0 10px;line-height:1.35}
+body:not(.tv-layout) .hero-title-link{display:block;max-width:100%;padding:0;border:0;background:none;text-align:left;font:inherit;color:inherit}
+body:not(.tv-layout) .hero .title-logo{max-width:min(100%,500px);max-height:clamp(72px,14vw,132px)}
+body:not(.tv-layout) .shelf .grid{scroll-snap-type:x proximity}
+body:not(.tv-layout) .shelf .card{scroll-snap-align:start}
+body:not(.tv-layout) #player[open]{
+  position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;
+  margin:0;padding:0;border:0;border-radius:0;background:#000;overflow:hidden;animation:none;
+}
+body:not(.tv-layout) #player #player-surface{
+  position:relative;width:100%;height:100%;padding:0;overflow:hidden;background:#000;
+}
+body:not(.tv-layout) #player video{display:block;width:100%;height:100%;max-height:none;aspect-ratio:auto;object-fit:contain}
+body:not(.tv-layout) #player .cinema-head{
+  position:absolute;z-index:1;inset:0 0 auto;min-width:0;margin:0;
+  padding:max(7px,env(safe-area-inset-top)) max(9px,env(safe-area-inset-right)) 18px max(15px,env(safe-area-inset-left));
+  background:linear-gradient(#000d,transparent);
+}
+body:not(.tv-layout) #player-title{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 3px #000}
+body:not(.tv-layout) #player .cinema-controls{
+  position:absolute;z-index:1;inset:auto 0 0;display:flex;flex-direction:column;
+  padding:19px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  max-height:70%;overflow:auto;background:linear-gradient(transparent,#000e 48%);
+}
+body:not(.tv-layout) #player-surface[data-hud-hidden] .cinema-hud{opacity:0;pointer-events:none}
+body:not(.tv-layout) #player-surface:fullscreen #fullscreen{display:none}
+body:not(.tv-layout) #player-surface:-webkit-full-screen #fullscreen{display:none}
 body:not(.tv-layout) #player .player-timeline{order:-3;gap:7px;margin-top:3px}
 body:not(.tv-layout) #player .player-time{font-size:12px}
 body:not(.tv-layout) #player .player-actions{order:-2;justify-content:flex-start;align-items:center;flex-wrap:nowrap;gap:2px;padding:0}
@@ -383,10 +439,6 @@ body:not(.tv-layout) #player-surface:not([data-info-open]) #player-track-toggle:
 body:not(.tv-layout) #player #player-status:not([hidden]){margin:8px 0;font-size:13px}
 body:not(.tv-layout) #player-surface[data-info-open] .player-stream-info{margin:8px 0 4px}
 body:not(.tv-layout) #player #player-tracks{margin-top:8px}
-@media(max-width:700px){
-  body:not(.tv-layout) #player{max-height:95dvh}
-  body:not(.tv-layout) #hero-position{display:none}
-}
 @media(max-width:580px){
   .player-timeline{gap:7px}
   #player video{max-height:55vh}
@@ -422,12 +474,6 @@ body:not(.tv-layout) #player #player-tracks{margin-top:8px}
 <div id="library-view" class="library-view">
 <section id="featured" class="hero" aria-label="Featured films" hidden>
 <div id="hero-stage" class="hero-stage"></div>
-<div id="hero-controls" class="hero-controls" aria-label="Featured film controls" hidden>
-<button id="hero-previous" type="button" aria-label="Previous featured film">‹</button>
-<span id="hero-position"></span>
-<button id="hero-next" type="button" aria-label="Next featured film">›</button>
-<button id="hero-pause" type="button" aria-label="Pause featured films"></button>
-</div>
 </section>
 <div id="continue-shelf"></div>
 <div id="saved-shelf"></div>

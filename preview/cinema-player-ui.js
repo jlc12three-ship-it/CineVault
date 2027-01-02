@@ -24,7 +24,7 @@
     surface.removeAttribute('data-hud-hidden');
     clearTimeout(hideTimer);
     if (!player.open || video.paused || !tracks.hidden || surface.hasAttribute('data-info-open') ||
-        !retry.hidden || !status.hidden || !document.body.classList.contains('tv-layout')) return;
+        !retry.hidden || !status.hidden) return;
     hideTimer = setTimeout(() => surface.setAttribute('data-hud-hidden', ''), 3000);
   }
 
@@ -80,6 +80,7 @@
     reveal();
   }, true);
   player.addEventListener('mousemove', reveal, { passive: true });
+  video.addEventListener('click', reveal);
   player.addEventListener('focusin', reveal);
   player.addEventListener('close', () => {
     closeInfo(false);
