@@ -3,6 +3,7 @@
   const player = $('player');
   const playerSurface = $('player-surface');
   const details = $('title-details');
+  const detailScrim = $('detail-scrim');
   const profilePicker = $('profile-picker');
   const profileSwitch = $('profile-switch');
   const startupProfiles = $('startup-profiles');
@@ -91,6 +92,7 @@
   function openDialog(dialog, focus, origin = document.activeElement) {
     modalReturn.set(dialog, origin instanceof HTMLElement ? captureOpener(origin) : origin);
     dialog.showModal();
+    if (dialog === details && 'fallback' in dialog.dataset) detailScrim.hidden = false;
     $('library').setAttribute('inert', '');
     dialog.scrollTop = 0;
     focus.focus({ preventScroll: true });
@@ -103,6 +105,16 @@
   const requestFullscreen = requestPlayerFullscreen || requestVideoFullscreen;
   const playerControls = createMobilePlayerControls(video, player);
   const buttons = [...document.querySelectorAll('[data-view]')];
+  const sidebarToggle = $('sidebar-toggle');
+  function expandSidebar(expanded) {
+    document.body.classList.toggle('sidebar-expanded', expanded);
+    sidebarToggle.setAttribute('aria-expanded', String(expanded));
+    sidebarToggle.setAttribute('aria-label', (expanded ? 'Collapse' : 'Expand') + ' CineVault sidebar');
+  }
+  sidebarToggle.onclick = () => expandSidebar(sidebarToggle.getAttribute('aria-expanded') === 'false');
+  document.addEventListener('click', event => {
+    if (!sidebarToggle.parentElement.contains(event.target)) expandSidebar(false);
+  });
   const search = $('search');
   const { normalizeTitle, titleKeys, titleMatchScore, splitTitleYear } = CineVaultTitleSearch;
   const grid = $('catalogue-grid');
@@ -136,7 +148,6 @@
   let searchTimer;
   let searchRequest;
   let companionResults;
-  let dialogue;
   let view = 'home';
   let limit = 36;
   let featureIndex = 0;
@@ -148,8 +159,10 @@
   let shows = new Map();
   let progressRecords = {};
   let savedTitles = {};
+  let watchedTitles = {};
   let viewingSync;
   let refreshSaveButton;
+  let refreshWatchedButton;
   let refreshEpisodeProgress;
   let autoplayEpisodes = false;
   let episodeHistory = new Map();
@@ -185,6 +198,7 @@
   function loadProfileState() {
     progressRecords = readProfileRecords('cv-stream-progress');
     savedTitles = readProfileRecords('cv-stream-list');
+    watchedTitles = readProfileRecords('cv-stream-watched');
     episodeHistory = new Map(Object.entries(readProfileRecords('cv-stream-episode-history')));
     try { autoplayEpisodes = localStorage.getItem(profileKey('cv-stream-autoplay')) === 'on'; } catch {}
   }
@@ -381,6 +395,21 @@
     });
     return hlsLoader;
   }
+  function setWatched(items, watched) {
+    const updated = Date.now();
+    const changed = [];
+    for (const { id } of items) {
+      if (Boolean(watchedTitles[id]) === watched) continue;
+      if (watched) watchedTitles[id] = updated;
+      else delete watchedTitles[id];
+      changed.push(id);
+    }
+    if (!changed.length) return;
+    saveProfileValue('cv-stream-watched', JSON.stringify(watchedTitles));
+    refreshWatchedButton?.();
+    void viewingSync?.publishBatch('watched', changed, watched, { action: viewingActionId(), replace: true });
+  }
+
   function setProgress(session, finished = false, replace = false) {
     const { id } = session.item;
     const position = Math.floor(session.waitForSeek ? session.lastPlaybackPosition : session.source?.position() ?? 0);
@@ -418,6 +447,7 @@
     if (!playback || playback.completed) return;
     playback.completed = true;
     setProgress(playback, true);
+    setWatched([playback.item], true);
     recordCompletedEpisode(playback.item);
     startEpisodeCountdown(playback);
   });
@@ -455,10 +485,10 @@
     renderRecommendedShelf();
   });
 
-  function play(item, resume = true, { advance = false, origin, startAt } = {}) {
+  function play(item, resume = true, { advance = false, origin } = {}) {
     if (player.open && !advance) return;
     stopPlaybackSession();
-    const position = startAt ?? (resume ? progressRecords[item.id]?.position || 0 : 0);
+    const position = resume ? progressRecords[item.id]?.position || 0 : 0;
     const session = {
       item, profileId: activeProfile.id, abort: new AbortController(),
       nextEpisode: nextEpisode(item),
@@ -489,8 +519,7 @@
 
     const heading = $('player-title');
     const title = [item.title, item.subtitle].filter(Boolean).join(' · ');
-    if (isTelevision()) televisionTitle(heading, item, title, 'cinema-title-logo');
-    else heading.textContent = title;
+    displayTitleArtwork(heading, item, title, 'cinema-title-logo');
     retryPlayback.hidden = true;
     showPlaybackMode();
     showPlayerStatus('Opening video…');
@@ -517,7 +546,25 @@
     exitPlayerFullscreen();
     closeDialog(player);
   };
-  $('close-details').onclick = () => closeDialog(details);
+  detailScrim.onclick = () => closeDialog(details);
+  const outsideDetails = event => {
+    const bounds = details.getBoundingClientRect();
+    return event.target === details && (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom);
+  };
+  let startedOnBackdrop = false;
+  details.addEventListener('pointerdown', event => { startedOnBackdrop = outsideDetails(event); });
+  details.addEventListener('click', event => {
+    if (startedOnBackdrop && outsideDetails(event)) closeDialog(details);
+    startedOnBackdrop = false;
+  });
+  details.addEventListener('close', () => {
+    if (!details.open) {
+      detailScrim.hidden = true;
+      startedOnBackdrop = false;
+      refreshWatchedButton = undefined;
+    }
+  });
   function requestPlayback(wantsPlayback) {
     if (!playback) return;
     playback.wantsPlayback = wantsPlayback;
@@ -579,7 +626,7 @@
     return isTelevision() && window.innerWidth * (window.devicePixelRatio || 1) >= 2560;
   }
 
-  function televisionTitle(heading, item, label, className) {
+  function displayTitleArtwork(heading, item, label, className) {
     const sources = [
       [highResolutionTelevision() && item.logo, 'original', false],
       [item.logo, 'w500', false],
@@ -629,7 +676,7 @@
     }
     poster.hidden = !item.poster;
     const heading = $('detail-heading');
-    if (isTelevision()) televisionTitle(heading, item, item.title, 'detail-title-logo');
+    if (isTelevision()) displayTitleArtwork(heading, item, item.title, 'detail-title-logo');
     else heading.textContent = item.title;
     $('detail-meta').textContent = episodes.length ? [
       episodes.length + (episodes.length === 1 ? ' episode' : ' episodes'),
@@ -638,6 +685,18 @@
     $('detail-overview').textContent = item.overview || '';
     const watch = $('watch-title');
     const save = $('save-title');
+    const watched = $('watched-title');
+    const watchItems = episodes.length ? episodes : [item];
+    function updateWatchedButton() {
+      const marked = watchItems.every(({ id }) => watchedTitles[id]);
+      watched.textContent = marked ? '✓ Watched' : 'Mark watched';
+      watched.setAttribute('aria-pressed', String(marked));
+    }
+    updateWatchedButton();
+    refreshWatchedButton = updateWatchedButton;
+    watched.onclick = () => setWatched(watchItems, watched.getAttribute('aria-pressed') === 'false');
+    poster.setAttribute('aria-label', 'Play ' + item.title);
+    poster.onclick = () => watch.click();
     const listKey = listKeyFor(item);
     function updateSaveButton() {
       save.textContent = savedTitles[listKey] ? '✓ In My List' : '+ My List';
@@ -654,23 +713,11 @@
       renderSavedShelf();
       renderRecommendedShelf();
     };
-    function launch(episode, resume, startAt) {
+    function launch(episode, resume) {
       const returnTo = modalReturn.get(details);
       closeDialog(details);
-      play(episode, resume, { origin: returnTo, startAt });
+      play(episode, resume, { origin: returnTo });
     }
-    dialogue?.cancel();
-    dialogue = createDialogueSearch({
-      mount: $('title-dialogue'),
-      async search(entries, query, signal) {
-        const params = new URLSearchParams({ ids: entries.map(entry => entry.id).join(','), q: query });
-        const response = await fetch('/scene-search?' + params, { signal, headers: profileHeaders(activeProfile.id) });
-        if (response.status === 429) throw Error('Dialogue search is busy. Try again in a moment.');
-        if (!response.ok) throw Error('Could not read subtitles from your PC.');
-        return response.json();
-      },
-      play: (entry, time) => launch(entry.item, true, time)
-    });
     const restart = $('restart-title');
     const seasons = $('episode-seasons');
     const list = $('episodes');
@@ -678,7 +725,7 @@
     watch.hidden = false;
     seasons.replaceChildren();
     list.replaceChildren();
-    episodePanel.hidden = !episodes.length;
+    episodePanel.hidden = episodePanel.parentElement.hidden = !episodes.length;
     refreshEpisodeProgress = undefined;
     if (episodes.length) {
       const groups = new Map();
@@ -700,11 +747,6 @@
         list.replaceChildren(heading);
         episodeButtons.clear();
         const group = groups.get(season);
-        const entries = group.map(item => ({ id: item.id, item, label: item.subtitle || item.title }));
-        const sameSeason = entries.length > 1 ? [{
-          label: entries.length > 8 ? 'First 8 episodes in ' + label(season) : label(season), entries: entries.slice(0, 8)
-        }] : [];
-        dialogue.setScopes([...sameSeason, ...entries.map(entry => ({ label: entry.label, entries: [entry] }))]);
         for (const episode of group) {
           const button = document.createElement('button');
           button.type = 'button';
@@ -755,7 +797,6 @@
       paintSeason();
       refreshEpisodeProgress();
     } else {
-      dialogue.setScopes([{ label: item.title, entries: [{ id: item.id, item }] }]);
       restart.hidden = !progressRecords[item.id];
       watch.textContent = progressRecords[item.id] ? 'Resume' : 'Watch';
       watch.onclick = () => launch(item, true);
@@ -900,7 +941,7 @@
     info.dataset.heroAction = 'details';
     info.onclick = () => showTitle(item, item.episodes, info);
     if (television) {
-      televisionTitle(title, item, item.title, 'title-logo');
+      displayTitleArtwork(title, item, item.title, 'title-logo');
       info.className = 'secondary';
       info.textContent = 'Details';
     } else {
@@ -952,12 +993,13 @@
     heroStage.replaceChildren();
     if (outgoing && !reducedMotion.matches) {
       outgoing.className = 'hero-frame outgoing';
+      outgoing.dataset.direction = direction < 0 ? 'previous' : 'next';
       outgoing.setAttribute('aria-hidden', 'true');
       outgoing.setAttribute('inert', '');
       outgoing.querySelectorAll('button').forEach(button => { button.tabIndex = -1; button.disabled = true; });
       heroStage.append(outgoing);
       if (television) frame.classList.add('is-entering');
-      setTimeout(() => outgoing.remove(), television ? 510 : 1050);
+      setTimeout(() => outgoing.remove(), television ? 650 : 1050);
     }
     heroStage.append(frame);
     lastFeatureChange = Date.now();
@@ -1228,10 +1270,10 @@
     if (moveFocus) (grid.querySelector('button') || buttons.find(button => button.dataset.view === view))?.focus();
     else if (view === 'search' && !document.body.classList.contains('tv-layout')) search.focus();
   }
-  for (const button of buttons) button.onclick = () => changeView(button.dataset.view);
-  details.addEventListener('close', () => {
-    if (!details.open) dialogue?.cancel();
-  });
+  for (const button of buttons) button.onclick = () => {
+    expandSidebar(false);
+    changeView(button.dataset.view);
+  };
   search.oninput = event => {
     if (event.isComposing) return;
     scheduleCompanionSearch(search.value.trim());
@@ -1251,7 +1293,7 @@
   };
 
   function canAdvanceFeature() {
-    if (!isTelevision() || view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches ||
+    if (view !== 'home' || features.length < 2 || document.hidden || reducedMotion.matches ||
         featured.contains(document.activeElement) || details.open || player.open || profilePicker.open) return false;
     return window.IntersectionObserver ? featureInView : featured.getBoundingClientRect().bottom >= 150;
   }
@@ -1362,8 +1404,12 @@
     if (inNav >= 0) {
       if (x > 0) {
         if (active.dataset.view !== view) changeView(active.dataset.view);
+        expandSidebar(false);
         target = entryToTelevisionView();
-      } else if (y) target = buttons[inNav + y] || (y < 0 ? topAction : undefined);
+      } else if (y) target = buttons[inNav + y] || (y < 0 ? sidebarToggle : undefined);
+    } else if (active === sidebarToggle) {
+      if (y > 0) target = buttons[0];
+      else if (x > 0) target = topAction || entryToTelevisionView();
     } else if (active === profileSwitch) {
       if (y > 0) target = entryToTelevisionView() || navigation;
       else if (x < 0) target = navigation;
@@ -1830,15 +1876,19 @@
       onState(snapshot, pending) {
         const progress = { ...progressRecords };
         const list = { ...savedTitles };
+        const watched = { ...watchedTitles };
         function apply(kind, key, value, updated) {
           if (kind === 'progress') {
             if (value) progress[key] = { ...value, updated };
             else delete progress[key];
-          } else if (value) list[key] = updated;
-          else delete list[key];
+          } else {
+            const records = kind === 'list' ? list : watched;
+            if (value) records[key] = updated;
+            else delete records[key];
+          }
         }
-        for (const kind of ['progress', 'list']) {
-          for (const [key, entry] of Object.entries(snapshot[kind])) apply(kind, key, entry.value, entry.updated);
+        for (const kind of ['progress', 'list', 'watched']) {
+          for (const [key, entry] of Object.entries(snapshot[kind] || {})) apply(kind, key, entry.value, entry.updated);
         }
         for (const entry of pending) apply(entry.kind, entry.key, entry.value, Date.now());
         const listChanged = JSON.stringify(savedTitles) !== JSON.stringify(list);
@@ -1861,6 +1911,11 @@
             }
           }
         }
+        if (JSON.stringify(watchedTitles) !== JSON.stringify(watched)) {
+          watchedTitles = watched;
+          saveProfileValue('cv-stream-watched', JSON.stringify(watchedTitles));
+          refreshWatchedButton?.();
+        }
         if (progressChanged || listChanged) renderRecommendedShelf();
         if (progressChanged) saveProfileValue('cv-stream-progress', JSON.stringify(progressRecords));
         if (listChanged) saveProfileValue('cv-stream-list', JSON.stringify(savedTitles));
@@ -1876,6 +1931,9 @@
         entries.push({ kind: 'progress', key, value: { position: value.position, duration: Number.isFinite(value.duration) ? value.duration : 0 },
           updated: value.updated || 0 });
       }
+    }
+    for (const [key, updated] of Object.entries(watchedTitles)) {
+      if (catalogueById.has(key)) entries.push({ kind: 'watched', key, value: true, updated });
     }
     void viewingSync.migrate(entries);
   }

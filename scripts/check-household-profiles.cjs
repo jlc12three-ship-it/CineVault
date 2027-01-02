@@ -126,17 +126,21 @@ async function check() {
       body: JSON.stringify({ changes })
     }).then(response => response.json());
     const list = key => ({ kind: 'list', key, value: true, baseRevision: 0 });
+    const watched = key => ({ kind: 'watched', key, value: true, baseRevision: 0 });
     const [personalAfter, kidsAfter] = await Promise.all([
-      change(personalId, [list(grownupId), { ...progress, value: { position: 220, duration: 3200 } }]),
-      change(kidsId, [list(familyId), list(grownupId)])
+      change(personalId, [list(grownupId), watched(grownupId), { ...progress, value: { position: 220, duration: 3200 } }]),
+      change(kidsId, [list(familyId), list(grownupId), watched(familyId), watched(grownupId)])
     ]);
     assert.equal(personalAfter.progress[familyId].value.position, 220);
     assert.equal(personalAfter.list[grownupId].value, true);
+    assert.equal(personalAfter.watched[grownupId].value, true);
+    assert.deepEqual(Object.keys(kidsAfter.watched), [familyId]);
     assert.deepEqual(kidsAfter.progress, {});
     assert.deepEqual(Object.keys(kidsAfter.list), [familyId]);
     const main = await (await pairedGet('/library-state')).json();
     assert.equal(main.progress[familyId].value.position, 133);
     assert.deepEqual(main.list, {});
+    assert.deepEqual(main.watched, {});
     const restarted = createHouseholdProfiles(root);
     assert.deepEqual(await (await restarted.state(personalId)).snapshot(), personalAfter);
     assert.deepEqual(await (await restarted.state(kidsId)).snapshot(), kidsAfter);

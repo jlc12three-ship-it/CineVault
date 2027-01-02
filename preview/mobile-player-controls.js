@@ -74,6 +74,8 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   let reconnects = 0;
   let reconnectTimer;
   let waitingTimer;
+  let startupTimer;
+  let recoveredAt;
   let seekTimer;
   let queuedSeek = null;
   let connectionLost = false;
@@ -89,6 +91,10 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     if (current() && attempt?.attached && !session.waitForSeek && !video.error && Number.isFinite(video.currentTime)) {
       session.lastPlaybackPosition = absoluteTime();
       if (Number.isFinite(video.duration)) session.playbackDuration = offset() + video.duration;
+      if (recoveredAt !== undefined && Math.abs(session.lastPlaybackPosition - recoveredAt) >= 2 && !video.seeking) {
+        reconnects = 0;
+        recoveredAt = undefined;
+      }
     }
   }
 
@@ -108,38 +114,52 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     session.lastPlaybackPosition = target;
     session.resume = 0;
     session.waitForSeek = false;
+    if (!session.wantsPlayback) ready();
     return true;
   }
 
-  function seekTo(requested) {
+  function availableForSeek(target) {
+    if (!attempt?.attached) return false;
+    if (backend?.mode === 'direct') return video.readyState >= 1;
+    const ranges = video.seekable.length ? video.seekable : video.buffered ?? video.seekable;
+    const local = target - offset();
+    for (let index = 0; index < ranges.length; index++) {
+      if (local >= ranges.start(index) && local < ranges.end(index)) return true;
+    }
+    return false;
+  }
+
+  function seekTo(requested, commit = false) {
     if (!current() || !Number.isFinite(requested)) return;
     const fullDuration = duration();
     queuedSeek = Math.max(0, fullDuration ? Math.min(requested, fullDuration - 0.2) : requested);
     clearTimeout(seekTimer);
-    seekTimer = setTimeout(() => {
+    function applySeek() {
       const target = queuedSeek;
       queuedSeek = null;
       if (!current()) return;
-      const ranges = video.seekable.length || backend?.mode === 'direct' ? video.seekable : video.buffered ?? video.seekable;
-      const local = target - offset();
-      const inRange = Array.from({ length: ranges.length }, (_, index) => index)
-        .some(index => local >= ranges.start(index) && local < ranges.end(index));
-      if (attempt?.attached && (inRange || backend?.mode === 'direct')) {
-        if (setPosition(target) && video.paused) playWhenReady();
-      } else if (session.sourceDuration > 0) {
+      if (availableForSeek(target) && setPosition(target)) {
+        if (video.paused) playWhenReady();
+      } else if (session.sourceDuration > 0 || backend?.mode === 'direct') {
         session.resume = target;
         session.waitForSeek = true;
-        void prepare(preference);
+        if (!(attempt?.attached && backend?.mode === 'direct')) void prepare(preference);
       }
       clockChanged();
-    }, 140);
-    clockChanged();
+    }
+    if (commit && availableForSeek(queuedSeek)) applySeek();
+    else {
+      seekTimer = setTimeout(applySeek, commit ? 70 : 140);
+      clockChanged();
+    }
   }
 
   function clear(keepStream) {
     clearTimeout(reconnectTimer);
     clearTimeout(waitingTimer);
+    clearTimeout(startupTimer);
     waitingTimer = null;
+    recoveredAt = undefined;
     attempt?.abort.abort();
     attempt = null;
     video.onerror = null;
@@ -160,6 +180,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     const active = attempt;
     void Promise.resolve(video.play()).catch(error => {
       if (attempt === active && current() && error?.name === 'NotAllowedError') {
+        clearTimeout(startupTimer);
         status('Press Play to continue.');
       }
     });
@@ -197,6 +218,12 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     const released = clear(reuse);
     preference = nextPreference;
     const active = attempt = { abort: new AbortController() };
+    function attach() {
+      active.attached = true;
+      startupTimer = setTimeout(() => {
+        if (isActive() && (session.waitForSeek || video.readyState < 2)) reconnect();
+      }, 15_000);
+    }
     const { signal } = active.abort;
     const isActive = () => current() && attempt === active && !signal.aborted;
     status(connectionLost ? 'Reconnecting to your PC…' : session.waitForSeek ? 'Finding playback position…' : 'Opening video…');
@@ -235,7 +262,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       clockChanged();
       video.onerror = () => failed(video.error?.code === 2 || navigator.onLine === false);
       if (streamMode === 'direct') {
-        active.attached = true;
+        attach();
         video.src = profileMediaUrl('/stream/' + session.item.id, session.profileId);
         connectionLost = false;
         status(session.waitForSeek ? 'Finding playback position…' : '');
@@ -252,7 +279,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
         if (response.status === 204) {
           const manifest = url + 'index.m3u8';
           if (video.canPlayType('application/vnd.apple.mpegurl')) {
-            active.attached = true;
+            attach();
             video.src = manifest;
             playWhenReady();
           } else {
@@ -264,7 +291,7 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
             hls.on(Hls.Events.ERROR, (_event, details) => {
               if (details.fatal) failed(details.type === Hls.ErrorTypes.NETWORK_ERROR);
             });
-            active.attached = true;
+            attach();
             hls.loadSource(manifest);
             hls.attachMedia(video);
           }
@@ -286,17 +313,27 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
     }
   }
 
-  function playing() {
-    if (!current() || !attempt?.attached || session.waitForSeek) return;
-    session.wantsPlayback = true;
-    reconnects = 0;
+  function ready() {
+    clearTimeout(startupTimer);
     clearTimeout(waitingTimer);
     waitingTimer = null;
     status('');
   }
 
+  function playing() {
+    if (!current() || !attempt?.attached || session.waitForSeek || video.paused) return;
+    session.wantsPlayback = true;
+    if (reconnects && recoveredAt === undefined) recoveredAt = absoluteTime();
+    ready();
+  }
+
+  function loadedData() {
+    if (current() && attempt?.attached && !session.waitForSeek && !session.wantsPlayback) ready();
+  }
+
   function paused() {
-    if (current() && attempt?.attached && !session.waitForSeek && !video.ended && !video.error) session.wantsPlayback = false;
+    if (current() && attempt?.attached && !session.waitForSeek && video.paused && video.readyState >= 1 &&
+        !video.ended && !video.error) session.wantsPlayback = false;
     clearTimeout(waitingTimer);
     waitingTimer = null;
   }
@@ -324,9 +361,11 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
   }
 
   video.addEventListener('playing', playing);
+  video.addEventListener('loadeddata', loadedData);
   video.addEventListener('pause', paused);
   video.addEventListener('timeupdate', recordPosition);
   video.addEventListener('waiting', waiting);
+  video.addEventListener('stalled', waiting);
   window.addEventListener('online', online);
   return {
     start() { return prepare(preference); },
@@ -359,9 +398,11 @@ function createMobilePlaybackSource(video, session, { current, status, mode, loa
       clearTimeout(seekTimer);
       clear(false);
       video.removeEventListener('playing', playing);
+      video.removeEventListener('loadeddata', loadedData);
       video.removeEventListener('pause', paused);
       video.removeEventListener('timeupdate', recordPosition);
       video.removeEventListener('waiting', waiting);
+      video.removeEventListener('stalled', waiting);
       window.removeEventListener('online', online);
     }
   };
@@ -403,34 +444,39 @@ function createMobilePlayerControls(video, player) {
     timeline.min = active?.session.sourceDuration || !ranges.length ? 0 : ranges.start(0);
     timeline.max = duration;
     timeline.value = position;
-    elapsed.textContent = time(position);
-    total.textContent = duration > 0 ? time(duration) : '–:––';
-    timeline.setAttribute('aria-valuetext', time(position) + (duration > 0 ? ' of ' + time(duration) : ''));
-    updateTimelineFill(position, duration);
+    const endLabel = duration > 0 ? time(duration) : '–:––';
+    if (total.textContent !== endLabel) total.textContent = endLabel;
+    showTimelinePosition(position, duration);
     available.hidden = active?.session.sourceDuration > 0 || !end || duration - end < 2;
     available.textContent = 'Seek available to ' + time(end);
   }
 
-  function updateTimelineFill(position, duration) {
-    const percent = duration > 0 ? Math.min(100, Math.max(0, position / duration * 100)) : 0;
-    timeline.style.setProperty('--cinema-progress', percent + '%');
+  function showTimelinePosition(position, duration) {
+    const label = time(position);
+    if (elapsed.textContent !== label) elapsed.textContent = label;
+    const valueText = label + (duration > 0 ? ' of ' + time(duration) : '');
+    if (timeline.getAttribute('aria-valuetext') !== valueText) timeline.setAttribute('aria-valuetext', valueText);
+    const minimum = Number(timeline.min);
+    const ratio = duration > minimum ? (position - minimum) / (duration - minimum) : 0;
+    timeline.style.setProperty('--cinema-progress', Math.min(100, Math.max(0, ratio * 100)) + '%');
   }
 
   timeline.addEventListener('input', () => {
     dragging = true;
-    const preview = Number(timeline.value);
-    elapsed.textContent = time(preview);
-    updateTimelineFill(preview, Number(timeline.max));
+    showTimelinePosition(Number(timeline.value), Number(timeline.max));
   });
   timeline.addEventListener('change', () => {
     dragging = false;
-    active?.session.source.seekTo(Number(timeline.value));
+    active?.session.source.seekTo(Number(timeline.value), true);
   });
-  timeline.addEventListener('blur', () => {
+  function resetPreview() {
+    if (!dragging) return;
     dragging = false;
     updateTimeline();
-  });
-  for (const name of ['timeupdate', 'loadedmetadata', 'durationchange', 'progress', 'seeking', 'emptied']) {
+  }
+  timeline.addEventListener('blur', resetPreview);
+  timeline.addEventListener('pointercancel', resetPreview);
+  for (const name of ['timeupdate', 'loadedmetadata', 'durationchange', 'progress', 'seeking', 'seeked', 'emptied']) {
     video.addEventListener(name, updateTimeline);
   }
 
@@ -593,7 +639,7 @@ function createMobilePlayerControls(video, player) {
       if (saved && typeof saved === 'object') preferences = saved;
     } catch {}
     updateTimeline();
-    if (preferences.audio || preferences.subtitle) return loadTracks(active);
+    if (preferences.audio) return loadTracks(active);
     void loadTracks(active);
     return Promise.resolve();
   }

@@ -97,7 +97,7 @@ async function check() {
     const page = await (await fetch(origin)).text();
     assert.match(page, /<script src="\/mobile-library\.js">/);
     assert.match(page, /<script src="\/mobile-player-controls\.js"><\/script><script src="\/cinema-player-ui\.js"><\/script><script src="\/mobile-library\.js">/);
-    assert.match(page, /<script src="\/dialogue-search-ui\.js">/);
+    assert.doesNotMatch(page, /dialogue-search-ui|title-dialogue/);
     assert.doesNotMatch(page, /<script src="\/hls-player\.js">/);
     const tvPage = await (await fetch(origin + '/tv')).text();
     assert.match(tvPage, /<link rel="stylesheet" href="\/cinevault-theme\.css"><link rel="stylesheet" href="\/television\.css">/);

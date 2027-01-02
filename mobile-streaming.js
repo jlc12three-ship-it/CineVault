@@ -194,7 +194,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
   async function open() {
     const hasViewingState = options.profiles || options.libraryState;
     const preview = path.join(__dirname, 'preview');
-    const [html, client, controls, icon, viewingSync, titleSearch, dialogueUI, avatarScript, avatarStyle,
+    const [html, client, controls, icon, viewingSync, titleSearch, avatarScript, avatarStyle,
       creatureImage, movieSpoofImage, studioAvatars, cinemaUI, themeStyle, tvStyle, tvClient] = await Promise.all([
       fs.readFile(path.join(directory, 'preview', 'CineVault-Mobile.html'), 'utf8'),
       fs.readFile(path.join(directory, 'preview', 'mobile-library.js'), 'utf8'),
@@ -202,7 +202,6 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       fs.readFile(path.join(directory, 'preview', 'app-icon.png')),
       hasViewingState ? fs.readFile(path.join(directory, 'viewing-sync.js'), 'utf8') : null,
       fs.readFile(path.join(__dirname, 'title-search.js'), 'utf8'),
-      fs.readFile(path.join(__dirname, 'dialogue-search-ui.js'), 'utf8'),
       fs.readFile(path.join(__dirname, 'profile-avatars.js')),
       fs.readFile(path.join(__dirname, 'profile-avatars.css')),
       fs.readFile(path.join(__dirname, 'profile-creatures.webp')),
@@ -221,7 +220,7 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       '<link rel="stylesheet" href="/profile-avatars.css"><link rel="stylesheet" href="/cinevault-theme.css">' +
       '<link rel="stylesheet" href="/television.css"></head>');
     const phoneScripts = (viewingSync ? '<script src="/viewing-sync.js"></script>' : '') +
-      '<script src="/title-search.js"></script><script src="/dialogue-search-ui.js"></script><script src="/profile-avatars.js"></script>' +
+      '<script src="/title-search.js"></script><script src="/profile-avatars.js"></script>' +
       '<script src="/mobile-player-controls.js"></script><script src="/cinema-player-ui.js"></script>' +
       '<script src="/mobile-library.js"></script>';
     const makePage = scripts => textAsset(page.replace('</body>', scripts + '</body>'), 'text/html; charset=utf-8');
@@ -235,7 +234,6 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
     const serveTvStyle = textAsset(tvStyle, 'text/css; charset=utf-8');
     const serveViewingSync = viewingSync ? textAsset(viewingSync, JAVASCRIPT) : null;
     const serveTitleSearch = textAsset(titleSearch, JAVASCRIPT);
-    const serveDialogueUI = textAsset(dialogueUI, JAVASCRIPT);
     const serveAvatarScript = textAsset(avatarScript, JAVASCRIPT);
     const serveAvatarStyle = textAsset(avatarStyle, 'text/css; charset=utf-8');
     const avatarImages = new Map([
@@ -317,7 +315,6 @@ function createMobileStreaming(resolveFile, directory = __dirname, ffmpeg = 'ffm
       if (read && route === '/mobile-player-controls.js') return serveControls(req, res);
       if (read && route === '/mobile-library.js') return serveClient(req, res);
       if (read && route === '/title-search.js') return serveTitleSearch(req, res);
-      if (read && route === '/dialogue-search-ui.js') return serveDialogueUI(req, res);
       if (read && route === '/profile-avatars.js') return serveAvatarScript(req, res);
       if (read && route === '/profile-avatars.css') return serveAvatarStyle(req, res);
       const avatarImage = avatarImages.get(route);

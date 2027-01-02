@@ -40,9 +40,6 @@ body.home .tvLandscapeShelf .rail{block-size:185px}
 .tvEpisode button:first-child{text-align:left;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .tvEpisode small{margin-left:auto;color:var(--theme-accent,#d2b88c)}
 .tvEpisode:has([data-dialogue-episode]){grid-template-columns:1fr auto auto}
-.dialogue-search{margin:16px 0}.dialogue-search summary{cursor:pointer;font-weight:700}
-.dialogue-search form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.dialogue-search label{flex-basis:100%}
-.dialogue-search input{flex:1 1 12rem;min-width:0}.dialogue-search ul{list-style:none;padding:0}.dialogue-search li{margin:10px 0}
 .libraryLocation{margin:10px 0;display:grid;gap:6px}.libraryLocationPath{display:flex;align-items:center;justify-content:space-between;gap:6px}.libraryLocationPath span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.libraryLocation button{justify-self:start;font-size:12px}
 
 .kidsModeButton{display:inline-flex;align-items:center;gap:12px;padding:11px 20px 11px 11px;min-height:62px;border:1px solid #d2b88c92;border-radius:18px;background:#1b1723ed;color:#f6dfb4;font-size:16px;font-weight:700;box-shadow:0 6px 26px #0008}
@@ -450,7 +447,11 @@ const films=[];let page='Home',sort='az',limit=60,selected=null,objectUrl=null;c
       entry.watchedAt=entry.watchedAt||Date.now();
     }else delete entry.watchedAt;
   }
-  saved[film.path]=entry;try{saveViewerFilmState()}catch{};updateStateUI(i);if(k==='watched')refreshWatchlist();}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
+  saved[film.path]=entry;try{saveViewerFilmState()}catch{};updateStateUI(i);
+  if(k==='watched'){
+    desktopViewing?.setWatched(film.path,v,film.viewingIdentity);
+    refreshWatchlist();
+  }}let meta={};try{meta=JSON.parse(localStorage.getItem('cv35meta')||'{}')}catch{};let token='';try{token=localStorage.getItem('cv35token')||sessionStorage.getItem('cv35token')||''}catch{};let queue={};try{queue=JSON.parse(localStorage.getItem('cv35queue')||'{}')}catch{};let scanStatus='',genre='All',reviewIndex=0,running=false,stop=false;const imageBase='https://image.tmdb.org/t/p/';function md(f){return meta[f.path]||{}}function filmArtwork(f,kind){
   const movie=md(f),savedArt=householdFilmDetails[f.path]?.artwork;
   return (movie.id&&savedArt?.movieId===movie.id&&savedArt[kind])||(kind==='backdrop_path'&&movie.feature_backdrop)||movie[kind]||'';
 }
@@ -1465,6 +1466,7 @@ window.desktop?.onPlaybackProgress?.(progress=>{
     const entry=records[file]||{};
     const movie=film.libraryKind!=='tv'&&!tvEpisode(film);
     if(movie&&entry.watchlistAt)desktopViewing?.removeFromList(file,progress.viewingIdentity,profileId);
+    desktopViewing?.setWatched(file,true,progress.viewingIdentity,profileId);
     records[file]={...entry,watched:true,watchedAt:entry.watchedAt||Date.now(),progress:null,
       ...(movie?{watchlistAt:null,upNext:false}:{})};
   }else if(Number.isFinite(position)&&position>=15){
@@ -2217,7 +2219,7 @@ function renderTV(){
         if(!seasons.has(ep.season))seasons.set(ep.season,[]);
         seasons.get(ep.season).push(ep);
       }
-      return (current?'':'<h3>'+esc(show.title)+'</h3>')+[...seasons].map(([season,episodes])=>`<details class="panel tvSeason" open><summary>Season ${season||'unassigned'} · ${episodes.length} episodes</summary>${episodes.map(ep=>`<div class="tvEpisode"><button type="button" onclick="watchFilm(${ep.i})"><strong>${ep.label}</strong> <span>${esc(ep.title||'Episode '+ep.episode)}</span> <small>${resumePosition(films[ep.i])?'Resume':'Play'}</small></button><button type="button" aria-pressed="${Boolean(state(ep.i).watched)}" onclick="set(${ep.i},'watched',${!state(ep.i).watched});renderTV()">${state(ep.i).watched?'Watched':'Mark watched'}</button>${window.desktop?.searchDialogue?`<button type="button" data-dialogue-episode onclick="openDesktopDialogue(films[${ep.i}])">Find dialogue</button>`:''}</div>`).join('')}</details>`).join('');
+      return (current?'':'<h3>'+esc(show.title)+'</h3>')+[...seasons].map(([season,episodes])=>`<details class="panel tvSeason" open><summary>Season ${season||'unassigned'} · ${episodes.length} episodes</summary>${episodes.map(ep=>`<div class="tvEpisode"><button type="button" onclick="watchFilm(${ep.i})"><strong>${ep.label}</strong> <span>${esc(ep.title||'Episode '+ep.episode)}</span> <small>${resumePosition(films[ep.i])?'Resume':'Play'}</small></button><button type="button" aria-pressed="${Boolean(state(ep.i).watched)}" onclick="set(${ep.i},'watched',${!state(ep.i).watched});renderTV()">${state(ep.i).watched?'Watched':'Mark watched'}</button></div>`).join('')}</details>`).join('');
     }).join('');
 }
 $('tvSearch').addEventListener('input',()=>{if(page==='TV Shows')renderTV();});
@@ -2428,13 +2430,6 @@ function openFilm(i){if(!visibleInKidsMode(films[i]))return;if(!$('modal').open)
   traceFilmBorder(false);
 }
 desktopViewing?.refreshButton();
-if(window.desktop?.searchDialogue){
-  const action=document.createElement('button');
-  action.type='button';
-  action.textContent='Find dialogue';
-  action.onclick=()=>openDesktopDialogue(f);
-  $('detail').querySelector('.movieActions').append(action);
-}
 void refreshFilmOrigin(i,m);
 warmPosterChoices(f);
 }
@@ -3657,34 +3652,7 @@ body[data-theme] .tile:hover .poster { outline-color:var(--theme-accent); }
   </div>
 </dialog>
 <script src="desktop-ui.js"></script>
-<script src="dialogue-search-ui.js"></script>
 <script>
-function openDesktopDialogue(film){
-  if(!visibleInKidsMode(film)||!window.desktop?.searchDialogue)return;
-  const dialog=document.createElement('dialog');
-  dialog.setAttribute('aria-label','Find dialogue');
-  const heading=document.createElement('h2');
-  heading.textContent=tvEpisode(film)?.title||titleOf(film);
-  const mount=document.createElement('div');
-  const close=document.createElement('button');
-  close.type='button';
-  close.textContent='Back';
-  close.onclick=()=>dialog.close();
-  dialog.append(heading,mount,close);
-  document.body.append(dialog);
-  const dialogue=createDialogueSearch({
-    mount,expanded:true,scopes:[{label:heading.textContent,entries:[{id:'0'}]}],
-    search:(_entries,query)=>window.desktop.searchDialogue([film.path],query),
-    async play(_entry,time){
-      dialog.close();
-      if(!films.includes(film)||!visibleInKidsMode(film))return;
-      await startDesktopPlayback(film,time,{scene:true});
-    }
-  });
-  dialog.addEventListener('close',()=>{dialogue.cancel();dialog.remove();},{once:true});
-  dialog.showModal();
-  dialogue.focus();
-}
 window.desktop?.onCompanionSearch?.(async({id,query,profileId,kids})=>{
   let paths=[];
   try{

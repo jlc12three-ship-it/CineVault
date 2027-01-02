@@ -8,12 +8,14 @@
   const info = document.getElementById('cinema-info');
   const tracks = document.getElementById('player-tracks');
   const displayedTime = surface.querySelector('.cinema-time');
+  const timeline = document.getElementById('player-timeline');
   const elapsed = document.getElementById('player-elapsed');
   const total = document.getElementById('player-total');
   const streamInfo = document.getElementById('player-stream-mode');
   const retry = document.getElementById('retry-playback');
   const status = document.getElementById('player-status');
   let hideTimer;
+  let scrubbing;
   const hiddenHudKeys = new WeakSet();
 
   function setLabel(button, label) {
@@ -23,7 +25,7 @@
   function reveal() {
     surface.removeAttribute('data-hud-hidden');
     clearTimeout(hideTimer);
-    if (!player.open || video.paused || !tracks.hidden || surface.hasAttribute('data-info-open') ||
+    if (!player.open || scrubbing || video.paused || !tracks.hidden || surface.hasAttribute('data-info-open') ||
         !retry.hidden || !status.hidden) return;
     hideTimer = setTimeout(() => surface.setAttribute('data-hud-hidden', ''), 3000);
   }
@@ -79,10 +81,20 @@
     if (surface.hasAttribute('data-hud-hidden')) hiddenHudKeys.add(event);
     reveal();
   }, true);
+  timeline.addEventListener('pointerdown', event => {
+    scrubbing = event.pointerId;
+    reveal();
+  });
+  for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, event => {
+    if (scrubbing !== event.pointerId) return;
+    scrubbing = undefined;
+    reveal();
+  });
   player.addEventListener('mousemove', reveal, { passive: true });
   video.addEventListener('click', reveal);
   player.addEventListener('focusin', reveal);
   player.addEventListener('close', () => {
+    scrubbing = undefined;
     closeInfo(false);
     reveal();
   });

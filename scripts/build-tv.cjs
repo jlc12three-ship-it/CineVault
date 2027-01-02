@@ -7,7 +7,6 @@ const scripts = [
   'preview/tv-browser-support.js',
   'viewing-sync.js',
   'title-search.js',
-  'dialogue-search-ui.js',
   'profile-avatars.js',
   'preview/mobile-player-controls.js',
   'preview/cinema-player-ui.js',

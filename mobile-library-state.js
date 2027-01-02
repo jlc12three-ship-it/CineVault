@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const MAX_CHANGES = 512;
+const kinds = ['progress', 'list', 'watched'];
 const mediaIdPattern = /^[a-f0-9]{64}$/;
 const showKeyPattern = /^show:[^\u0000-\u001f\u007f]{1,250}$/u;
 const actionPattern = /^[a-z0-9_-]{4,80}$/i;
@@ -22,7 +23,7 @@ function validSeconds(seconds) {
 }
 
 function readValue(kind, value) {
-  if (kind === 'list' && typeof value === 'boolean') return value;
+  if ((kind === 'list' || kind === 'watched') && typeof value === 'boolean') return value;
   if (kind === 'progress') {
     if (value === null) return null;
     if (value && validSeconds(value.position) && validSeconds(value.duration)) {
@@ -33,7 +34,7 @@ function readValue(kind, value) {
 }
 
 function readChange(change) {
-  if (!change || !['progress', 'list'].includes(change.kind) || !validKey(change.kind, change.key)) {
+  if (!change || !kinds.includes(change.kind) || !validKey(change.kind, change.key)) {
     throw new LibraryStateError('Invalid library state entry.');
   }
   const seed = change.seed === true;
@@ -61,7 +62,8 @@ function decodeState(text) {
   if (!data || data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 0) {
     throw Error('Invalid CineVault library state.');
   }
-  for (const kind of ['progress', 'list']) {
+  if (!Object.hasOwn(data, 'watched')) data.watched = {};
+  for (const kind of kinds) {
     if (!data[kind] || typeof data[kind] !== 'object' || Array.isArray(data[kind])) {
       throw Error('Invalid CineVault library state.');
     }
@@ -94,14 +96,14 @@ function createLibraryState(file) {
       state = decodeState(await fs.readFile(file, 'utf8'));
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      state = { version: 1, revision: 0, progress: {}, list: {} };
+      state = { version: 1, revision: 0, progress: {}, list: {}, watched: {} };
     }
     return state;
   }
 
   function project(data, allowed) {
     const response = { revision: data.revision };
-    for (const kind of ['progress', 'list']) {
+    for (const kind of kinds) {
       response[kind] = Object.fromEntries(Object.entries(data[kind]).filter(([key]) => !allowed || allowed(kind, key))
         .map(([key, { value, revision, updated, action }]) => [key, {
           value: value && typeof value === 'object' ? { ...value } : value, revision, updated,
@@ -125,7 +127,7 @@ function createLibraryState(file) {
       }
       const batch = Array.from(changes, readChange);
       const data = await load();
-      const next = { ...data, progress: { ...data.progress }, list: { ...data.list } };
+      const next = { ...data, progress: { ...data.progress }, list: { ...data.list }, watched: { ...data.watched } };
       for (const change of batch) {
         // Obsolete queued writes must not block updates for titles still shared.
         if (allowed && !allowed(change.kind, change.key)) continue;

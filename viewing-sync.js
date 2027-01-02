@@ -80,14 +80,21 @@ function createViewingSync({ read, send, onState, storageKey }) {
     return running;
   }
 
-  function publish(kind, key, value, { action, baseRevision = record(kind, key)?.revision || 0, replace = false } = {}) {
-    if (!key) return Promise.resolve();
-    const operation = { kind, key, value, baseRevision, action };
-    const identity = operationKey(operation);
-    const previous = pending.get(identity);
-    if (previous?.action === action) operation.predecessor = previous?.predecessor;
-    else if (replace) operation.predecessor = inFlight.get(identity)?.action || previous?.action;
-    pending.set(identity, operation);
+  function publish(kind, key, value, options) {
+    return key ? publishBatch(kind, [key], value, options) : Promise.resolve();
+  }
+
+  function publishBatch(kind, keys, value, { action, baseRevision, replace = false } = {}) {
+    if (!keys.length) return Promise.resolve();
+    for (const key of keys) {
+      const revision = baseRevision ?? record(kind, key)?.revision ?? 0;
+      const operation = { kind, key, value, baseRevision: revision, action };
+      const identity = operationKey(operation);
+      const previous = pending.get(identity);
+      if (previous?.action === action) operation.predecessor = previous?.predecessor;
+      else if (replace) operation.predecessor = inFlight.get(identity)?.action || previous?.action;
+      pending.set(identity, operation);
+    }
     savePending();
     return flush();
   }
@@ -106,7 +113,7 @@ function createViewingSync({ read, send, onState, storageKey }) {
     return refresh();
   }
 
-  return { refresh, migrate, publish, revision: (kind, key) => record(kind, key)?.revision || 0 };
+  return { refresh, migrate, publish, publishBatch, revision: (kind, key) => record(kind, key)?.revision || 0 };
 }
 
 function viewingActionId() {

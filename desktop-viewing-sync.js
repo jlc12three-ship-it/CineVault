@@ -28,11 +28,12 @@ const desktopViewing = (() => {
     const staged = new Map(pending.map(entry => [entry.kind + ':' + entry.key, entry.value]));
     function valueFor(kind, key) {
       const local = kind + ':' + key;
-      return staged.has(local) ? staged.get(local) : snapshot[kind][key]?.value;
+      return staged.has(local) ? staged.get(local) : snapshot[kind]?.[key]?.value;
     }
     const represented = new Set();
     const currentPaths = new Map(films.map(film => [film.path, film.viewingIdentity || film.path]));
     let changed = false;
+    const watchedChanges = new Set();
     for (const [file, id] of keys) {
       if (currentPaths.get(file) !== identityByPath.get(file)) continue;
       const entry = records[file] || {};
@@ -43,6 +44,12 @@ const desktopViewing = (() => {
         next.progress = null;
       } else if (progress && (entry.progress?.position !== progress.position || entry.progress?.duration !== progress.duration)) {
         next.progress = { ...progress, updatedAt, synced: true };
+      }
+      const watched = valueFor('watched', id);
+      if (watched !== undefined) {
+        next.watched = watched;
+        if (watched) next.watchedAt = entry.watchedAt || snapshot.watched?.[id]?.updated || Date.now();
+        else delete next.watchedAt;
       }
       const key = listKeys.get(file);
       const listed = valueFor('list', key);
@@ -55,7 +62,8 @@ const desktopViewing = (() => {
           next.upNext = false;
         }
       }
-      if (next.progress !== entry.progress || next.watchlistAt !== entry.watchlistAt) {
+      if (next.watched !== entry.watched) watchedChanges.add(file);
+      if (next.progress !== entry.progress || next.watchlistAt !== entry.watchlistAt || watchedChanges.has(file)) {
         records[file] = next;
         changed = true;
       }
@@ -65,6 +73,9 @@ const desktopViewing = (() => {
     if (profileId !== activeViewer.id) return;
     refreshContinueWatching();
     refreshWatchlist();
+    if (watchedChanges.size) films.forEach((film, index) => {
+      if (watchedChanges.has(film.path)) updateStateUI(index);
+    });
     refreshButton();
   }
 
@@ -91,6 +102,7 @@ const desktopViewing = (() => {
         const key = episode || film.libraryKind === 'tv' ? 'show:' + (episode?.key?.slice(0, 250) || id) : id;
         listKeys.set(film.path, key);
         const entry = records[film.path];
+        if (entry?.watched) seeds.push({ kind: 'watched', key: id, value: true, updated: entry.watchedAt || 0 });
         if (entry?.watchlistAt) seeds.push({ kind: 'list', key, value: true, updated: entry.watchlistAt });
         if (entry?.progress?.position >= 15) seeds.push({
           kind: 'progress', key: id,
@@ -147,6 +159,11 @@ const desktopViewing = (() => {
     if (final) sessions.delete(id);
   }
 
+  function setWatched(file, value, identity, profileId = activeViewer.id) {
+    const id = identity ? identities.get(identity) : keys.get(file);
+    if (id) void syncFor(profileId).client.publish('watched', id, value, { action: viewingActionId(), replace: true });
+  }
+
   function removeFromList(file, movieIdentity, profileId = activeViewer.id) {
     const key = movieIdentity ? identities.get(movieIdentity) : listKeys.get(file);
     if (key) void syncFor(profileId).client.publish('list', key, false, { action: viewingActionId(), replace: true });
@@ -154,5 +171,5 @@ const desktopViewing = (() => {
 
   window.addEventListener('focus', () => void syncFor().client.refresh());
   setInterval(() => { if (!document.hidden) void syncFor().client.refresh(); }, 8000);
-  return { updateCatalogue, refreshButton, begin, progress, removeFromList };
+  return { updateCatalogue, refreshButton, begin, progress, setWatched, removeFromList };
 })();

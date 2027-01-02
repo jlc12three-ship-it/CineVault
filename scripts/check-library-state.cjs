@@ -81,7 +81,7 @@ async function checkDesktopRelocation(directory, pairingKey) {
     setInterval() {},
     $: () => null,
     tvEpisode: () => null,
-    refreshContinueWatching() {}, refreshWatchlist() {}
+    refreshContinueWatching() {}, refreshWatchlist() {}, updateStateUI() {}
   };
   context.householdFilmDetails = context.saved;
   const viewer = vm.runInNewContext(viewingScripts.join('\n') + '\ndesktopViewing', context);
@@ -115,7 +115,10 @@ async function check() {
     await checkClient(directory, filmId);
     await checkDesktopRelocation(directory, pairingKey);
     const initial = await store.snapshot();
-    assert.deepEqual(initial, { revision: 0, progress: {}, list: {} });
+    assert.deepEqual(initial, { revision: 0, progress: {}, list: {}, watched: {} });
+    const legacyFile = path.join(directory, 'legacy-viewing.json');
+    await fs.writeFile(legacyFile, JSON.stringify({ version: 1, revision: 0, progress: {}, list: {} }));
+    assert.deepEqual(await createLibraryState(legacyFile).snapshot(), initial);
     const progress = (position, baseRevision, action, extra = {}) => ({
       kind: 'progress', key: filmId, value: position === null ? null : { position, duration: 3600 },
       baseRevision, action, ...extra
@@ -194,14 +197,20 @@ async function check() {
     assert.deepEqual(await ignored.json(), current);
     const updated = await (await post([
       changeList(oldId, false, added.list[oldId].revision),
-      changeList('show:show-title', true, 0)
+      changeList('show:show-title', true, 0),
+      { kind: 'watched', key: filmId, value: true, baseRevision: 0, action: 'watched-title' },
+      { kind: 'watched', key: oldId, value: true, baseRevision: 0, action: 'hidden-title' }
     ])).json();
     assert.equal(updated.list['show:show-title'].value, true);
+    assert.equal(updated.watched[filmId].value, true);
+    assert.equal(updated.watched[oldId], undefined);
     const refreshed = await fetch(endpoint, { headers: conditionalHeaders });
     assert.equal(refreshed.status, 200);
     assert.deepEqual(await refreshed.json(), updated);
     const persisted = await createLibraryState(file).snapshot();
     assert.ok(persisted.list['show:show-title']);
+    assert.equal(persisted.watched[filmId].value, true);
+    assert.equal(persisted.watched[oldId], undefined);
     assert.equal(persisted.list[oldId].value, true);
 
     const renamed = path.join(directory, 'Other drive', 'Renamed movie.mp4');

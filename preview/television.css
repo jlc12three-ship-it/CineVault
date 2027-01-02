@@ -2,12 +2,12 @@
 body.tv-layout {
   /* 1920×1080 is the baseline. A 4K CSS viewport doubles the physical dimensions. */
   --tv-unit: 1px;
-  --tv-rail: calc(272 * var(--tv-unit));
+  --tv-rail: calc(72 * var(--tv-unit));
   --tv-gutter: calc(36 * var(--tv-unit));
   --tv-controls: calc(58 * var(--tv-unit));
   --tv-control-gap: calc(17 * var(--tv-unit));
-  --tv-portrait-width: calc(205 * var(--tv-unit));
-  --tv-wide-width: calc(430 * var(--tv-unit));
+  --tv-portrait-width: calc(184 * var(--tv-unit));
+  --tv-wide-width: calc(388 * var(--tv-unit));
   --tv-player-edge: 4vw;
   --tv-player-bottom: 4.5vh;
   --tv-player-gold: var(--cv-accent);
@@ -60,13 +60,15 @@ body.tv-layout {
   bottom: 0;
   left: 0;
   width: var(--tv-rail);
-  padding: calc(66 * var(--tv-unit)) calc(9 * var(--tv-unit)) calc(20 * var(--tv-unit));
+  padding: calc(10 * var(--tv-unit)) calc(8 * var(--tv-unit)) calc(20 * var(--tv-unit));
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 5px;
   background: var(--cv-sidebar);
   border-right: 1px solid var(--cv-border);
 }
+.tv-layout.sidebar-expanded .shell nav { width: calc(215 * var(--tv-unit)); box-shadow: 12px 0 30px #0009; }
 .tv-layout .shell nav button {
   position: relative;
   min-height: calc(48 * var(--tv-unit));
@@ -75,6 +77,16 @@ body.tv-layout {
   letter-spacing: 0;
   color: #c9b89b;
 }
+.tv-layout #companion-nav #sidebar-toggle {
+  display: flex;align-items: center;gap: calc(12 * var(--tv-unit));text-align: left;
+}
+.tv-layout #sidebar-toggle img { width: calc(34 * var(--tv-unit));height: calc(34 * var(--tv-unit)); }
+.tv-layout #sidebar-toggle span { font-size: calc(24 * var(--tv-unit)); }
+.tv-layout:not(.sidebar-expanded) #companion-nav button { justify-content: center;padding-right: 0;padding-left: 0; }
+.tv-layout:not(.sidebar-expanded) #companion-nav .nav-symbol + span {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;
+}
+.tv-layout.using-remote #companion-nav button:focus { outline-offset: -2px; }
 .tv-layout .shell nav button[aria-pressed="true"] {
   color: var(--cv-highlight);
   border-color: #d2b88c38;
@@ -142,8 +154,9 @@ body.tv-layout {
 }
 .tv-layout .hero .hero-frame.hero-with-poster .hero-art { width: 68%; object-position: center 28%; }
 .tv-layout .hero-frame.current { animation: none; }
-.tv-layout .hero-frame.outgoing { animation: none; }
-.tv-layout .hero-frame.current.is-entering { animation: cv-feature-in .48s cubic-bezier(.22,.65,.2,1) both; }
+.tv-layout .hero-frame.current.is-entering { animation: feature-next .58s cubic-bezier(.22,.65,.2,1) both; }
+.tv-layout .hero-frame.current.is-entering[data-direction="previous"] { animation-name: feature-previous; }
+.tv-layout .hero-frame.outgoing { animation-duration: .58s; }
 @keyframes cv-feature-in { from { opacity: 0; } to { opacity: 1; } }
 .tv-layout .hero-copy {
   position: absolute;
@@ -173,7 +186,7 @@ body.tv-layout {
 .tv-layout .hero-actions .primary { justify-content: center; width: calc(215 * var(--tv-unit)); max-width: 100%; }
 .tv-layout .hero-actions button:focus,
 .tv-layout .hero-actions button:hover { color: #fff0cc; background: #31291d; }
-.tv-layout .shelf { position: relative; z-index: 1; margin-bottom: calc(42 * var(--tv-unit)); }
+.tv-layout .shelf { position: relative; z-index: 1; margin-bottom: calc(19 * var(--tv-unit)); }
 .tv-layout .shelf-heading h2 {
   padding-left: 10px;
   border-left: 2px solid var(--cv-accent);
@@ -238,7 +251,7 @@ body.tv-layout {
 .tv-layout .detail-copy { text-align: center; }
 .tv-layout .detail-title-logo { display: block; width: auto; max-width: 100%; max-height: calc(125 * var(--tv-unit)); margin: auto; }
 .tv-layout #detail-overview { margin-right: auto; margin-left: auto; }
-.tv-layout .detail-actions { justify-content: center; }
+.tv-layout .detail-actions { justify-content: center; gap: calc(15 * var(--tv-unit)); }
 .tv-layout .detail-actions button { min-height: 44px; }
 .tv-layout .detail-actions .primary { background: #d4b780; color: #191610; border: 1px solid #ead4ad; }
 .tv-layout dialog[open] { animation: cv-panel-in .24s ease-out both; }
@@ -352,10 +365,8 @@ body.tv-layout {
   align-items: center;
   justify-content: flex-start;
   gap: 0;
-  padding: calc(9 * var(--tv-unit)) 0 0;
+  padding: calc(4 * var(--tv-unit)) 0 0;
 }
-.tv-layout .player-actions > #seek-back,
-.tv-layout .player-actions > #seek-forward,
 .tv-layout .cinema-actions-right > button { margin-left: var(--tv-control-gap); }
 .tv-layout .cinema-actions-right { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; margin-left: auto; }
 .tv-layout .cinema-actions-right #fullscreen { order: 4; }
@@ -383,10 +394,11 @@ body.tv-layout {
   clip: rect(0,0,0,0);
   white-space: nowrap;
 }
-.tv-layout #toggle-play {
-  order: -1;
-  width: calc(74 * var(--tv-unit));
-  height: calc(74 * var(--tv-unit));
+.tv-layout #player .cinema-transport .cinema-icon {
+  width: calc(75 * var(--tv-unit));height: calc(75 * var(--tv-unit));background: #18171ac9;
+}
+.tv-layout #player .cinema-transport #toggle-play {
+  width: calc(104 * var(--tv-unit));height: calc(104 * var(--tv-unit));
   background: var(--tv-player-gold);
   color: var(--tv-player-ink);
 }
@@ -397,7 +409,8 @@ body.tv-layout {
   background: #f7efee26;
   color: var(--tv-player-gold);
 }
-.tv-layout #toggle-play:focus { background: var(--cv-highlight); color: var(--tv-player-ink); }
+.tv-layout #player .cinema-transport #toggle-play:focus { background: var(--cv-highlight); color: var(--tv-player-ink); }
+.tv-layout #player #close-player { width:calc(66 * var(--tv-unit));height:calc(66 * var(--tv-unit));background:#161519b3; }
 .tv-layout #toggle-play[data-playing] .cinema-play,
 .tv-layout #toggle-play:not([data-playing]) .cinema-pause,
 .tv-layout #cinema-mute[data-muted] .cinema-volume,
@@ -447,5 +460,5 @@ body.tv-layout {
   .tv-layout .hero-actions .primary { width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tv-layout .cinema-hud, .tv-layout .hero-frame.current.is-entering, .tv-layout dialog[open] { transition: none; animation: none; }
+  .tv-layout .cinema-hud, .tv-layout .hero-frame.current.is-entering, .tv-layout .hero-frame.outgoing, .tv-layout dialog[open] { transition: none; animation: none; }
 }

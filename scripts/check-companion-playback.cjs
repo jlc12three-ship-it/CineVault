@@ -14,6 +14,7 @@ class Video extends EventTarget {
   played = 0;
   seekable = { length: 1, start: () => 0, end: () => 100 };
   duration = 100;
+  readyState = 4;
   play() { this.paused = false; this.played++; return Promise.resolve(); }
   pause() { this.paused = true; }
   load() { this.currentTime = 0; this.error = null; }
@@ -157,8 +158,7 @@ function checkWebosDiscovery() {
   assert.equal(directTest.session.resume, 51.25);
   assert.ok(directTest.requests.every(([, headers]) => headers['X-CineVault-Playback'] === 'direct'));
   assert.ok(directTest.requests.every(([, headers]) => headers['X-CineVault-Codecs'].includes('vp8-opus')));
-  directTest.source.seekTo(65);
-  await directTest.retryAfter(140);
+  directTest.source.seekTo(65, true);
   assert.equal(directTest.video.currentTime, 65, 'Direct playback seeks on its existing byte-range source');
   directTest.close();
 
@@ -239,6 +239,22 @@ function checkWebosDiscovery() {
   assert.equal(scrubbing.video.src, '/hls/start/index.m3u8');
   assert.equal(scrubbing.source.restorePoint(), 0, 'A backward seek before the new window can restart at the beginning');
   scrubbing.close();
+
+  const stalling = fixture(() => direct(), 28);
+  stalling.video.readyState = 0;
+  await stalling.source.start();
+  await stalling.retryAfter(15_000);
+  assert.match(stalling.states.at(-1).message, /Reconnecting/);
+  await stalling.retryAfter(700);
+  assert.equal(stalling.source.seekPosition(), 28, 'A stalled startup preserves the saved position');
+  stalling.video.readyState = 4;
+  stalling.source.setPosition(28);
+  stalling.source.playWhenReady();
+  stalling.video.dispatchEvent(new Event('playing'));
+  stalling.video.fail(2);
+  await stalling.retryAfter(1600);
+  assert.equal(stalling.source.seekPosition(), 28, 'A brief recovery does not reset the retry budget');
+  stalling.close();
 
   const busy = fixture(() => new Response(null, { status: 503 }));
   await busy.source.start();
