@@ -7,6 +7,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $taskName = 'CineVaultStreaming-' + $sid
+$runtime = Join-Path $PSScriptRoot 'runtime'
+$hostExe = Join-Path $runtime 'CineVaultStreamingHost.exe'
 
 function Quote-Argument([string]$value) { '"' + $value + '"' }
 
@@ -14,6 +16,18 @@ function Copy-RuntimeFile([string]$source, [string]$destination) {
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Force }
     try { $null = New-Item -ItemType HardLink -Path $destination -Target $source }
     catch { Copy-Item -LiteralPath $source -Destination $destination }
+}
+
+function Get-StreamingWorker {
+    Get-Process -Name CineVaultStreamingHost -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $hostExe }
+}
+
+function Wait-StreamingWorker {
+    $deadline = (Get-Date).AddSeconds(10)
+    while (Get-StreamingWorker) {
+        if ((Get-Date) -ge $deadline) { throw 'The previous CineVault streaming worker has not exited.' }
+        Start-Sleep -Milliseconds 250
+    }
 }
 
 switch ($Mode) {
@@ -24,6 +38,7 @@ switch ($Mode) {
             if ((Get-Date) -ge $deadline) { throw 'CineVault startup host has not exited.' }
             Start-Sleep -Milliseconds 250
         }
+        Wait-StreamingWorker
     }
     { $_ -in @('Stop', 'Remove') } {
         if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
@@ -39,8 +54,6 @@ switch ($Mode) {
         $config = Join-Path $DataDirectory 'boot-streaming.json'
         $log = Join-Path $DataDirectory 'boot-streaming.log'
         $workerLog = Join-Path $DataDirectory 'boot-streaming-worker.log'
-        $runtime = Join-Path $PSScriptRoot 'runtime'
-        $hostExe = Join-Path $runtime 'CineVaultStreamingHost.exe'
         $payload = Join-Path $runtime 'app.asar'
         $runner = Join-Path $runtime 'boot-runner.cjs'
         if (Test-Path -LiteralPath $log) {
@@ -51,6 +64,7 @@ switch ($Mode) {
         try {
             if (!(Test-Path -LiteralPath $config -PathType Leaf)) { exit 0 }
             if (!(Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).enabled) { exit 0 }
+            Wait-StreamingWorker
             $null = New-Item -ItemType Directory -Path $runtime -Force
             $env:ELECTRON_RUN_AS_NODE = '1'
             $env:ELECTRON_NO_ATTACH_CONSOLE = '1'
@@ -62,7 +76,7 @@ switch ($Mode) {
             Get-ChildItem -LiteralPath $install -File | Where-Object {
                 $_.Extension -in '.dll', '.pak', '.dat', '.bin'
             } | ForEach-Object { Copy-RuntimeFile $_.FullName (Join-Path $runtime $_.Name) }
-            $arguments = @((Quote-Argument $runner), (Quote-Argument $DataDirectory), (Quote-Argument $ffmpeg))
+            $arguments = @((Quote-Argument $runner), (Quote-Argument $DataDirectory), (Quote-Argument $ffmpeg), "$PID")
 
             while ((Test-Path -LiteralPath $InstallExe -PathType Leaf) -and (Test-Path -LiteralPath $config -PathType Leaf)) {
                 $updated = Get-Item -LiteralPath $archive

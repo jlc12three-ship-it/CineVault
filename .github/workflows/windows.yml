@@ -215,8 +215,10 @@ jobs:
             $media = Invoke-WebRequest "$hostUrl/stream/$($catalogue[0].id)" -WebSession $television -Headers @{ Range='bytes=0-4' }
             if ($media.StatusCode -ne 206) { throw 'The startup host could not read the shared film.' }
             Stop-ScheduledTask -TaskName $taskName
-            & $ps -NoProfile -NonInteractive -File $script -Mode WaitStopped
-            if ($LASTEXITCODE) { throw 'Could not stop the startup host for the restart test.' }
+            & $ps -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $script -Mode WaitStopped
+            if ($LASTEXITCODE -or (Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue)) {
+              throw 'Stopping the startup task left the streaming worker running.'
+            }
             Start-ScheduledTask -TaskName $taskName
             Wait-For-Streaming
             if (@(Invoke-RestMethod "$hostUrl/catalogue" -WebSession $television)[0].id -ne $catalogue[0].id) {
